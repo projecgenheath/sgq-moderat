@@ -19,6 +19,9 @@ const REL_LABEL = { requires_record: 'exige registro', related_procedure: 'proce
    Cancelar = status "cancelled" em extraction_jobs/document_uploads + trilha de auditoria.
    Nunca há remoção física: itens extraídos, aprovações, arquivo, consumo de tokens e logs permanecem. */
 const CANCELLABLE_JOB_STATUS = ['queued', 'processing', 'ready_review', 'failed'];
+/* Jobs em execução nesta aba: a sincronização usa esta lista para nunca substituir um job em andamento durante um conflito. */
+const _activeIngestionJobs = new Set();
+function activeIngestionJobIds() { return _activeIngestionJobs; }
 const uploadJobsOf = (uploadId) => DB.state.extraction_jobs.filter((j) => j.upload_id === uploadId);
 const uploadHasActivation = (uploadId) => uploadJobsOf(uploadId).some((j) => j.status === 'approved') || DB.state.document_versions.some((v) => v.source_upload_id === uploadId);
 const latestLiveJobOf = (uploadId) => uploadJobsOf(uploadId).filter((j) => j.status !== 'cancelled').sort((a, b) => (b.job_version || 1) - (a.job_version || 1))[0] || null;
@@ -71,6 +74,7 @@ async function runJob(jobId) {
   const aborted = () => job.status === 'cancelled';
   const prog = (pct, step) => { if (aborted()) return; job.progress_pct = pct; job.step = step; Bus.emit('job', job); };
   const usageRow = (r) => ({ id: uid(), feature: 'ingestion', kind: 'ingestion', month: monthKey(), job_id: job.id, upload_id: upload.id, provider: r.provider, model: r.model, input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens, doc_hash: upload.sha256_hash, masked_types: r.masked, user_id: Auth.current().id, created_at: nowUTC() });
+  _activeIngestionJobs.add(String(jobId));
   try {
     job.status = 'processing'; job.started_at = nowUTC(); job.ai_provider = S().ai.provider; job.ai_model = S().ai.provider === 'local' ? 'local-rules' : S().ai.model; prog(10, 'Upload validado'); await DB.save(); if (aborted()) return;
     const blob = await fileStore.get(upload.storage_key); if (aborted()) return; const file = new File([blob], upload.original_filename, { type: upload.mime_type });
@@ -121,7 +125,7 @@ async function runJob(jobId) {
     if (aborted()) return; // exclusão da fila prevalece: não sobrescreve com "failed"
     job.status = 'failed'; job.error_message = e.message; job.finished_at = nowUTC(); upload.upload_status = 'failed'; job.last_error_code = e.code || null;
     audit('ingest.failed', 'extraction_jobs', job.id, null, { message: e.message }, 'Falha na ingestão'); await DB.save(); Bus.emit('job', job); Bus.emit('toast', { msg: e.message, type: 'err' });
-  }
+  } finally { _activeIngestionJobs.delete(String(jobId)); }
 }
 async function createUploads(files) {
   const created = [];

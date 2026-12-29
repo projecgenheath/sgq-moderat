@@ -26,10 +26,26 @@ const CLOUD_DEFAULTS = Object.freeze({
   url: 'https://rkqjhfskacpolymkoqme.supabase.co',
   anon: 'sb_publishable_S-Wj7s-gdysgMq0UNo5xUw_bNyPhV3c'
 });
+/* Ordem de avanço dos jobs/uploads na fila. Usada só no desempate de conflitos entre dispositivos:
+   um job em andamento ou já concluído localmente nunca regride para um snapshot antigo da nuvem. */
+const CLOUD_JOB_RANK = { queued: 1, processing: 2, failed: 3, ready_review: 4, approved: 5 };
+const CLOUD_UPLOAD_RANK = { queued: 1, failed: 2, ready_review: 3, approved: 4 };
 const Cloud = {
   cfgKey: 'sb.cfg', sesKey: 'sb.session', syncKey: 'sb.sync', admKey: 'sb.admin',
   _idbBaseKey: 'cloud_base',
-  workspace() { return 'moderat'; },
+  _metaKey() { const ws = this.workspace(); return ws === 'moderat' ? this.syncKey : this.syncKey + '.' + ws; },
+  _baseKey() { const ws = this.workspace(); return ws === 'moderat' ? this._idbBaseKey : this._idbBaseKey + '.' + ws; },
+  /* O workspace de produção é 'moderat'. Pré-visualizações locais (localhost/127.0.0.1/rede interna/arquivo)
+     usam um workspace separado ('moderat-dev') para que testes de desenvolvimento nunca gravem nos dados reais.
+     Pode ser sobrescrito conscientemente com localStorage['sb.workspace']. */
+  workspace() {
+    try { const ov = localStorage.getItem('sb.workspace'); if (ov) return String(ov).trim(); } catch (e) { return 'moderat'; }
+    if (typeof location === 'undefined' || !location) return 'moderat'; // Node/testes sem navegador
+    let h = '';
+    try { h = String(location.hostname || '').toLowerCase().replace(/\.$/, ''); } catch (e) { return 'moderat'; }
+    if (!h || /^(localhost|127(\.\d+){3}|0\.0\.0\.0|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[?::1\]?)$/.test(h)) return 'moderat-dev';
+    return 'moderat';
+  },
   _readLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
   cfg() {
     const c = this._readLS(this.cfgKey) || {};
@@ -42,14 +58,14 @@ const Cloud = {
   session() { return this._readLS(this.sesKey); },
   connected() { return this.enabled() && !!this.session(); },
   adminKey() { const v = localStorage.getItem(this.admKey); return v || ''; },
-  syncMeta() { return this._readLS(this.syncKey) || { base_ts: null, last_push: null, last_pull: null, last_realtime: null }; },
-  setMeta(m) { localStorage.setItem(this.syncKey, JSON.stringify(Object.assign(this.syncMeta(), m))); },
+  syncMeta() { return this._readLS(this._metaKey()) || { base_ts: null, last_push: null, last_pull: null, last_realtime: null }; },
+  setMeta(m) { localStorage.setItem(this._metaKey(), JSON.stringify(Object.assign(this.syncMeta(), m))); },
   saveCfg(url, anon) { localStorage.setItem(this.cfgKey, JSON.stringify({ url: String(url || '').trim().replace(/\/+$/, ''), anon: String(anon || '').trim() })); },
 
   /* ---------- estado interno da sincronização ---------- */
   _pushing: false, _pending: false, _pulling: false, _booting: false,
-  _applyingRemote: false, _dirty: false, _remotePending: null,
-  _ownTsMap: {}, _base: null, _baseTs: null, _timer: null, _lastPullCheck: 0, _rt: null, _rtBackoffMs: 1000, _epoch: 0,
+  _applyingRemote: false, _dirty: false, _changeSeq: 0, _remotePending: null,
+  _ownTsMap: {}, _base: null, _baseTs: null, _baseWs: null, _timer: null, _lastPullCheck: 0, _rt: null, _rtBackoffMs: 1000, _epoch: 0,
   _pendingUiReason: null, _typingWatch: null,
 
   _tsKey(v) { const n = Date.parse(v); return isNaN(n) ? String(v || '') : String(n); },
@@ -61,6 +77,7 @@ const Cloud = {
     if (out.settings && out.settings.ai) out.settings.ai.api_key = '';
     return out;
   },
+  _clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); },
   _ownAdd(v) {
     if (!v) return;
     const now = Date.now();
@@ -94,6 +111,96 @@ const Cloud = {
     return true;
   },
   _hasIdList(arr) { return Array.isArray(arr) && arr.every((x) => this._isPlainObj(x) && x.id != null); },
+
+  /* ============================================================
+     INGESTÃO (jobs/uploads) — regras próprias no merge
+     - Um job em execução nesta aba mantém o objeto e o progresso local.
+     - Cancelamento (local ou vindo da nuvem) sempre prevalece: interrompe o job.
+     - Status mais avançado (ex.: ready_review local) não regride para um
+       snapshot antigo de outro dispositivo; em empate vence o mais recente.
+     ============================================================ */
+  _recTime(rec) {
+    if (!rec || typeof rec !== 'object') return 0;
+    let max = 0;
+    Object.keys(rec).forEach((k) => {
+      if (/(^|_)at$/.test(k) || k === 'updatedAt' || k === 'createdAt') {
+        const v = rec[k];
+        if (typeof v === 'string' && v) { const t = Date.parse(v); if (!isNaN(t) && t > max) max = t; }
+        else if (typeof v === 'number' && v > 0) { const t = v < 1e12 ? v * 1000 : v; if (t > max) max = t; }
+      }
+    });
+    return max;
+  },
+  _activeJobs() {
+    const out = new Set();
+    try {
+      const f = (typeof activeIngestionJobIds === 'function') ? activeIngestionJobIds() : null;
+      if (f && typeof f.forEach === 'function') f.forEach((id) => { if (id != null) out.add(String(id)); });
+    } catch (e) {}
+    return out;
+  },
+  _pickJob(l, s, active) {
+    const lc = l.status === 'cancelled', sc = s.status === 'cancelled';
+    if (lc || sc) {
+      if (lc && sc) { const lt = Date.parse(l.cancelled_at || 0) || 0, st = Date.parse(s.cancelled_at || 0) || 0; return st > lt ? 'server' : 'local'; }
+      return lc ? 'local' : 'server'; // exclusão da fila prevalece e interrompe o processamento
+    }
+    if (active && active.has(String(l.id))) return 'local'; // job rodando nesta aba: preserva objeto e progresso
+    const lr = CLOUD_JOB_RANK[l.status] || 0, sr = CLOUD_JOB_RANK[s.status] || 0;
+    if (lr !== sr) return lr > sr ? 'local' : 'server';
+    if (l.status === 'processing' && s.status === 'processing') {
+      const lp = +l.progress_pct || 0, sp = +s.progress_pct || 0;
+      if (lp !== sp) return lp > sp ? 'local' : 'server';
+    }
+    const lt = this._recTime(l), st = this._recTime(s);
+    if (lt !== st) return lt > st ? 'local' : 'server';
+    return 'local';
+  },
+  _pickUpload(l, s, active, localState) {
+    const lc = l.upload_status === 'cancelled', sc = s.upload_status === 'cancelled';
+    if (lc || sc) {
+      if (lc && sc) { const lt = Date.parse(l.cancelled_at || 0) || 0, st = Date.parse(s.cancelled_at || 0) || 0; return st > lt ? 'server' : 'local'; }
+      return lc ? 'local' : 'server';
+    }
+    try {
+      const jobs = Array.isArray(localState && localState.extraction_jobs) ? localState.extraction_jobs : [];
+      if (active && active.size && jobs.some((j) => j && active.has(String(j.id)) && j.upload_id === l.id)) return 'local';
+    } catch (e) {}
+    const lr = CLOUD_UPLOAD_RANK[l.upload_status] || 0, sr = CLOUD_UPLOAD_RANK[s.upload_status] || 0;
+    if (lr !== sr) return lr > sr ? 'local' : 'server';
+    const lt = this._recTime(l), st = this._recTime(s);
+    if (lt !== st) return lt > st ? 'local' : 'server';
+    return 'local';
+  },
+  _reconcileSyncCollections(merged, localState, remoteState, active) {
+    const local = this._outbound(localState || {});
+    const remote = this._outbound(remoteState || {});
+    ['extraction_jobs', 'document_uploads'].forEach((coll) => {
+      const lArr = Array.isArray(local[coll]) ? local[coll] : [];
+      const rArr = Array.isArray(remote[coll]) ? remote[coll] : [];
+      if (!Array.isArray(merged[coll])) {
+        if (lArr.length || rArr.length) merged[coll] = this._clone(rArr); else return;
+      }
+      const lMap = new Map(lArr.filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
+      const rMap = new Map(rArr.filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
+      const isJob = coll === 'extraction_jobs';
+      merged[coll] = merged[coll].map((item) => {
+        if (!item || item.id == null) return item;
+        const id = String(item.id); const l = lMap.get(id), s = rMap.get(id);
+        if (!l || !s) return item; // veio de um só lado
+        const choose = isJob ? this._pickJob(l, s, active) : this._pickUpload(l, s, active, local);
+        return this._clone(choose === 'local' ? l : s);
+      });
+      // Garante que nenhum job ativo desta aba fique de fora do estado combinado.
+      if (isJob && active && active.size) {
+        const present = new Set(merged[coll].filter((x) => x && x.id != null).map((x) => String(x.id)));
+        lArr.forEach((j) => {
+          if (j && j.id != null && active.has(String(j.id)) && !present.has(String(j.id))) { merged[coll].push(this._clone(j)); present.add(String(j.id)); }
+        });
+      }
+    });
+    return merged;
+  },
 
   _mergeNoBase(local, remote, stats) {
     if (this._deepEqual(local, remote)) return remote;
@@ -184,6 +291,8 @@ const Cloud = {
       merged.settings.ai.api_key = localState.settings.ai.api_key;
     }
     if (localState && localState.settings && localState.settings.ai_v2) merged.settings.ai_v2 = localState.settings.ai_v2;
+    // Jobs/uploads recebem regras próprias (job ativo, cancelamento, avanço de status) depois do merge geral.
+    this._reconcileSyncCollections(merged, localState, remoteState, this._activeJobs());
     const changed = !this._deepEqual(merged, remote);
     return { state: merged, changed, conflicts: stats.conflicts };
   },
@@ -191,21 +300,22 @@ const Cloud = {
   /* ---------- base persistida (IndexedDB) para mesclar após recarregar ---------- */
   async _getBase() {
     const meta = this.syncMeta(); if (!meta.base_ts) return null;
-    const key = this._tsKey(meta.base_ts);
-    if (this._base && this._baseTs === key) return this._base;
+    const ws = this.workspace(); const key = this._tsKey(meta.base_ts);
+    if (this._base && this._baseTs === key && this._baseWs === ws) return this._base;
     try {
       if (typeof idb !== 'undefined' && idb && typeof idb.get === 'function' && (idb.db || idb.mem)) {
-        const b = await idb.get('kv', this._idbBaseKey);
-        if (b && b.ts && this._sameTs(b.ts, meta.base_ts) && this._validState(b.state)) { this._base = b.state; this._baseTs = key; return this._base; }
+        const b = await idb.get('kv', this._baseKey());
+        if (b && b.ts && this._sameTs(b.ts, meta.base_ts) && this._validState(b.state)) { this._base = b.state; this._baseTs = key; this._baseWs = ws; return this._base; }
       }
     } catch (e) { /* sem IndexedDB: segue sem base */ }
     return null;
   },
   _rememberBase(ts, state) {
     try {
+      if (!ts) return;
       const out = this._outbound(state);
-      this._base = out; this._baseTs = this._tsKey(ts);
-      if (typeof idb !== 'undefined' && idb && typeof idb.set === 'function' && (idb.db || idb.mem)) idb.set('kv', this._idbBaseKey, { ts: ts, state: out }).catch(() => {});
+      this._base = out; this._baseTs = this._tsKey(ts); this._baseWs = this.workspace();
+      if (typeof idb !== 'undefined' && idb && typeof idb.set === 'function' && (idb.db || idb.mem)) idb.set('kv', this._baseKey(), { ts: ts, state: out }).catch(() => {});
     } catch (e) { /* memória apenas */ }
   },
 
@@ -245,10 +355,11 @@ const Cloud = {
   signOutLocal() {
     this._epoch = (this._epoch || 0) + 1; // invalida buscas em andamento
     this.realtimeStop();
-    this._dirty = false; this._pending = false; this._remotePending = null; this._pendingUiReason = null; this._hideRefreshChip(); this._base = null; this._baseTs = null;
+    this._dirty = false; this._pending = false; this._remotePending = null; this._pendingUiReason = null; this._hideRefreshChip(); this._base = null; this._baseTs = null; this._baseWs = null;
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
-    try { localStorage.removeItem(this.sesKey); localStorage.removeItem(this.syncKey); } catch (e) {}
-    try { if (typeof idb !== 'undefined' && idb && typeof idb.del === 'function' && (idb.db || idb.mem)) idb.del('kv', this._idbBaseKey).catch(() => {}); } catch (e) {}
+    const mk = this._metaKey();
+    try { localStorage.removeItem(this.sesKey); localStorage.removeItem(mk); } catch (e) {}
+    try { if (typeof idb !== 'undefined' && idb && typeof idb.del === 'function' && (idb.db || idb.mem)) idb.del('kv', this._baseKey()).catch(() => {}); } catch (e) {}
   },
   /* Chamado pelo Auth.login com as credenciais do usuário do SGQ */
   async onAppLogin(email, password) {
@@ -468,6 +579,24 @@ const Cloud = {
     const rows = await r.json();
     return Array.isArray(rows) && rows.length ? rows[0] : null;
   },
+  async _insertRow(outbound) {
+    const data = outbound || this._outbound(DB.state);
+    const ses = this.session() || {}; const now = new Date().toISOString();
+    const body = { workspace: this.workspace(), data: data, updated_at: now, updated_by: (ses.user || {}).email || 'app' };
+    this._ownAdd(now);
+    const r = await this._fetch('/rest/v1/app_state', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+    if (r.ok) {
+      const rows = await r.json().catch(() => []); const saved = (Array.isArray(rows) && rows[0]) || {};
+      const ts = saved.updated_at || now;
+      this._ownAdd(ts);
+      this.setMeta({ base_ts: ts, last_push: nowUTC() });
+      return { ok: true, updated_at: ts };
+    }
+    const t = await r.text().catch(() => '');
+    if (r.status === 409 || /duplicate key|23505/i.test(t)) return { ok: false, conflict: true };
+    throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 120));
+  },
+  _sleep(ms) { return new Promise((res) => { try { setTimeout(res, ms); } catch (e) { res(); } }); },
   /* Grava o estado local. Se a nuvem mudou antes, combina as versões e reenvia
      (sem diálogo de conflito). Retorna true quando o servidor está em dia. */
   async push(interactive) {
@@ -479,19 +608,48 @@ const Cloud = {
     let hadLocal = this._dirty || !!interactive;
     this._dirty = false;
     try {
-      for (let attempt = 0; attempt < 4; attempt++) {
+      const MAX_TRIES = 5;
+      for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+        const seqAtAttempt = this._changeSeq || 0;
         const meta = this.syncMeta();
         let srv = null;
         try { srv = await this._remoteMeta(); } catch (e) { if (interactive) throw e; console.warn('Cloud push (checagem):', e); }
-        let baseTs = meta.base_ts || (srv ? srv.updated_at : null);
-        if (srv && baseTs && !this._sameTs(srv.updated_at, baseTs) && !this._isOwn(srv.updated_at)) {
+        if (!srv) {
+          // A linha do workspace ainda não existe (ex.: primeiro acesso a um workspace novo): cria com INSERT.
+          const ins = await this._insertRow(this._outbound(DB.state));
+          if (ins.ok) {
+            if ((this._changeSeq || 0) !== seqAtAttempt) this._dirty = true;
+            this._rememberBase(ins.updated_at, this._outbound(DB.state));
+            if (interactive) toast('☁ Enviado para a nuvem às ' + spDateTime(ins.updated_at) + '.', 'ok');
+            return true;
+          }
+          await this._sleep(150 * (attempt + 1)); // 409: outro dispositivo criou a linha agora; relê a versão atual
+          continue;
+        }
+        if (!meta.base_ts) {
+          // Sem base_ts (primeiro envio ou metadados perdidos): nunca sobrescreve a nuvem às cegas.
+          const row = await this.pull();
+          if (!row) continue; // linha sumiu entre a checagem e a leitura; próxima volta faz INSERT
+          if (this._validState(row.data)) {
+            const info = await this._mergeAndAdopt(row, 'push-merge');
+            if (!info.changed) {
+              if ((this._changeSeq || 0) === seqAtAttempt) this._dirty = false;
+              if (interactive) toast('☁ Dados sincronizados com a versão mais recente da nuvem.', 'ok');
+              return true;
+            }
+            this._dirty = true; hadLocal = true;
+            continue; // reenvia o estado combinado usando a trava da versão recém-lida
+          }
+          // Nuvem ainda sem workspace válido (data='{}'): envia o estado local usando a trava atual.
+          this.setMeta({ base_ts: row.updated_at });
+        } else if (!this._sameTs(srv.updated_at, meta.base_ts) && !this._isOwn(srv.updated_at)) {
           // Outro dispositivo gravou depois da nossa última sincronização.
           const row = await this.pull();
           if (this._validState(row && row.data)) {
-            if (hadLocal || this._dirty || interactive) {
+            if (hadLocal || this._dirty || interactive || this._activeJobs().size) {
               const info = await this._mergeAndAdopt(row, 'push-merge');
               if (!info.changed) {
-                this._dirty = false;
+                if ((this._changeSeq || 0) === seqAtAttempt) this._dirty = false;
                 if (interactive) toast('☁ Dados sincronizados com a versão mais recente da nuvem.', 'ok');
                 return true;
               }
@@ -504,25 +662,40 @@ const Cloud = {
             return true;
           }
           // Nuvem ainda sem workspace válido (data='{}'): envia o estado local usando a trava atual.
-          if (row && row.updated_at) { baseTs = row.updated_at; this.setMeta({ base_ts: baseTs }); }
-        } else if (srv && !meta.base_ts) {
-          baseTs = srv.updated_at; this.setMeta({ base_ts: baseTs });
+          if (row && row.updated_at) this.setMeta({ base_ts: row.updated_at });
         }
+        const baseTs = this.syncMeta().base_ts;
+        if (!baseTs) continue;
         const outbound = this._outbound(DB.state);
         const sentTs = new Date().toISOString();
         const ses = this.session();
-        const url = '/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + (baseTs ? '&updated_at=eq.' + encodeURIComponent(baseTs) : '');
+        const url = '/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + '&updated_at=eq.' + encodeURIComponent(baseTs);
         this._ownAdd(sentTs);
         const r = await this._fetch(url, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: outbound, updated_at: sentTs, updated_by: (ses.user || {}).email || 'app' }) });
         if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 120)); }
         const rows = await r.json();
         if (!Array.isArray(rows) || !rows.length) {
-          // Corrida: alguém gravou entre a checagem e o PATCH. Busca, mescla e tenta de novo.
+          // Corrida: alguém gravou entre a checagem e o PATCH (ou a linha não existe mais).
           const row = await this.pull();
-          if (!this._validState(row && row.data)) { this._dirty = true; return false; }
+          if (!row) {
+            const ins = await this._insertRow(this._outbound(DB.state));
+            if (ins.ok) {
+              if ((this._changeSeq || 0) !== seqAtAttempt) this._dirty = true;
+              this._rememberBase(ins.updated_at, this._outbound(DB.state));
+              if (interactive) toast('☁ Enviado para a nuvem às ' + spDateTime(ins.updated_at) + '.', 'ok');
+              return true;
+            }
+            await this._sleep(150 * (attempt + 1));
+            continue;
+          }
+          if (!this._validState(row.data)) {
+            // Linha ainda vazia (data='{}'): usa a trava atual e tenta gravar o estado local.
+            this.setMeta({ base_ts: row.updated_at }); this._dirty = true; hadLocal = true;
+            continue;
+          }
           const info = await this._mergeAndAdopt(row, 'push-race');
           if (!info.changed) {
-            this._dirty = false;
+            if ((this._changeSeq || 0) === seqAtAttempt) this._dirty = false;
             if (interactive) toast('☁ A nuvem já tinha a versão mais recente; nada a reenviar.', 'ok');
             return true;
           }
@@ -533,11 +706,12 @@ const Cloud = {
         this._ownAdd(saved.updated_at);
         this.setMeta({ base_ts: saved.updated_at, last_push: nowUTC() });
         this._rememberBase(saved.updated_at, outbound && outbound.meta ? outbound : DB.state);
+        if ((this._changeSeq || 0) === seqAtAttempt) this._dirty = false;
         if (interactive) toast('☁ Enviado para a nuvem às ' + spDateTime(saved.updated_at) + '.', 'ok');
         return true;
       }
-      toast('⚠ Nuvem: muitas alterações simultâneas; a sincronização tentará novamente em instantes.', 'warn', 6000);
-      this._dirty = true; this.schedulePush(2000);
+      toast('⚠ Nuvem: muitas alterações simultâneas; suas alterações continuam salvas aqui e serão sincronizadas automaticamente em instantes.', 'warn', 6000);
+      this._dirty = true; this.schedulePush(12000 + Math.floor(Math.random() * 4000));
       return false;
     } catch (e) {
       if (!interactive) {
@@ -562,16 +736,63 @@ const Cloud = {
     this._rememberBase(row.updated_at, row.data);
     return info;
   },
+  /* Jobs/uploads em execução nesta aba continuam sendo os mesmos objetos (runJob guarda as referências)
+     depois de qualquer adoção de estado da nuvem. Se a nuvem cancelou o envio, o cancelamento é
+     aplicado no objeto vivo para que runJob pare na próxima verificação. */
+  _adoptActiveObjects(st, old) {
+    const ids = this._activeJobs(); if (!ids.size || !old || !st) return;
+    const liveJobs = (Array.isArray(old.extraction_jobs) ? old.extraction_jobs : []).filter((j) => j && ids.has(String(j.id)));
+    if (!liveJobs.length) return;
+    const upIds = new Set(liveJobs.map((j) => j.upload_id).filter((x) => x != null));
+    const liveUploads = (Array.isArray(old.document_uploads) ? old.document_uploads : []).filter((u) => u && upIds.has(u.id));
+    if (!Array.isArray(st.extraction_jobs)) st.extraction_jobs = [];
+    if (!Array.isArray(st.document_uploads)) st.document_uploads = [];
+    const jobRec = new Map(st.extraction_jobs.filter((j) => j && j.id != null).map((j) => [String(j.id), j]));
+    const upRec = new Map(st.document_uploads.filter((u) => u && u.id != null).map((u) => [String(u.id), u]));
+    const cancelFields = (rec, fallback) => ({
+      cancelled_at: (rec && rec.cancelled_at) || fallback || nowUTC(),
+      cancelled_by: (rec && rec.cancelled_by) || null,
+      cancel_reason: (rec && rec.cancel_reason != null) ? rec.cancel_reason : null
+    });
+    liveJobs.forEach((live) => {
+      const rec = jobRec.get(String(live.id));
+      if (rec && rec.status === 'cancelled' && live.status !== 'cancelled') {
+        Object.assign(live, { status: 'cancelled', step: rec.step || 'Excluído da fila' }, cancelFields(rec));
+      }
+      if (rec) st.extraction_jobs = st.extraction_jobs.map((j) => (String(j.id) === String(live.id) ? live : j)); else st.extraction_jobs.push(live);
+      jobRec.set(String(live.id), live);
+    });
+    liveUploads.forEach((live) => {
+      const rec = upRec.get(String(live.id));
+      const anyCancelled = liveJobs.some((j) => j.upload_id === live.id && j.status === 'cancelled');
+      if (((rec && rec.upload_status === 'cancelled') || anyCancelled) && live.upload_status !== 'cancelled') {
+        const src = rec || liveJobs.find((j) => j.upload_id === live.id && j.status === 'cancelled') || {};
+        Object.assign(live, { upload_status: 'cancelled' }, cancelFields(src));
+      }
+      // Upload cancelado na nuvem também interrompe o job ativo ligado a ele.
+      if (live.upload_status === 'cancelled') {
+        liveJobs.filter((j) => j.upload_id === live.id && j.status !== 'cancelled').forEach((j) => {
+          Object.assign(j, { status: 'cancelled', step: 'Excluído da fila' }, cancelFields(rec || live, live.cancelled_at));
+        });
+      }
+      if (rec) st.document_uploads = st.document_uploads.map((u) => (String(u.id) === String(live.id) ? live : u)); else st.document_uploads.push(live);
+      upRec.set(String(live.id), live);
+    });
+  },
   async adopt(row, opts = {}) { // substitui o estado local pela versão do servidor
     const st = row && row.data; if (!st || !st.meta) throw new AppError('Dados do servidor inválidos (meta ausente).');
     migrateSettings(st);
+    const baseSnapshot = this._outbound(st); // versão da nuvem antes de religar objetos ativos locais
     // Em dispositivo novo, o seed local gera outro id para o mesmo e-mail; preserva a sessão
     // religando-a ao usuário do workspace restaurado (senão Auth.current() fica nulo).
     const prevUser = (typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp) ? DB.state.users.find((x) => x.id === Auth.session.user_id) : null;
     const prevAiKey = (DB.state && DB.state.settings && DB.state.settings.ai && DB.state.settings.ai.api_key) || '';
+    const oldState = DB.state;
     this._applyingRemote = true;
     try {
       DB.state = st; migrateSettings(DB.state);
+      // Jobs/uploads em execução nesta aba continuam com o mesmo objeto e progresso local.
+      this._adoptActiveObjects(DB.state, oldState);
       // A chave de API de IA de provedores externos vive só neste navegador; a nuvem nunca a devolve.
       if (prevAiKey && DB.state.settings && DB.state.settings.ai && !DB.state.settings.ai.api_key) DB.state.settings.ai.api_key = prevAiKey;
       if (prevUser && typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp && !DB.state.users.some((x) => x.id === Auth.session.user_id)) {
@@ -584,7 +805,7 @@ const Cloud = {
       await DB.persist();
     } finally { this._applyingRemote = false; }
     this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() });
-    this._rememberBase(row.updated_at, st);
+    this._rememberBase(row.updated_at, baseSnapshot);
     await this._refreshUI(opts.source || 'sync');
     // Um evento que chegou durante a aplicação (janela de poucos ms) é processado em seguida.
     if (this._remotePending && !this._pulling && !this._pushing && !this._booting) { const ev = this._remotePending; this._remotePending = null; setTimeout(() => this._onRealtimeChange(ev), 120); }
@@ -601,15 +822,15 @@ const Cloud = {
       const localFresh = isSeededEmpty(); // instalação nova (seed mínimo) — restaurar sem perguntar
       if (serverHas && localFresh) { await this.adopt(row, { source: 'bootstrap' }); toast('☁ Dados restaurados do servidor (' + row.data.users.length + ' usuários, ' + row.data.equipment.length + ' equipamentos).', 'ok', 7000); return; }
       if (serverHas) {
-        if (!meta.base_ts || this._sameTs(row.updated_at, meta.base_ts)) {
+        if (meta.base_ts && this._sameTs(row.updated_at, meta.base_ts)) {
           this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() });
           this._rememberBase(row.updated_at, this._outbound(row.data));
           return;
         }
-        // A nuvem mudou enquanto este navegador estava fora: combina automaticamente.
+        // A nuvem mudou enquanto este navegador estava fora (ou não há base local): combina automaticamente.
         const info = await this._mergeAndAdopt(row, 'bootstrap');
         if (info.changed) { this._dirty = true; toast('☁ Dados combinados: alterações deste dispositivo e da nuvem foram mantidas.', 'ok', 6000); this.schedulePush(250); }
-        else toast('☁ Dados atualizados da nuvem.', 'ok', 5000);
+        else { this._dirty = false; toast('☁ Dados atualizados da nuvem.', 'ok', 5000); }
         return;
       }
       // Nuvem ainda sem workspace (data='{}'): envia o estado local, inclusive a instalação inicial,
@@ -656,10 +877,15 @@ const Cloud = {
       if (epoch !== this._epoch) return false; // logout/login durante a busca
       if (!this._validState(full && full.data)) return false;
       if (this._sameTs(full.updated_at, this.syncMeta().base_ts) || this._isOwn(full.updated_at)) return false;
-      if (this._dirty) {
+      const activeJobs = this._activeJobs();
+      if (this._dirty || activeJobs.size) {
+        const seqAtPull = this._changeSeq || 0;
         const info = await this._mergeAndAdopt(full, 'realtime');
         if (info.changed) { this._dirty = true; this.schedulePush(300); toast('☁ Dados combinados em tempo real: suas alterações e as de outro dispositivo foram mantidas.', 'ok', 5000); }
-        else { this._dirty = false; toast('☁ Atualizado em tempo real' + this._byText(full.updated_by) + '.', 'info', 3000); }
+        else {
+          if ((this._changeSeq || 0) === seqAtPull) this._dirty = false;
+          toast('☁ Atualizado em tempo real' + this._byText(full.updated_by) + '.', 'info', 3000);
+        }
       } else {
         await this.adopt(full, { source: 'realtime' });
         toast('☁ Atualizado em tempo real' + this._byText(full.updated_by) + '.', 'info', 3000);
@@ -696,6 +922,7 @@ const Cloud = {
   schedulePush(delay = 700) {
     if (!this.connected() || this._applyingRemote) return;
     this._dirty = true;
+    this._changeSeq = (this._changeSeq || 0) + 1;
     clearTimeout(this._timer);
     this._timer = setTimeout(() => { this._timer = null; this.push(false).catch((e) => console.warn('Cloud push:', e)); }, delay);
   },
