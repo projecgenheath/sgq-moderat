@@ -15,11 +15,15 @@ const calls = [];
 let nextResponse = () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
 const ctx = {
   AppError: class AppError extends Error {},
-  DB: { state: { users: [{ id: 'u1', email: 'rt@teste' }], meta: { schema: 1 }, settings: {} } },
+  DB: { state: { users: [{ id: 'u1', email: 'rt@teste' }], meta: { schema: 1 }, settings: {} }, persist: async () => {} },
+  Auth: { session: null },
   isSeededEmpty: () => true,
   toast: () => {},
   nowUTC: () => '2026-12-29T15:00:00Z',
   confirmDlg: async () => false,
+  defaultSettings: () => ({}),
+  renderShell: () => {},
+  route: () => {},
   localStorage: {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
@@ -87,4 +91,19 @@ await check('primeiro acesso com nuvem vazia envia o estado local e registra o b
   assert.equal(Cloud._readLS('sb.sync').base_ts, '2026-12-29T15:00:01Z');
 });
 
-console.log(`${ok}/6 testes da nuvem OK`);
+await check('restauração em dispositivo novo religa a sessão ao usuário do workspace adotado', async () => {
+  ctx.DB.state = { users: [{ id: 'local-u1', email: 'rt@teste' }], meta: { schema: 1 }, settings: {} };
+  ctx.Auth.session = { user_id: 'local-u1', started_at: '2026-12-29T14:00:00Z' };
+  store.set('sgq_session', JSON.stringify(ctx.Auth.session));
+  store.delete('sb.sync');
+  await Cloud.adopt({
+    updated_at: '2026-12-29T15:10:00Z',
+    data: { meta: { schema: 1 }, users: [{ id: 'servidor-u1', email: 'rt@teste' }], settings: {}, documents: [] }
+  });
+  assert.equal(ctx.Auth.session.user_id, 'servidor-u1');
+  assert.equal(JSON.parse(store.get('sgq_session')).user_id, 'servidor-u1');
+  assert.equal(ctx.DB.state.users[0].id, 'servidor-u1');
+  assert.equal(Cloud._readLS('sb.sync').last_pull, '2026-12-29T15:00:00Z');
+});
+
+console.log(`${ok}/7 testes da nuvem OK`);

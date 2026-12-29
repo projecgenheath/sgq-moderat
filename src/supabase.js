@@ -108,7 +108,17 @@ const Cloud = {
   },
   async adopt(row) { // substitui o estado local pela versão do servidor
     const st = row.data; if (!st || !st.meta) throw new AppError('Dados do servidor inválidos (meta ausente).');
+    // Em dispositivo novo, o seed local gera outro id para o mesmo e-mail; preserva a sessão
+    // religando-a ao usuário do workspace restaurado (senão Auth.current() fica nulo).
+    const prevUser = (typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp) ? DB.state.users.find((x) => x.id === Auth.session.user_id) : null;
     DB.state = st; if (!DB.state.settings) DB.state.settings = defaultSettings();
+    if (prevUser && typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp && !DB.state.users.some((x) => x.id === Auth.session.user_id)) {
+      const match = DB.state.users.find((x) => String(x.email || '').toLowerCase() === String(prevUser.email || '').toLowerCase());
+      if (match) {
+        Auth.session.user_id = match.id;
+        try { localStorage.setItem('sgq_session', JSON.stringify(Auth.session)); } catch (e) {}
+      }
+    }
     await DB.persist();
     this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() });
     renderShell(); route();
