@@ -3093,10 +3093,11 @@ const Cloud = {
   /* ---------- HTTP básico (REST do Supabase) ---------- */
   async _fetch(path, opts = {}) {
     const c = this.cfg(); if (!c) throw new AppError('Nuvem não configurada.');
-    const headers = { apikey: opts.apikey || c.anon, 'Content-Type': 'application/json' };
-    if (opts.apikey) headers.Authorization = 'Bearer ' + opts.apikey;
+    const { headers: extra, apikey, ...rest } = opts;
+    const headers = Object.assign({ apikey: apikey || c.anon, 'Content-Type': 'application/json' }, extra || {});
+    if (apikey) headers.Authorization = 'Bearer ' + apikey;
     else if (!opts.noAuth && this.session()) headers.Authorization = 'Bearer ' + this.session().access_token;
-    const r = await fetch(c.url + path, Object.assign({ headers }, opts));
+    const r = await fetch(c.url + path, Object.assign({}, rest, { headers }));
     if (r.status === 401 && !opts.noAuth) { const ok = await this.refresh(); if (ok) return this._fetch(path, opts); }
     return r;
   },

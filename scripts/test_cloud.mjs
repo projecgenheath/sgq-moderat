@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/* Testes unitários da nuvem (sem navegador): configuração padrão, cabeçalhos HTTP e teste de conexão. */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const source = readFileSync(join(root, 'src', 'supabase.js'), 'utf8');
+const cloudCode = source.slice(source.indexOf('/* Projeto público do SGQ'), source.indexOf('/* Envio automático a cada gravação local'));
+
+const store = new Map();
+const calls = [];
+let nextResponse = () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
+const ctx = {
+  AppError: class AppError extends Error {},
+  localStorage: {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  },
+  fetch: async (url, opts = {}) => { calls.push({ url, opts }); return nextResponse(url, opts); }
+};
+const Cloud = vm.runInNewContext(`${cloudCode}; Cloud`, ctx);
+let ok = 0;
+const check = async (name, fn) => { await fn(); console.log('OK  ' + name); ok++; };
+
+await check('configuração padrão do Supabase embutida', () => {
+  const c = Cloud.cfg();
+  assert.equal(c.url, 'https://rkqjhfskacpolymkoqme.supabase.co');
+  assert.equal(c.anon, 'sb_publishable_S-Wj7s-gdysgMq0UNo5xUw_bNyPhV3c');
+  assert.equal(Cloud.enabled(), true);
+});
+
+await check('sincronização PATCH mantém apikey, Authorization e Prefer', async () => {
+  store.set('sb.session', JSON.stringify({ access_token: 'token-de-teste', user: { email: 'rt@teste' } }));
+  calls.length = 0;
+  nextResponse = () => new Response('[{"updated_at":"2026-12-29T00:00:00Z"}]', { status: 200 });
+  const r = await Cloud._fetch('/rest/v1/app_state?workspace=eq.moderat', { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: '{}' });
+  assert.equal(r.status, 200);
+  const h = calls[0].opts.headers;
+  assert.equal(h.apikey, Cloud.cfg().anon);
+  assert.equal(h.Authorization, 'Bearer token-de-teste');
+  assert.equal(h['Content-Type'], 'application/json');
+  assert.equal(h.Prefer, 'return=representation');
+  assert.equal(calls[0].opts.method, 'PATCH');
+});
+
+await check('chamada administrativa usa a chave secreta somente como apikey/Authorization', async () => {
+  calls.length = 0;
+  nextResponse = () => new Response('{"id":"u1"}', { status: 200 });
+  await Cloud._fetch('/auth/v1/admin/users', { method: 'POST', apikey: 'chave-admin-teste', body: '{}' });
+  const h = calls[0].opts.headers;
+  assert.equal(h.apikey, 'chave-admin-teste');
+  assert.equal(h.Authorization, 'Bearer chave-admin-teste');
+  assert.equal(h['Content-Type'], 'application/json');
+  assert.equal(calls[0].opts.apikey, undefined);
+});
+
+await check('teste de conexão aceita 401/42501 da RLS como tabela protegida e presente', async () => {
+  nextResponse = () => new Response('{"code":"42501","message":"permission denied for table app_state"}', { status: 401 });
+  assert.equal(await Cloud.testConnection(), true);
+});
+
+await check('teste de conexão recusa chave pública inválida', async () => {
+  nextResponse = () => new Response('{"message":"Invalid API key"}', { status: 401 });
+  await assert.rejects(() => Cloud.testConnection(), /recusada/);
+});
+
+console.log(`${ok}/5 testes da nuvem OK`);

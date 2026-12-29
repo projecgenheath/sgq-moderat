@@ -141,7 +141,8 @@ completo, não registro a registro — para o modelo multiusuário completo (46 
 linha), use o pacote de produção (Next.js + migrations).
 **Testes:** `python3 scripts/test_supabase.py` — 12 verificações com servidor simulado
 (configuração, autenticação, primeiro envio, sincronização automática, restauração em
-dispositivo novo, logout) — 12/12.
+dispositivo novo, logout) — 12/12. `node scripts/test_cloud.mjs` — 5 verificações unitárias
+(configuração padrão, cabeçalhos do PATCH, chamada administrativa e teste de conexão) — 5/5.
 
 ## 3.11) Mobile corrigido e auditado (393px e 320px)
 - **Zero de rolagem lateral** em todas as telas (a página inteira rolava de lado no celular por causa
