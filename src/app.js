@@ -11,8 +11,10 @@ async function boot() {
     if (!DB.state.controlled_copies) DB.state.controlled_copies = [];
     if (!DB.state.event_occurrences) DB.state.event_occurrences = [];
     Auth.init();
+    const qrMatch = /^#\/qr\/([A-Za-z0-9_-]+)/.exec(location.hash || '');
     if (Auth.session && !Auth.expired()) { renderShell(); if (typeof Cloud !== "undefined") Cloud.bootstrap(); return; }
     if (Auth.session) Auth.logout('Sessão expirada');
+    if (qrMatch) { await renderPublicQR(qrMatch[1]); return; }
     renderLogin();
   } catch (e) {
     console.error('Falha no boot:', e);

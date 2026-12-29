@@ -98,3 +98,182 @@ Routes.qr = { module: 'equipamentos', render: async (p, q, main) => {
     <h3 class="mt16">Últimos registros (histórico imutável)</h3>
     ${logs.length ? `<table class="tbl"><thead><tr><th>Data</th><th>Tipo</th><th>Resultado</th></tr></thead><tbody>${logs.map((l) => `<tr><td>${fmtDate(l.executed_date)}</td><td>${esc(MT_LABEL[l.maintenance_type] || l.maintenance_type)}</td><td>${esc(l.result_status)}${l.measured_value != null ? ' · ' + l.measured_value + ' °C' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Sem registros ainda.</p>'}`;
 } };
+
+/* ---------- Página pública de validação por QR Code (sem login) ---------- */
+async function fetchPublicQRData(token) {
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  if (typeof Cloud !== 'undefined' && Cloud.enabled()) {
+    try {
+      const c = Cloud.cfg();
+      const r = await fetch(c.url + '/rest/v1/rpc/get_equipment_by_qr', {
+        method: 'POST',
+        headers: { apikey: c.anon, Authorization: 'Bearer ' + c.anon, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_token: clean })
+      });
+      if (r.ok) {
+        const data = await r.json();
+        if (data && data.equipment) return { source: 'cloud', ...data };
+      }
+    } catch (e) { console.warn('QR RPC:', e); }
+  }
+  const s = DB.state;
+  const eq = s && Array.isArray(s.equipment) ? s.equipment.find((e) => e.qr_token === clean) : null;
+  if (!eq) return null;
+  const plans = (s.equipment_maintenance_plans || []).filter((p) => p.equipment_id === eq.id && p.is_applicable !== false);
+  const logs = (s.equipment_maintenance_logs || []).filter((l) => l.equipment_id === eq.id).sort((a, b) => (b.executed_date || '').localeCompare(a.executed_date || '')).slice(0, 5);
+  return { source: 'local', equipment: eq, plans, logs };
+}
+async function submitPublicQRValidation(payload) {
+  if (typeof Cloud !== 'undefined' && Cloud.enabled()) {
+    const c = Cloud.cfg();
+    const r = await fetch(c.url + '/rest/v1/rpc/submit_equipment_qr_log', {
+      method: 'POST',
+      headers: { apikey: c.anon, Authorization: 'Bearer ' + c.anon, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_token: payload.token,
+        p_maintenance_type: payload.maintenance_type,
+        p_operator_name: payload.operator_name,
+        p_result_status: payload.result_status,
+        p_measured_value: payload.measured_value != null && payload.measured_value !== '' ? Number(payload.measured_value) : null,
+        p_os_number: payload.os_number || '',
+        p_notes: payload.notes || '',
+        p_executed_date: payload.executed_date,
+        p_executed_time: payload.executed_time
+      })
+    });
+    if (r.ok) {
+      const res = await r.json();
+      if (res && res.ok) return { source: 'cloud', ...res };
+      throw new AppError((res && res.error) || 'Não foi possível salvar a validação.');
+    }
+    const errTxt = await r.text().catch(() => '');
+    throw new AppError('Erro ao salvar no servidor: ' + errTxt.slice(0, 120));
+  }
+  const s = DB.state;
+  const eq = s && s.equipment.find((e) => e.qr_token === payload.token);
+  if (!eq) throw new AppError('Equipamento não encontrado.');
+  let plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === payload.maintenance_type);
+  if (!plan && payload.maintenance_type === 'corrective') {
+    plan = { id: uid(), equipment_id: eq.id, maintenance_type: 'corrective', interval_days: null, is_applicable: true, acceptable_range_json: null, last_done_at: null, next_due_at: null, source_version_id: null, created_at: nowUTC() };
+    s.equipment_maintenance_plans.push(plan);
+  }
+  if (!plan) throw new AppError('Tipo de manutenção não encontrado para este equipamento.');
+  const log = {
+    id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type: payload.maintenance_type,
+    executed_at: `${payload.executed_date}T${payload.executed_time || '10:00:00'}-03:00`,
+    executed_date: payload.executed_date, executed_by: null, operator_name: payload.operator_name, via_qr: true,
+    result_status: payload.result_status || 'Conforme',
+    measured_value: payload.measured_value != null && payload.measured_value !== '' ? +payload.measured_value : null,
+    os_number: payload.os_number || '', certificate_path: null, notes: payload.notes || '',
+    signature_id: null, routine_execution_id: null, form_submission_id: null, created_at: nowUTC()
+  };
+  await DB.tx(() => {
+    s.equipment_maintenance_logs.push(log);
+    if (!plan.last_done_at || plan.last_done_at < payload.executed_date) {
+      plan.last_done_at = payload.executed_date;
+      plan.next_due_at = plan.interval_days ? addDays(payload.executed_date, plan.interval_days) : null;
+    }
+    s.audit_logs.push({ id: uid(), action: 'create', entity_name: 'equipment_maintenance_logs', entity_id: log.id, actor_name: payload.operator_name + ' (QR)', sp_time: nowUTC(), summary: `Validação via QR: ${planLabel(plan)} — ${eq.tag_code}` });
+  });
+  return { source: 'local', ok: true, next_due_at: plan.next_due_at };
+}
+async function renderPublicQR(token) {
+  document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>Validar Equipamento</h2><p class="hint">Carregando dados do QR Code…</p></div></div>`;
+  const data = await fetchPublicQRData(token);
+  if (!data || !data.equipment) {
+    document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>QR Code não encontrado</h2><p class="mt8">Não localizamos nenhum equipamento para este código.</p><p class="hint mt8">Verifique se a etiqueta está atualizada ou entre no sistema completo.</p><div class="row mt16"><button class="btn primary" id="qr-login">Entrar no sistema</button></div></div></div>`;
+    document.getElementById('qr-login').onclick = () => { location.hash = ''; renderLogin(); };
+    return;
+  }
+  const eq = data.equipment;
+  const plans = (data.plans || []).filter((p) => p.is_applicable !== false);
+  const logs = data.logs || [];
+  const hasCorr = plans.some((p) => p.maintenance_type === 'corrective');
+  const planOpts = [
+    ...plans.map((p) => ({ value: p.maintenance_type, label: `${planLabel(p)}${p.interval_days ? ` (${p.interval_days} dias)` : ' (por evento)'}`, range: p.acceptable_range_json })),
+    ...(hasCorr ? [] : [{ value: 'corrective', label: 'Manutenção Corretiva (por evento)', range: null }])
+  ];
+  const nowSP = spParts();
+  const timeNow = `${pad2(nowSP.h)}:${pad2(nowSP.mi)}`;
+  const cp = eq.critical_params_json || {};
+  document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start">
+    <div style="width:100%;max-width:600px">
+      <div class="card" style="background:var(--primary);color:#fff;margin-bottom:12px">
+        <div class="row" style="align-items:center">
+          <div>
+            <small style="opacity:.85">SGQ Moderat · Validação via QR Code</small>
+            <h2 style="color:#fff;margin:2px 0">${esc(eq.tag_code)} — ${esc(eq.name)}</h2>
+            <small>${esc(eq.department || '—')} · ${esc(eq.category || '—')} · ${badge(STATUS_LABEL[eq.status] || eq.status, STATUS_COLOR[eq.status] || 'gray')}</small>
+          </div>
+        </div>
+      </div>
+      ${eq.status === 'Interditado' ? '<div class="alert err mb12">⛔ Equipamento <b>INTERDITADO</b> — não utilize até liberação pelo Responsável Técnico.</div>' : ''}
+      ${cp.temp_min != null ? `<div class="alert warn mb12">🌡️ Faixa operacional crítica: <b>${cp.temp_min} a ${cp.temp_max} ${esc(cp.unit || '°C')}</b>.</div>` : ''}
+      <div class="card mb12" id="qr-form-card">
+        <h3 style="margin-top:0">Registrar validação / manutenção</h3>
+        <div class="form-grid" style="grid-template-columns:1fr">
+          <label class="fld">O que você está validando?<select id="qr-type">${planOpts.map((o) => `<option value="${escAttr(o.value)}">${esc(o.label)}</option>`).join('')}</select></label>
+          <label class="fld">Seu nome completo *<input type="text" id="qr-name" placeholder="Digite seu nome" autocomplete="name" required></label>
+          <div class="row" style="gap:8px">
+            <label class="fld" style="flex:1">Data<input type="date" id="qr-date" value="${todayISO()}"></label>
+            <label class="fld" style="flex:1">Hora<input type="time" id="qr-time" value="${timeNow}"></label>
+          </div>
+          <label class="fld">Resultado<select id="qr-result"><option value="Conforme">Conforme</option><option value="Conforme com ressalva">Conforme com ressalva</option><option value="Reparo">Reparo / Não conforme</option></select></label>
+          <label class="fld" id="qr-val-wrap">Valor medido (se aplicável)<input type="number" step="any" id="qr-val" placeholder="ex.: 205"></label>
+          <label class="fld">Nº da OS (opcional / corretivas)<input type="text" id="qr-os" placeholder="ex.: OS-4821"></label>
+          <label class="fld">Observações<input type="text" id="qr-notes" placeholder="Opcional"></label>
+        </div>
+        <div class="hint mt8" id="qr-range-hint"></div>
+        <div id="qr-msg" class="mt8"></div>
+        <button class="btn primary big w100 mt12" id="qr-submit">✓ Validar e registrar</button>
+      </div>
+      <div class="card mb12">
+        <h3 style="margin-top:0">Situação atual do equipamento</h3>
+        <div class="list-group">${plans.map((pl) => { const st = planStatus(pl); return `<div class="li"><span class="dot ${st === 'ok' ? 'green' : st === 'warn' ? 'amber' : st === 'late' ? 'red' : 'blue'}"></span><span class="grow"><b>${esc(planLabel(pl))}</b><br><small>Última: ${fmtDate(pl.last_done_at)} · Próxima: ${fmtDate(pl.next_due_at)}</small></span>${pl.interval_days ? badge(STATUS_LABEL[st] || 'Pendente', STATUS_COLOR[st] || 'blue') : badge('por evento', 'blue')}</div>`; }).join('') || '<span class="muted">Nenhum plano agendado.</span>'}</div>
+      </div>
+      <div class="card mb12">
+        <h3 style="margin-top:0">Últimos registros</h3>
+        ${logs.length ? `<table class="tbl"><thead><tr><th>Data</th><th>Tipo</th><th>Responsável</th><th>Resultado</th></tr></thead><tbody>${logs.map((l) => `<tr><td>${fmtDate(l.executed_date)}</td><td>${esc(MT_LABEL[l.maintenance_type] || l.maintenance_type)}</td><td>${esc(l.operator_name || '—')}</td><td>${esc(l.result_status)}${l.measured_value != null ? ' · ' + l.measured_value : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Sem registros ainda.</p>'}
+      </div>
+      <div class="row" style="justify-content:center;padding:8px 0 24px">
+        <button class="btn sm" id="qr-go-login">Entrar no sistema completo</button>
+      </div>
+    </div>
+  </div>`;
+  const typeEl = document.getElementById('qr-type');
+  const rangeHint = document.getElementById('qr-range-hint');
+  const updateHint = () => {
+    const opt = planOpts.find((o) => o.value === typeEl.value);
+    rangeHint.innerHTML = opt && opt.range ? `Faixa aceitável: <b>${opt.range.min} a ${opt.range.max} ${esc(opt.range.unit || '°C')}</b>.` : '';
+  };
+  typeEl.onchange = updateHint; updateHint();
+  document.getElementById('qr-go-login').onclick = () => { location.hash = ''; renderLogin(); };
+  const btn = document.getElementById('qr-submit');
+  const msg = document.getElementById('qr-msg');
+  btn.onclick = async () => {
+    const operator_name = document.getElementById('qr-name').value.trim();
+    if (!operator_name) { msg.innerHTML = '<div class="alert err">Digite seu nome completo para validar.</div>'; document.getElementById('qr-name').focus(); return; }
+    btn.disabled = true; btn.textContent = 'Salvando…'; msg.innerHTML = '';
+    try {
+      const res = await submitPublicQRValidation({
+        token,
+        maintenance_type: typeEl.value,
+        operator_name,
+        result_status: document.getElementById('qr-result').value,
+        measured_value: document.getElementById('qr-val').value,
+        os_number: document.getElementById('qr-os').value.trim(),
+        notes: document.getElementById('qr-notes').value.trim(),
+        executed_date: document.getElementById('qr-date').value || todayISO(),
+        executed_time: (document.getElementById('qr-time').value || timeNow) + ':00'
+      });
+      const selLabel = (planOpts.find((o) => o.value === typeEl.value) || {}).label || typeEl.value;
+      msg.innerHTML = `<div class="alert ok">✓ <b>Validação registrada com sucesso!</b><br>${esc(selLabel)} — ${esc(operator_name)}${res.next_due_at ? '<br>Próxima prevista: <b>' + fmtDate(res.next_due_at) + '</b>' : ''}</div>`;
+      btn.textContent = '✓ Registrado! Registrar outro?'; btn.disabled = false;
+      setTimeout(() => renderPublicQR(token), 1800);
+    } catch (e) {
+      msg.innerHTML = `<div class="alert err">${esc(e.message || 'Erro ao salvar.')}</div>`;
+      btn.disabled = false; btn.textContent = '✓ Validar e registrar';
+    }
+  };
+}

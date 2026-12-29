@@ -112,7 +112,17 @@ function saveZIP(buf, name) { downloadBlob(new Blob([buf], { type: 'application/
 const MT_SHORT = { cleaning_daily: 'Limp. Diária', cleaning_weekly: 'Limp. Semanal', oil_change_yearly: 'Óleo Anual', preventive: 'Prev. Semestral', calibration: 'Calibração', thermal_check: 'Verif. Térmica', corrective: 'Corretiva' };
 const mtShort = (type, label) => MT_SHORT[type] || (label ? label.slice(0, 16) : type);
 /* ---------- Etiquetas QR Code (4 por folha A4) ---------- */
-function qrPayload(eq) { const base = (S().qr_base_url || '').trim(); return base ? `${base}#/qr/${eq.qr_token}` : `MODERAT-SGQ|${eq.tag_code}|${eq.qr_token}`; }
+function qrPayload(eq) {
+  let base = (S().qr_base_url || '').trim();
+  if (!base && typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+    base = window.location.origin + window.location.pathname;
+  }
+  if (base) {
+    if (!base.endsWith('/')) base += '/';
+    return `${base}#/qr/${eq.qr_token}`;
+  }
+  return `MODERAT-SGQ|${eq.tag_code}|${eq.qr_token}`;
+}
 async function equipmentQRLabels(equipment) {
   const d = new PDFDoc({ orientation: 'portrait', title: 'Etiquetas QR Code', footerLeft: 'Etiquetas QR Code · ' + COMPANY.name }); const per = 4;
   const draw = (eq, x, y) => { const w = 248, h = 375; d.rectStroke(x, y - h, w, h, [0.15, 0.15, 0.2]); d.cur.push('1.2 w ' + x + ' ' + (y - h) + ' ' + w + ' ' + h + ' re S'); d.raw(COMPANY.name, x + 10, y - 16, 8, 'F2', [0.1, 0.25, 0.25]); d.raw('SGQ · AFE ' + COMPANY.afe, x + 10, y - 26, 6.5, 'F1', [0.3, 0.3, 0.35]);
