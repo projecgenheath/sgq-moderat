@@ -13,8 +13,46 @@ navegador independentes): configuração por dispositivo e teste de tabela → a
 usuário ao entrar → **primeiro envio** do workspace (7 usuários, 10 equipamentos, 5 documentos) →
 sincronização **automática** de alteração local (debounce) → **restauração automática** em
 dispositivo novo (incluindo a edição feita no outro) → logout encerra a sessão da nuvem.
-A trava otimista por `updated_at` e o conflito entre dispositivos são exercitados pelo mock
-(PATCH com filtro `updated_at=eq.` retorna vazio ⇒ conflito).
+A trava otimista por `updated_at` e a corrida entre dispositivos são exercitadas pelo mock
+(PATCH com filtro `updated_at=eq.` retorna vazio ⇒ busca, merge e nova tentativa, sem diálogo).
+
+## Sincronização em tempo real (v2.3) — `node scripts/test_realtime.mjs` (14/14, WebSocket e REST simulados)
+
+| Caso | O que verifica |
+|------|----------------|
+| Conexão Realtime | URL `wss://…/realtime/v1/websocket?apikey=…&vsn=1.0.0`, `phx_join` com `postgres_changes` INSERT em `app_state_events` filtrado por `workspace=eq.moderat`, token da sessão e status conectando → conectado |
+| Evento de outro dispositivo | INSERT remoto → busca REST do estado completo → adota, redesenha a tela, mostra "Atualizado em tempo real" e **não** gera PATCH de eco |
+| Eco do próprio envio | Evento com timestamp próprio ou igual ao `base_ts` é ignorado, sem busca nem redesenho |
+| Push concorrente | Nuvem alterada antes do PATCH → merge de 3 vias, mantém edição local e remota, envia uma vez com a trava da versão remota, sem `confirmDlg` |
+| Corrida no PATCH | Trava retorna vazio → pull, merge, segunda tentativa; nenhum dado dos dois lados é perdido |
+| Bootstrap offline | Edições locais offline + alterações da nuvem são combinadas e reenviadas automaticamente, sem diálogo |
+| Alteração local pendente + evento | Merge preserva o que foi digitado localmente e o que chegou da nuvem; envia o combinado após o debounce |
+| Reconexão | Queda do WebSocket muda status, abre nova conexão com backoff e reassina |
+| Logout | `signOutLocal` fecha o socket, impede reconexão, limpa sessão/sync e a base local (`kv:cloud_base`); busca em andamento é invalidada |
+| Merge de 3 vias | Listas com `id` unidas; conflito no mesmo campo mantém a nuvem; `settings.ai.api_key` local preservada; sem base, registros novos locais são acrescentados |
+| Fallback REST | `pullIfNewer(true)` adota novidades e não pede confirmação; chamada repetida só confere o timestamp |
+| Push durante pull | Um envio que chega enquanto o pull/merge está em andamento não sobrescreve nem perde a edição local; a mescla termina e o estado combinado é reenviado |
+| Reconexão imediata | `realtimeReconnectNow` (chamado ao voltar a rede/foco) cancela o backoff, reabre o WebSocket na hora e o timer antigo não cria conexão duplicada |
+| Migração 005 | SQL contém `app_state_events`, RLS, gatilho `after insert or update`, grant SELECT a `authenticated` e publicação Realtime idempotente |
+
+**Validado no Supabase real (29/12/2026):** migração aplicada via Management API; conferido
+`app_state_events` na publicação `supabase_realtime`, gatilho `app_state_touch_event`, política
+SELECT apenas para `authenticated` e ausência de escrita direta para `authenticated`/`anon`.
+Sonda com usuário Auth temporário e workspace `moderat-rt-probe`: `phx_join` aceito, INSERT via
+REST disparou o gatilho e o evento chegou pelo WebSocket em ~30 ms; cliente sem token não
+recebeu evento. Usuário e linhas temporárias removidos ao final; workspace `moderat` intacto.
+
+**E2E no navegador com dois dispositivos reais (Chrome + Playwright, Supabase real, 26/26):**
+build de produção servido em HTML temporário com workspace e usuário Auth temporários (o
+workspace `moderat` não foi alterado; tudo removido no final). Dois contextos de navegador
+independentes (A e B): A conectou o Realtime (pílula verde "Tempo real") e enviou o estado
+inicial; B restaurou automaticamente sem diálogo; A alterou um equipamento e **B recebeu em
+~1,9 s** (incluindo o debounce de 0,7 s), com a tela aberta atualizada **sem recarregar** e sem
+modal; Configurações › Nuvem mostrou "Tempo real: conectado"; B ficou offline (pílula vermelha
+e status offline), editou o equipamento OV.002 sem conseguir enviar; A editou OV.003 e enviou;
+ao voltar a rede, B reconectou na hora, mesclou as duas edições e reenviou em ~1,8 s, e A recebeu
+o estado combinado em tempo real; `settings.ai.api_key` local não apareceu em `app_state` e
+foi preservada em A após as sincronizações; sem erros relevantes de console/página.
 
 ## Mobile (celular) — auditoria automatizada
 
@@ -68,6 +106,9 @@ python3 scripts/test_mobile.py
 
 # 8) Nuvem (Supabase) com servidor simulado: configuração, autenticação, envio, restauração
 python3 scripts/test_supabase.py
+
+# 9) Tempo real + merge de 3 vias (Node, WebSocket/REST simulados, sem rede)
+node scripts/test_realtime.mjs
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT

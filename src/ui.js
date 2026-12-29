@@ -16,7 +16,7 @@ function modal({ title = '', body = '', foot = '', size = '', onMount = null, cl
   const bg = document.createElement('div'); bg.className = 'modal-bg';
   bg.innerHTML = `<div class="modal ${size}" role="dialog" aria-modal="true"><div class="m-head"><span>${esc(title)}</span>${closable ? '<button class="icon-btn" data-act="x" aria-label="Fechar">✕</button>' : ''}</div><div class="m-body">${body}</div>${foot ? `<div class="m-foot">${foot}</div>` : ''}</div>`;
   document.body.appendChild(bg);
-  const close = () => { bg.remove(); openModals = openModals.filter((x) => x !== close); document.removeEventListener('keydown', keyh); };
+  const close = () => { bg.remove(); openModals = openModals.filter((x) => x !== close); document.removeEventListener('keydown', keyh); if (typeof Cloud !== 'undefined' && Cloud.onUiIdle) setTimeout(() => Cloud.onUiIdle(), 40); };
   const keyh = (e) => { if (e.key === 'Escape' && closable) close(); };
   document.addEventListener('keydown', keyh);
   const bEl = bg.querySelector('[data-act=x]'); if (bEl) bEl.onclick = close;
@@ -182,11 +182,12 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.2 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.3 · ALCOA+</div></aside>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
       <div class="ws"><b>${esc(COMPANY.name)}</b><small>Workspace · AFE ${esc(COMPANY.afe)}</small></div>
       <span class="env-tag ${esc(env)}">${esc(env)}</span>
+      ${typeof Cloud !== 'undefined' && Cloud.connected() ? `<span id="rt-pill" class="rt-pill hide-m" data-status="${escAttr(Cloud.realtimeStatus())}" title="Sincronização em tempo real"><span class="rt-dot"></span><span class="rt-tx">${Cloud.realtimeStatus() === 'connected' ? 'Tempo real' : 'Conectando…'}</span></span>` : ''}
       <div id="searchbox"><span class="ico">🔍</span><input placeholder="Buscar POP, RQ, OV.001, Lote…" readonly aria-label="Busca global"><kbd>Ctrl+K</kbd></div>
       ${can('ingestao', 'C') ? `<a class="btn primary hide-m" href="#/ingestao">＋ Enviar POP/RQ</a>` : ''}
       ${!Auth.isTempAuditor() ? `<button class="btn hide-m" id="btn-qr">▦ Ler QR Code</button>` : ''}
@@ -213,6 +214,7 @@ function renderShell() {
     b.parentElement.appendChild(p); b.parentElement.style.position = 'relative'; p.style.right = '0';
     p.onclick = (ev) => { const a = ev.target.dataset.a; if (!a) return; p.remove(); if (a === 'meu') Pages.changeOwnSecret(); if (a === 'out') { Auth.logout('Logout pelo usuário'); boot(); } }; };
   updateBell(); window.addEventListener('hashchange', route); route();
+  if (typeof Cloud !== 'undefined') { if (Cloud.connected()) { Cloud.realtimeEnsure(); setTimeout(() => Cloud.updateRealtimeBadge(), 0); } }
 }
 function updateBell() {
   const uidv = Auth.current() ? Auth.current().id : null; const n = uidv ? DB.state.notifications.filter((x) => x.user_id === uidv && !x.read).length : 0;

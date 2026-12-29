@@ -15,12 +15,15 @@ migrations/001_schema.sql   46 tabelas (Seção 8), índices, chaves, CHECKs
 migrations/002_rls.sql       Row Level Security, 129 políticas, trilha automática, append-only
 migrations/003_seed.sql     Seed mínimo: 6 perfis, RT, 10 equipamentos (Seção 6.4.2)
 migrations/004_ingest_cancel.sql  Atualização p/ bancos já existentes: exclusão lógica da fila (status cancelled, hash liberado p/ reenvio)
+migrations/005_realtime_sync.sql  Atualização p/ bancos já existentes: sincronização em tempo real (app_state_events + gatilho + Realtime)
 schemas/ingestion.schema.json  Contrato JSON Schema 2020-12 da saída do LLM
 schemas/ingestion.zod.ts    Mesmo contrato em Zod (TypeScript)
 src/                        Código-fonte modular (core, ui, pdf, parsers, ai, ingestion, seed, domain, páginas)
 src/assistant_*.js          Assistente IA do SGQ: contexto compacto, catálogo de ações confirmáveis, cérebro (prompt/JSON/consumo) e interface
 scripts/                    build do arquivo único + testes automatizados
 scripts/test_assistant.mjs  Testes do Assistente IA (IA simulada, sem API real)
+scripts/test_cloud.mjs      Testes unitários da nuvem (REST simulado)
+scripts/test_realtime.mjs   Testes do tempo real e do merge de 3 vias (WebSocket simulado)
 tests/plano-testes.md       CT-001 a CT-018 mapeados para implementação e evidências
 exemplos/                   Documentos sintéticos (.docx, .xlsx, .csv, .pdf, .png) para testar a ingestão
                              (ruim.docx é propositalmente inválido — caso CT-007)
@@ -63,6 +66,7 @@ psql "$DATABASE_URL" -f migrations/001_schema.sql
 psql "$DATABASE_URL" -f migrations/002_rls.sql
 psql "$DATABASE_URL" -f migrations/003_seed.sql      # reexecutável
 psql "$DATABASE_URL" -f migrations/004_ingest_cancel.sql  # reexecutável; só necessário em bancos já existentes
+psql "$DATABASE_URL" -f migrations/005_realtime_sync.sql  # reexecutável; tempo real (app_state_events + Realtime)
 
 # 2.2 Variáveis de ambiente
 cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
@@ -74,6 +78,8 @@ cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
 node scripts/test_local.mjs        # extrator local
 node scripts/test_ingest_cancel.mjs  # exclusão lógica da fila de ingestão (RN-003/CT-013)
 node scripts/test_assistant.mjs    # Assistente IA: contexto, ações confirmadas, revisão RT, permissões e erros
+node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
+node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
 python3 scripts/test_smoke.py     # E2E — 72 verificações
 python3 scripts/test_flows.py      # E2E — 43 verificações
 python3 scripts/test_sql.py       # PostgreSQL real — 27 verificações
@@ -241,14 +247,38 @@ o contexto é um recorte compacto (18.000 caracteres por padrão), então detalh
 longos podem exigir abrir o documento pelo link; as ações são as cinco do catálogo acima (não cria
 NC/CAPA, não assina por outro usuário, não exclui nada); a IA não executa nada sem confirmação.
 
-## 3.12) ☁ Nuvem (Supabase) — persistência multi-dispositivo
+## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
 dispositivos e sobrevivem à limpeza do navegador. Cada usuário autentica na nuvem com o
 **mesmo e-mail/senha** do SGQ (Supabase Auth); `anon` não acessa nada e **DELETE é negado** (RN-003).
 
+**Tempo real (v2.3):** um gatilho em `app_state` grava um evento leve em `app_state_events`
+(só workspace, data/hora e autor) e publica na tabela `supabase_realtime`; o app ouve os INSERTs
+por **WebSocket** (cliente Realtime próprio, sem CDN) e busca o estado completo pela API REST.
+O JSON inteiro não trafega pelo Realtime porque o workspace real passa de 1 MB e o limite de
+payload do projeto é 256 KB. Cada gravação local sobe ~0,7 s depois e aparece nos outros
+dispositivos em seguida, **sem recarregar a página e sem diálogo de conflito**; um chip
+"Atualizar agora" aparece se houver modal aberto ou alguém digitando, e a tela se atualiza
+sozinha ao fechar o modal/campo. Na topbar, a pílula **Tempo real** fica verde quando conectada,
+âmbar enquanto conecta e vermelha se reconecta. Em Configurações › ☁ Nuvem há o status detalhado.
+Se o WebSocket cair, o app reconecta sozinho com backoff e reassina; sem Realtime (rede
+bloqueada) continua sincronizando por REST ao voltar o foco, ao reconectar a rede e ao abrir a
+tela, e há o botão manual "Sincronizar agora".
+
+**Sem conflito (merge automático):** antes do PATCH o app confere o `updated_at` remoto; se
+outro dispositivo gravou (inclusive numa corrida entre a checagem e o PATCH), busca o estado
+remoto, faz **merge de 3 vias** sobre a última versão sincronizada (base guardada em memória
+e no IndexedDB) e reenvia o resultado com a trava da versão remota. O que só um lado mudou é
+mantido; listas com `id` (documentos, rotinas, usuários, trilha etc.) são unidas por `id`;
+se os dois lados mudaram o mesmo campo, a versão da nuvem prevalece; a chave de API de IA
+local nunca é enviada nem sobrescrita. O `bootstrap` pós-login também mescla sozinho (sem
+perguntar "Restaurar da nuvem / Manter minha versão"); o botão "Restaurar da nuvem" continua
+disponível como ação manual com confirmação.
+
 **Instalação (uma vez por projeto):**
-1. Execute `sql/setup-supabase.sql` no SQL Editor do Supabase;
+1. Banco novo: execute `sql/setup-supabase.sql` no SQL Editor do Supabase; banco já existente:
+   execute `migrations/005_realtime_sync.sql` (cria `app_state_events`, gatilho e publicação);
 2. Provisione os usuários (mesmo e-mail/senha): botão "Provisionar usuários" em
    Configurações › ☁ Nuvem (com a chave secreta de administrador, opcional e só no navegador do RT)
    ou em Authentication › Users;
@@ -258,18 +288,28 @@ dispositivos e sobrevivem à limpeza do navegador. Cada usuário autentica na nu
    navegador do RT para provisionar usuários.
 
 **Comportamento:** ao entrar, o app conecta à nuvem e sincroniza; dispositivo novo **restaura
-automaticamente** os dados; cada alteração salva sobe para a nuvem (atraso curto); se outro
-dispositivo gravou antes, o app avisa o conflito e pergunta o que fazer (trava otimista por
-`updated_at`); logout encerra a sessão da nuvem. Sem conexão, o app continua 100% funcional
-offline (IndexedDB) e sincroniza quando voltar. **Limitações:** anexos (PDF/fotos) continuam
-locais por dispositivo (sincronize via backup exportar/restaurar); sincronização é do workspace
-completo, não registro a registro — para o modelo multiusuário completo (46 tabelas, RLS por
-linha), use o pacote de produção (Next.js + migrations).
-**Testes:** `python3 scripts/test_supabase.py` — 12 verificações com servidor simulado
-(configuração, autenticação, primeiro envio, sincronização automática, restauração em
-dispositivo novo, logout) — 12/12. `node scripts/test_cloud.mjs` — 7 verificações unitárias
-(configuração padrão, cabeçalhos do PATCH, chamada administrativa, teste de conexão,
-primeiro envio e restauração em dispositivo novo) — 7/7.
+automaticamente** os dados; cada alteração salva sobe para a nuvem (atraso curto) e os demais
+dispositivos recebem pelo Realtime; alterações concorrentes ou offline são **combinadas
+automaticamente**; logout encerra o socket, a sessão da nuvem e limpa a base local do merge.
+Sem conexão, o app continua 100% funcional offline (IndexedDB) e sincroniza quando voltar.
+**Limitações:** anexos (PDF/fotos) continuam locais por dispositivo (sincronize via backup
+exportar/restaurar); sincronização é do workspace completo, não registro a registro — para o
+modelo multiusuário completo (46 tabelas, RLS por linha), use o pacote de produção
+(Next.js + migrations). A exclusão lógica é preservada por união por `id`; apagar um registro
+fisicamente não faz parte do app.
+**Testes:** `node scripts/test_realtime.mjs` — 14 verificações com WebSocket e REST simulados
+(conexão/URL/assinatura, evento remoto adota e redesenha sem eco, eco do próprio PATCH ignorado,
+merge no push concorrente, corrida no PATCH com nova tentativa, bootstrap offline mesclando,
+evento com alteração local pendente, reconexão com backoff, logout encerra socket e base,
+merge de 3 vias, fallback REST, push durante pull aguarda a mescla, reconexão imediata ao voltar
+a rede, SQL da migração) — 14/14. `node scripts/test_cloud.mjs` —
+10 verificações unitárias (configuração padrão, cabeçalhos do PATCH, chamada administrativa,
+teste de conexão, primeiro envio, restauração religando sessão, `api_key` nunca enviada,
+IA SGQ) — 10/10. `python3 scripts/test_supabase.py` — 12 verificações E2E com servidor
+simulado — 12/12. Validado também contra o Supabase real: RLS (anon sem acesso; authenticated
+sem escrita direta em `app_state_events`), gatilho/publicação, evento recebido por WebSocket e
+teste E2E no navegador com dois dispositivos (26/26: A altera → B recebe em ~1,9 s sem recarregar
+nem diálogo; B offline edita, A edita, B volta e o app mescla sozinho; `api_key` local preservada).
 
 ## 3.11) Mobile corrigido e auditado (393px e 320px)
 - **Zero de rolagem lateral** em todas as telas (a página inteira rolava de lado no celular por causa
