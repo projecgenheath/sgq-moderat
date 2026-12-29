@@ -268,7 +268,7 @@ async function renderPublicQR(token) {
         executed_time: (document.getElementById('qr-time').value || timeNow) + ':00'
       });
       const selLabel = (planOpts.find((o) => o.value === typeEl.value) || {}).label || typeEl.value;
-      msg.innerHTML = `<div class="alert ok">✓ <b>Validação registrada com sucesso!</b><br>${esc(selLabel)} — ${esc(operator_name)}${res.next_due_at ? '<br>Próxima prevista: <b>' + fmtDate(res.next_due_at) + '</b>' : ''}</div>`;
+      msg.innerHTML = `<div class="alert ok">✓ <b>Validação registrada com sucesso!</b><br>${esc(selLabel)} — ${esc(operator_name)}${res.os_number ? '<br>OS gerada: <b>' + esc(res.os_number) + '</b>' : ''}${res.next_due_at ? '<br>Próxima prevista: <b>' + fmtDate(res.next_due_at) + '</b>' : ''}</div>`;
       btn.textContent = '✓ Registrado! Registrar outro?'; btn.disabled = false;
       setTimeout(() => renderPublicQR(token), 1800);
     } catch (e) {

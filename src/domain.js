@@ -68,13 +68,24 @@ async function ensureCorrectivePlan(eq) {
   if (!pl) await DB.tx(() => { pl = { id: uid(), equipment_id: eq.id, maintenance_type: 'corrective', interval_days: null, is_applicable: true, acceptable_range_json: null, last_done_at: null, next_due_at: null, source_version_id: null, created_at: nowUTC() }; DB.state.equipment_maintenance_plans.push(pl); audit('create', 'equipment_maintenance_plans', pl.id, null, { type: 'corrective', interval_days: null }, 'Plano de Manutenção Corretiva criado sob demanda (por evento) — ' + eq.tag_code); });
   return pl;
 }
+function nextOSNumber() {
+  const year = (todayISO() || new Date().toISOString()).slice(0, 4);
+  const re = new RegExp(`^OS-${year}-(\\d+)$`, 'i');
+  let max = 0;
+  ((DB.state && DB.state.equipment_maintenance_logs) || []).forEach((l) => {
+    const m = re.exec(String(l.os_number || '').trim());
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  });
+  return `OS-${year}-${String(max + 1).padStart(4, '0')}`;
+}
 async function registerMaintenance({ equipment, maintenance_type, executed_date, executed_time, result_status, measured_value, os_number, notes, certificate, signature, routine_execution_id, form_submission_id }) {
   const s = DB.state; const eq = typeof equipment === 'string' ? s.equipment.find((e) => e.id === equipment) : equipment; if (!eq) throw new AppError('Equipamento não encontrado.');
   const plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === maintenance_type); if (!plan) throw new AppError(`Plano "${MT_LABEL[maintenance_type] || maintenance_type}" não configurado para ${eq.tag_code}.`);
   if ((maintenance_type === 'preventive' || maintenance_type === 'corrective') && !certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
+  const finalOS = String(os_number || '').trim() || ((maintenance_type === 'preventive' || maintenance_type === 'corrective') ? nextOSNumber() : '');
   let alert = null;
   await DB.tx(() => {
-    const log = { id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type, executed_at: `${executed_date}T${executed_time || '10:00:00'}-03:00`, executed_date, executed_by: Auth.current().id, result_status: result_status || 'Conforme', measured_value: measured_value != null && measured_value !== '' ? +measured_value : null, os_number: os_number || '', certificate_path: certificate || null, notes: notes || '', signature_id: signature ? signature.id : null, routine_execution_id: routine_execution_id || null, form_submission_id: form_submission_id || null, created_at: nowUTC() };
+    const log = { id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type, executed_at: `${executed_date}T${executed_time || '10:00:00'}-03:00`, executed_date, executed_by: Auth.current().id, result_status: result_status || 'Conforme', measured_value: measured_value != null && measured_value !== '' ? +measured_value : null, os_number: finalOS, certificate_path: certificate || null, notes: notes || '', signature_id: signature ? signature.id : null, routine_execution_id: routine_execution_id || null, form_submission_id: form_submission_id || null, created_at: nowUTC() };
     s.equipment_maintenance_logs.push(log);
     const before = { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }; // RN-005: apenas este plano é recalculado; nada é sobrescrito
     if (!plan.last_done_at || plan.last_done_at < executed_date) { plan.last_done_at = executed_date; plan.next_due_at = plan.interval_days ? addDays(executed_date, plan.interval_days) : null; }

@@ -35,7 +35,9 @@ function registerMaintenanceUI(eq, type) {
     const CERT_TYPES = ['preventive', 'corrective'];
     const hint = () => { const pv = b.querySelector('[name=plan]').value; const pl = pv === CORR ? { maintenance_type: 'corrective' } : by(s.equipment_maintenance_plans, pv); const req = pl && CERT_TYPES.includes(pl.maintenance_type);
       b.querySelector('#range-hint').innerHTML = (pl && pl.acceptable_range_json ? `Faixa aceitável: ${pl.acceptable_range_json.min} a ${pl.acceptable_range_json.max} ${pl.acceptable_range_json.unit} — fora da faixa dispara alerta vermelho, sugestão de interdição e abertura de NC (RN-006).` : 'Sem faixa aceitável configurada para este tipo.') + (req ? '<br>📋 <b>Certificado de execução obrigatório</b> para preventiva/corretiva: emitido após a correção, é o que autoriza o equipamento a funcionar (reativação).' : '');
-      b.querySelector('#cert-req').textContent = req ? ' *' : ''; };
+      b.querySelector('#cert-req').textContent = req ? ' *' : '';
+      const osInp = b.querySelector('[name=os]');
+      if (osInp && req && !osInp.value.trim()) osInp.value = nextOSNumber(); };
     b.querySelector('[name=plan]').onchange = hint; hint();
     let certId = null; const cf = b.querySelector('[name=cert]'); cf.onchange = async () => { const f = cf.files[0]; if (f) { certId = uid(); await fileStore.put(certId, f); } };
     b.parentElement.querySelector('[data-a=c]').onclick = close;

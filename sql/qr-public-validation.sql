@@ -102,6 +102,10 @@ declare
   v_log_id text;
   v_log jsonb;
   v_audit jsonb;
+  v_os text;
+  v_year text;
+  v_max_os int := 0;
+  v_num int;
 begin
   if coalesce(trim(p_operator_name), '') = '' then
     return jsonb_build_object('ok', false, 'error', 'Informe seu nome completo.');
@@ -168,6 +172,16 @@ begin
     return jsonb_build_object('ok', false, 'error', 'Tipo de manutenção não configurado para este equipamento.');
   end if;
 
+  v_os := coalesce(trim(p_os_number), '');
+  if v_os = '' and p_maintenance_type in ('preventive', 'corrective') then
+    v_year := left(v_date, 4);
+    select coalesce(max(substring(l->>'os_number' from ('^OS-' || v_year || '-([0-9]+)$'))::int), 0)
+    into v_max_os
+    from jsonb_array_elements(coalesce(v_data->'equipment_maintenance_logs', '[]'::jsonb)) l
+    where (l->>'os_number') ~ ('^OS-' || v_year || '-[0-9]+$');
+    v_os := 'OS-' || v_year || '-' || lpad((v_max_os + 1)::text, 4, '0');
+  end if;
+
   v_log_id := gen_random_uuid()::text;
   v_log := jsonb_build_object(
     'id', v_log_id,
@@ -181,7 +195,7 @@ begin
     'via_qr', true,
     'result_status', coalesce(nullif(trim(p_result_status), ''), 'Conforme'),
     'measured_value', p_measured_value,
-    'os_number', coalesce(trim(p_os_number), ''),
+    'os_number', v_os,
     'certificate_path', null,
     'notes', coalesce(trim(p_notes), ''),
     'signature_id', null,
@@ -210,7 +224,7 @@ begin
       updated_by = 'qr:' || left(trim(p_operator_name), 60)
   where workspace = 'moderat';
 
-  return jsonb_build_object('ok', true, 'log_id', v_log_id, 'next_due_at', v_next_due);
+  return jsonb_build_object('ok', true, 'log_id', v_log_id, 'os_number', v_os, 'next_due_at', v_next_due);
 end;
 $$;
 
