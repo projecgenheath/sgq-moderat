@@ -22,7 +22,7 @@ create table if not exists public.app_state (
 
 alter table public.app_state enable row level security;
 
-revoke all on public.app_state from anon;
+revoke all on public.app_state from anon, authenticated;
 grant  select, insert, update on public.app_state to authenticated;
 
 drop policy if exists "app_state_select_authenticated" on public.app_state;

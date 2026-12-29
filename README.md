@@ -126,8 +126,10 @@ dispositivos e sobrevivem à limpeza do navegador. Cada usuário autentica na nu
 2. Provisione os usuários (mesmo e-mail/senha): botão "Provisionar usuários" em
    Configurações › ☁ Nuvem (com a chave secreta de administrador, opcional e só no navegador do RT)
    ou em Authentication › Users;
-3. Em **cada dispositivo**, informe o URL do projeto e a chave pública (anon) em
-   Configurações › ☁ Nuvem e entre novamente.
+3. O app já vem com o URL do projeto e a chave pública (publishable) padrão em
+   `src/supabase.js`; para usar outro projeto, informe URL e chave em Configurações › ☁ Nuvem.
+   A chave **secreta** nunca é embutida no app: fica apenas no servidor ou, opcionalmente, no
+   navegador do RT para provisionar usuários.
 
 **Comportamento:** ao entrar, o app conecta à nuvem e sincroniza; dispositivo novo **restaura
 automaticamente** os dados; cada alteração salva sobe para a nuvem (atraso curto); se outro

@@ -454,7 +454,7 @@ tr.clickable{transition:background .12s}
 <div id="toasts"></div>
 <script>
 'use strict';
-/* ===== ../vendor/qrcode.js ===== */
+/* ===== vendor/qrcode.js ===== */
 //---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript
@@ -3065,11 +3065,23 @@ const pct = (a, b) => (b ? (100 * a) / b : null);
    locais por dispositivo — para o modelo completo multiusuário,
    use o pacote de produção (Next.js + migrations).
    ============================================================ */
+/* Projeto público do SGQ: a URL e a chave publishable podem ficar no cliente.
+   A chave secreta (sb_secret_…) NUNCA entra aqui nem no repositório. */
+const CLOUD_DEFAULTS = Object.freeze({
+  url: 'https://rkqjhfskacpolymkoqme.supabase.co',
+  anon: 'sb_publishable_S-Wj7s-gdysgMq0UNo5xUw_bNyPhV3c'
+});
 const Cloud = {
   cfgKey: 'sb.cfg', sesKey: 'sb.session', syncKey: 'sb.sync', admKey: 'sb.admin',
   workspace() { return 'moderat'; },
   _readLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
-  cfg() { return this._readLS(this.cfgKey); },
+  cfg() {
+    const c = this._readLS(this.cfgKey) || {};
+    return {
+      url: String(c.url || CLOUD_DEFAULTS.url).trim().replace(/\/+$/, ''),
+      anon: String(c.anon || CLOUD_DEFAULTS.anon).trim()
+    };
+  },
   enabled() { const c = this.cfg(); return !!(c && c.url && c.anon); },
   session() { return this._readLS(this.sesKey); },
   connected() { return this.enabled() && !!this.session(); },
@@ -3187,11 +3199,14 @@ const Cloud = {
     this._timer = setTimeout(() => this.push(false).catch((e) => console.warn('Cloud push:', e)), delay);
   },
   async testConnection() {
-    const c = this.cfg(); if (!c) throw new AppError('Informe o URL do projeto e a chave pública.');
+    const c = this.cfg(); if (!c || !c.url || !c.anon) throw new AppError('Informe o URL do projeto e a chave pública.');
     const r = await fetch(c.url + '/rest/v1/app_state?select=workspace&limit=1', { headers: { apikey: c.anon } });
-    if (r.status === 401 || r.status === 403) throw new AppError('Chave pública (anon) recusada pelo Supabase.');
-    if (r.status === 404) throw new AppError('Tabela app_state não encontrada: execute o script sql/setup-supabase.sql no SQL Editor do projeto.');
-    if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 100)); }
+    const t = await r.text().catch(() => '');
+    // A chave publishable/anon é aceita, mas a RLS/revogação nega a leitura: isso prova que a tabela existe e está protegida.
+    if ((r.status === 401 || r.status === 403) && (t.includes('42501') || /permission denied/i.test(t))) return true;
+    if (r.status === 401 || r.status === 403) throw new AppError('Chave pública (anon/publishable) recusada pelo Supabase.');
+    if (r.status === 404 || t.includes('PGRST205')) throw new AppError('Tabela app_state não encontrada: execute o script sql/setup-supabase.sql no SQL Editor do projeto.');
+    if (!r.ok) throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 100));
     return true; // tabela existe e responde (RLS oculta o conteúdo de quem não é autenticado)
   },
 
