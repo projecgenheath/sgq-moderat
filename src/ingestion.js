@@ -15,6 +15,25 @@ const MT_LABEL = { cleaning_daily: 'Limpeza Diária', cleaning_weekly: 'Limpeza 
 const TRIGGER_LABEL = { admission: 'Admissão de colaborador', receiving: 'Recebimento de matéria-prima', equipment_breakdown: 'Quebra de máquina', complaint: 'Reclamação de cliente', post_sale_adjust: 'Ajuste pós-venda', document_revision: 'Nova revisão de documento', nonconformity: 'Não conformidade', calibration_due: 'Calibração vencida' };
 const REL_LABEL = { requires_record: 'exige registro', related_procedure: 'procedimento relacionado', references_manual: 'referencia manual' };
 
+/* ---------- exclusão lógica da fila (RN-003 / CT-013) ----------
+   Cancelar = status "cancelled" em extraction_jobs/document_uploads + trilha de auditoria.
+   Nunca há remoção física: itens extraídos, aprovações, arquivo, consumo de tokens e logs permanecem. */
+const CANCELLABLE_JOB_STATUS = ['queued', 'processing', 'ready_review', 'failed'];
+const uploadJobsOf = (uploadId) => DB.state.extraction_jobs.filter((j) => j.upload_id === uploadId);
+const uploadHasActivation = (uploadId) => uploadJobsOf(uploadId).some((j) => j.status === 'approved') || DB.state.document_versions.some((v) => v.source_upload_id === uploadId);
+const latestLiveJobOf = (uploadId) => uploadJobsOf(uploadId).filter((j) => j.status !== 'cancelled').sort((a, b) => (b.job_version || 1) - (a.job_version || 1))[0] || null;
+/* Um upload só está "vivo" (bloqueia duplicidade por hash) se não foi cancelado e ainda tem job não cancelado. */
+const uploadIsLive = (u) => { if (!u || u.upload_status === 'cancelled') return false; const js = uploadJobsOf(u.id); return js.length ? js.some((j) => j.status !== 'cancelled') : true; };
+/* Fila visível na Ingestão IA: ignora envios/jobs cancelados e mostra apenas a versão mais recente de cada upload;
+   as versões anteriores ficam disponíveis em "Histórico" (marcadas como substituídas). */
+function ingestionQueue() {
+  const st = DB.state; const live = new Map();
+  st.extraction_jobs.filter((j) => j.status !== 'cancelled' && (by(st.document_uploads, j.upload_id) || {}).upload_status !== 'cancelled')
+    .slice().sort((a, b) => (b.job_version || 1) - (a.job_version || 1) || String(b.created_at).localeCompare(String(a.created_at)))
+    .forEach((j) => { if (!live.has(j.upload_id)) live.set(j.upload_id, []); live.get(j.upload_id).push(j); });
+  return [...live.values()].map((list) => ({ current: list[0], older: st.extraction_jobs.filter((x) => x.upload_id === list[0].upload_id && x.id !== list[0].id) })).sort((a, b) => String(b.current.created_at).localeCompare(String(a.current.created_at)));
+}
+
 /* ---------- validação inicial (Etapa 1) ---------- */
 async function validateUpload(file, batchCount) {
   const lim = S().upload;
@@ -23,18 +42,21 @@ async function validateUpload(file, batchCount) {
   const buf = await file.arrayBuffer(); const u8 = new Uint8Array(buf); const kind0 = detectMime(u8, file.name); const kind = kind0 === 'zip' ? await sniffOffice(u8) : kind0;
   if (!['docx', 'xlsx', 'pdf', 'jpg', 'png'].includes(kind)) throw new AppError(kind0 === 'ole' ? `"${file.name}": formato antigo do Office (.doc/.xls) não é aceito. Salve como .docx/.xlsx.` : `"${file.name}": formato inválido ou tipo MIME real não reconhecido. Formatos aceitos: .docx, .xlsx, .pdf, .jpg, .png.`);
   const hash = await sha256buf(buf);
-  const dup = DB.state.document_uploads.find((u) => u.sha256_hash === hash);
-  if (dup) { const j = DB.state.extraction_jobs.find((x) => x.upload_id === dup.id); throw new AppError(`"${file.name}" já foi enviado (hash SHA-256 idêntico ao arquivo "${dup.original_filename}"${j ? ', job v' + j.job_version : ''}). Duplicidade bloqueada — use "Reprocessar" no envio original.`, 409); }
+  const dup = DB.state.document_uploads.find((u) => u.sha256_hash === hash && uploadIsLive(u));
+  if (dup) { const j = latestLiveJobOf(dup.id); throw new AppError(`"${file.name}" já foi enviado (hash SHA-256 idêntico ao arquivo "${dup.original_filename}"${j ? ', job v' + j.job_version : ''}). Duplicidade bloqueada — use "Reprocessar" no envio original.`, 409); }
   return { buf, kind, hash };
 }
 /* ---------- execução do job (Etapas 2 a 6) ---------- */
 async function runJob(jobId) {
   const job = by(DB.state.extraction_jobs, jobId); if (!job) return; const upload = by(DB.state.document_uploads, job.upload_id);
-  const prog = (pct, step) => { job.progress_pct = pct; job.step = step; Bus.emit('job', job); };
+  if (!upload || job.status === 'cancelled' || upload.upload_status === 'cancelled') return;
+  const aborted = () => job.status === 'cancelled';
+  const prog = (pct, step) => { if (aborted()) return; job.progress_pct = pct; job.step = step; Bus.emit('job', job); };
+  const usageRow = (r) => ({ id: uid(), month: monthKey(), job_id: job.id, upload_id: upload.id, provider: r.provider, model: r.model, input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens, doc_hash: upload.sha256_hash, masked_types: r.masked, user_id: Auth.current().id, created_at: nowUTC() });
   try {
-    job.status = 'processing'; job.started_at = nowUTC(); job.ai_provider = S().ai.provider; job.ai_model = S().ai.provider === 'local' ? 'local-rules' : S().ai.model; prog(10, 'Upload validado'); await DB.save();
-    const blob = await fileStore.get(upload.storage_key); const file = new File([blob], upload.original_filename, { type: upload.mime_type });
-    prog(25, 'Extraindo conteúdo estruturado'); const content = await extractContent(file, S().upload);
+    job.status = 'processing'; job.started_at = nowUTC(); job.ai_provider = S().ai.provider; job.ai_model = S().ai.provider === 'local' ? 'local-rules' : S().ai.model; prog(10, 'Upload validado'); await DB.save(); if (aborted()) return;
+    const blob = await fileStore.get(upload.storage_key); if (aborted()) return; const file = new File([blob], upload.original_filename, { type: upload.mime_type });
+    prog(25, 'Extraindo conteúdo estruturado'); const content = await extractContent(file, S().upload); if (aborted()) return;
     upload.ocr_used = !!content.ocr; job.ocr_used = !!content.ocr; job.ocr_quality_score = content.ocr ? content.ocr.quality_score : null; job.low_pages = content.ocr ? content.ocr.low_pages : []; job.warnings = [];
     if (content.ocr && content.ocr.quality_score < 0.6) job.warnings.push('Legibilidade baixa detectada pelo OCR — confira as páginas marcadas e reenvie uma imagem mais nítida, se necessário.');
     if (content.ocr && content.ocr.truncated) job.warnings.push(`PDF com ${content.pages} páginas: apenas as primeiras ${S().upload.max_pages} foram processadas (limite configurável).`);
@@ -42,6 +64,11 @@ async function runJob(jobId) {
     const pre = /\b(MAN|POP|RQ)-(\d{3})\b/.exec(blocks.map(textOfBlock).join(' ').toUpperCase()); upload.detected_doc_code = pre ? pre[1] + '-' + pre[2] : null;
     prog(65, 'Interpretação por IA'); const r = await AIProviderAdapter.run(blocks, (msg) => prog(65, msg));
     job.ai_provider = r.provider; job.ai_model = r.model; job.input_tokens = r.usage.input_tokens; job.output_tokens = r.usage.output_tokens; job.masked_types = r.masked; job.attempts = r.attempts;
+    if (aborted()) { // excluído enquanto a IA respondia: tokens já gastos continuam contabilizados no consumo
+      DB.state.ai_usage.push(usageRow(r));
+      audit('ai_call', 'extraction_jobs', job.id, null, { provider: r.provider, model: r.model, hash: upload.sha256_hash, input_tokens: job.input_tokens, output_tokens: job.output_tokens, masked: r.masked, attempts: r.attempts, after_cancel: true }, 'Chamada ao motor de IA concluída após exclusão da fila (consumo preservado)');
+      await DB.save(); Bus.emit('job', job); return;
+    }
     prog(90, 'Validação determinística e pontuação de confiança');
     const errs = validateSchema(r.out, INGESTION_SCHEMA); if (errs.length) throw new AppError('Saída do motor fora do contrato JSON Schema: ' + errs.slice(0, 3).join('; '), 422);
     const sem = semanticCheck(r.out, blocks); job.warnings.push(...sem);
@@ -49,11 +76,12 @@ async function runJob(jobId) {
     buildExtractedItems(job, r.out);
     prog(100, 'Rascunho salvo (pending_review)');
     job.status = 'ready_review'; job.finished_at = nowUTC(); upload.upload_status = 'ready_review';
-    DB.state.ai_usage.push({ id: uid(), month: monthKey(), job_id: job.id, upload_id: upload.id, provider: r.provider, model: r.model, input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens, doc_hash: upload.sha256_hash, masked_types: r.masked, user_id: Auth.current().id, created_at: nowUTC() });
+    DB.state.ai_usage.push(usageRow(r));
     audit('ai_call', 'extraction_jobs', job.id, null, { provider: r.provider, model: r.model, hash: upload.sha256_hash, input_tokens: job.input_tokens, output_tokens: job.output_tokens, masked: r.masked, attempts: r.attempts }, 'Chamada ao motor de IA registrada (auditoria de uso)');
     notify(usersWithRole('RT', 'GQ').map((u) => u.id), 'Análise de IA concluída', `A extração de "${upload.original_filename}" (${upload.detected_doc_code || 'código não detectado'}) está pronta para revisão.`, { link: '#/ingestao/' + job.id, severity: 'info' });
     await DB.save(); Bus.emit('job', job);
   } catch (e) {
+    if (aborted()) return; // exclusão da fila prevalece: não sobrescreve com "failed"
     job.status = 'failed'; job.error_message = e.message; job.finished_at = nowUTC(); upload.upload_status = 'failed'; job.last_error_code = e.code || null;
     audit('ingest.failed', 'extraction_jobs', job.id, null, { message: e.message }, 'Falha na ingestão'); await DB.save(); Bus.emit('job', job); Bus.emit('toast', { msg: e.message, type: 'err' });
   }
@@ -109,10 +137,52 @@ const sameFields = (a, b, keys) => keys.every((k) => JSON.stringify(a[k] ?? null
 const jobItems = (job) => DB.state.extracted_items.filter((i) => i.job_id === job.id);
 const payloadOf = (item) => item.edited_payload || item.proposed_payload;
 async function reprocessJob(job) {
-  require('ingestao', 'C', 'Reprocessar com IA'); const upload = by(DB.state.document_uploads, job.upload_id);
-  const nj = { id: uid(), upload_id: upload.id, job_version: Math.max(...DB.state.extraction_jobs.filter((j) => j.upload_id === upload.id).map((j) => j.job_version)) + 1, ai_provider: S().ai.provider, ai_model: S().ai.model, ocr_used: false, ocr_quality_score: null, status: 'queued', progress_pct: 0, step: 'Na fila', input_tokens: 0, output_tokens: 0, raw_blocks: null, structured_output_json: null, error_message: null, warnings: [], low_pages: [], started_at: null, finished_at: null, created_at: nowUTC() };
+  require('ingestao', 'C', 'Reprocessar com IA'); const upload = job ? by(DB.state.document_uploads, job.upload_id) : null;
+  if (!job || !upload || job.status === 'cancelled' || upload.upload_status === 'cancelled') throw new AppError('Este envio foi excluído da fila. Envie o arquivo novamente para iniciar uma nova ingestão.', 409);
+  const nj = { id: uid(), upload_id: upload.id, job_version: Math.max(...DB.state.extraction_jobs.filter((j) => j.upload_id === upload.id).map((j) => j.job_version || 1)) + 1, ai_provider: S().ai.provider, ai_model: S().ai.model, ocr_used: false, ocr_quality_score: null, status: 'queued', progress_pct: 0, step: 'Na fila', input_tokens: 0, output_tokens: 0, raw_blocks: null, structured_output_json: null, error_message: null, warnings: [], low_pages: [], started_at: null, finished_at: null, created_at: nowUTC() };
   upload.upload_status = 'queued'; await DB.tx(() => { DB.state.extraction_jobs.push(nj); audit('ingest.reprocess', 'extraction_jobs', nj.id, null, { from: job.id, version: nj.job_version }, 'Reprocessamento com IA (nova versão de job)'); });
   runJob(nj.id); return nj;
+}
+/* Exclusão lógica (cancelamento) de envio ainda não ativado — RN-003 / CT-013.
+   - Só o perfil com "A" em ingestão (RT) pode excluir.
+   - Job aprovado (ou upload com versão de documento gerada) nunca é cancelado: orientar a tratar no documento.
+   - Se o job for a versão mais recente e o upload não tiver ativação, cancela o upload inteiro (todas as versões ainda não ativadas);
+     se for uma versão antiga/substituída, cancela somente aquela versão. Nada é apagado fisicamente. */
+async function cancelIngestion(jobId, reason) {
+  require('ingestao', 'A', 'Excluir envio da fila');
+  const st = DB.state; const job = by(st.extraction_jobs, jobId);
+  if (!job) throw new AppError('Envio não encontrado.', 404);
+  if (job.status === 'cancelled') throw new AppError('Este envio já foi excluído da fila. Ele permanece apenas no histórico de auditoria.', 409);
+  const upload = by(st.document_uploads, job.upload_id);
+  if (!upload) throw new AppError('Registro de envio não encontrado.', 404);
+  if (job.status === 'approved' || st.extraction_approvals.some((a) => a.job_id === job.id)) {
+    throw new AppError('Este envio já foi ativado e virou documento controlado: não pode ser excluído pela fila. Trate no documento, registrando uma nova revisão ou tornando a revisão obsoleta (RN-003).', 409);
+  }
+  if (!CANCELLABLE_JOB_STATUS.includes(job.status)) throw new AppError(`Envio com status "${STATUS_LABEL[job.status] || job.status}" não pode ser excluído pela fila.`, 409);
+  const hasActivation = uploadHasActivation(upload.id);
+  const latest = latestLiveJobOf(upload.id);
+  const wholeUpload = !hasActivation && !!latest && latest.id === job.id;
+  const targets = wholeUpload ? uploadJobsOf(upload.id).filter((j) => j.status !== 'cancelled' && j.status !== 'approved' && !st.extraction_approvals.some((a) => a.job_id === j.id)) : [job];
+  const now = nowUTC(); const byUser = Auth.current().id; const why = String(reason || '').trim().slice(0, 300) || null;
+  const cancelledIds = [];
+  await DB.tx(() => {
+    targets.forEach((j) => {
+      const before = j.status;
+      j.status = 'cancelled'; j.cancelled_at = now; j.cancelled_by = byUser; j.cancel_reason = why; j.step = 'Excluído da fila';
+      cancelledIds.push(j.id);
+      audit('cancel', 'extraction_jobs', j.id, { status: before }, { status: 'cancelled', upload_id: upload.id, upload_cancelled: wholeUpload, version: j.job_version || 1, reason: why }, 'Exclusão lógica da fila de ingestão (RN-003): itens extraídos, aprovações, consumo de tokens e trilha preservados');
+    });
+    const stillLive = uploadJobsOf(upload.id).some((j) => j.status !== 'cancelled');
+    if (!stillLive) {
+      const before = upload.upload_status;
+      upload.upload_status = 'cancelled'; upload.cancelled_at = now; upload.cancelled_by = byUser; upload.cancel_reason = why;
+      audit('cancel', 'document_uploads', upload.id, { upload_status: before }, { upload_status: 'cancelled', reason: why }, 'Envio excluído da fila (exclusão lógica; arquivo e histórico preservados para auditoria)');
+    } else if (uploadJobsOf(upload.id).some((j) => j.status === 'approved')) {
+      upload.upload_status = 'approved'; // havia ativação anterior: o upload continua vivo e o hash segue bloqueando reenvio
+    }
+  });
+  Bus.emit('job', job);
+  return { jobs: cancelledIds, uploadCancelled: !uploadJobsOf(upload.id).some((j) => j.status !== 'cancelled'), filename: upload.original_filename };
 }
 /* ---------- ativação atômica (Etapa de aprovação assinada) ---------- */
 function activationSummary(job) {
@@ -127,7 +197,10 @@ function activationSummary(job) {
 function impactedUsers(trainings) { const areas = (trainings || []).map((t) => t.role_or_area).filter(Boolean); return DB.state.users.filter((u) => u.is_active && (areas.includes(u.department) || areas.includes(u.role_name) || (areas.includes('Qualidade') && u.role === 'RT'))); }
 function resolveEquipmentTargets(p) { const eq = DB.state.equipment.filter((e) => e.is_active !== false && e.status !== 'inactive'); if (p.equipment_tags && p.equipment_tags.length) return eq.filter((e) => p.equipment_tags.includes(e.tag_code)); const s = p.equipment_scope || ''; if (/costura|costureira/i.test(s)) return eq.filter((e) => /costura|costureira/i.test(e.category || '') || /^(OV|Z|T|3\.P|GA|RE|GT)\./.test(e.tag_code)); if (/pr[ée]-?moldador/i.test(s)) return eq.filter((e) => /^MOD\./.test(e.tag_code) || /pr[ée]-?moldador/i.test(e.name)); if (/instrumento|medi[çc][ãa]o|trena|paqu[íi]metro/i.test(s)) return eq.filter((e) => /medi[çc][ãa]o|instrumento/i.test(e.category || '') || /^INS\./.test(e.tag_code)); if (/ajuste/i.test(s)) return eq.filter((e) => e.tag_code === 'OV.003' || /ajuste/i.test(e.name + ' ' + (e.notes || ''))); return []; }
 async function activateJob(job, signature, notes) {
-  const s = DB.state; const items = jobItems(job); const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) throw new AppError(`Revise todos os itens antes de ativar: ${pending.length} item(ns) ainda pendente(s).`);
+  const s = DB.state; const up0 = by(s.document_uploads, job.upload_id);
+  if (!up0 || job.status === 'cancelled' || up0.upload_status === 'cancelled') throw new AppError('Este envio foi excluído da fila e não pode ser ativado. Reenvie o arquivo para iniciar uma nova ingestão.', 409);
+  if (job.status === 'approved') throw new AppError('Este envio já foi ativado.', 409);
+  const items = jobItems(job); const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) throw new AppError(`Revise todos os itens antes de ativar: ${pending.length} item(ns) ainda pendente(s).`);
   const low = items.filter((i) => i.confidence_score < 0.6 && i.review_status === 'approved' && !i.checked); if (low.length) throw new AppError(`Itens de confiança baixa exigem conferência manual obrigatória: ${low.length} item(ns) sem conferência.`);
   const sumr = activationSummary(job); const meta = sumr.meta; if (!/^(MAN|POP|RQ)-\d{3}$/.test(meta.code || '')) throw new AppError('Código do documento inválido. Edite os metadados (ex.: POP-010).');
   const upload = by(s.document_uploads, job.upload_id); const ok = items.filter((i) => ['approved', 'edited'].includes(i.review_status)); const P = (i) => payloadOf(i); const activated = {};

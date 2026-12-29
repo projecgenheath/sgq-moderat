@@ -6,7 +6,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   require('meu_dia', 'V'); const s = DB.state; const u = Auth.current() || Auth.display(); const role = Auth.isTempAuditor() ? 'AUDITOR' : u.role;
   materializeRoutines(s, S().horizon_days);
   const today = todayISO(); const week = addDays(today, 7); const isOper = role === 'OPERADOR';
-  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review');
+  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
   const myExecs = isOper ? s.routine_executions.filter((e) => e.executed_by === u.id && e.status === 'done').length : null;
   const execs = s.routine_executions.filter((e) => ['pending', 'overdue'].includes(e.status) && e.due_date <= week).filter((e) => { const r = routineOf(e); if (isOper) return r && (r.target_department === u.department || !r.target_department); return true; });
   const late = execs.filter((e) => e.status === 'overdue').length; const soon = execs.filter((e) => e.status === 'pending').length;
@@ -39,7 +39,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   acts.sort((a, b) => (sevRank[a.sev] ?? 2) - (sevRank[b.sev] ?? 2));
   const card = (cls, lbl, val, sub, href) => `<div class="stat ${cls} card" data-href="${href}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const recent = s.audit_logs.slice(-8).reverse();
-  const flowJobs = s.extraction_jobs; const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
+  const flowJobs = s.extraction_jobs.filter((j) => j.status !== 'cancelled'); const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
   const ncCounts = NC_STAGES.map(([k, l]) => [l, s.non_conformities.filter((n) => n.status === k).length]);
   main.innerHTML = `${crumbs([{ label: 'Meu Dia' }])}
     ${pinned.length ? `<div class="alert err mb12"><div><b>Itens críticos fixados (RN-001 — risco à segurança do paciente e autuação)</b>${pinned.map((x) => `<div class="row mt8"><span>${x.ico}</span><span class="grow">${esc(x.text)}</span><a class="btn xs danger" href="${x.href}">${x.btn}</a></div>`).join('')}</div></div>` : ''}

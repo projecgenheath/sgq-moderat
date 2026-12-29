@@ -128,12 +128,17 @@ create table if not exists document_uploads (
   mime_type          text not null,
   file_size_bytes    bigint not null check (file_size_bytes >= 0),
   storage_path       text not null,
-  sha256_hash        text not null unique,     -- Etapa 1: duplicidade bloqueada pelo hash
-  upload_status      text not null default 'queued' check (upload_status in ('queued','processing','ready_review','approved','failed')),
+  sha256_hash        text not null,            -- Etapa 1: duplicidade bloqueada por hash (índice único parcial abaixo); liberado quando o envio é cancelado (RN-003)
+  upload_status      text not null default 'queued' check (upload_status in ('queued','processing','ready_review','approved','failed','cancelled')),
   detected_doc_code  text,
   demo               boolean not null default false,
+  cancelled_at       timestamptz,              -- exclusão lógica da fila: quando o envio foi cancelado
+  cancelled_by       uuid references users(id),
+  cancel_reason      text,
   created_at         timestamptz not null default now()
 );
+-- Reenvio do mesmo arquivo após exclusão lógica (cancelamento): o hash só é único entre envios vivos.
+create unique index if not exists document_uploads_sha256_live_unique on document_uploads (sha256_hash) where upload_status <> 'cancelled';
 
 create table if not exists extraction_jobs (
   id                      uuid primary key default gen_random_uuid(),
@@ -144,7 +149,7 @@ create table if not exists extraction_jobs (
   ocr_used                boolean not null default false,
   ocr_quality_score       numeric(4,3),
   low_pages               int[],
-  status                  text not null default 'queued' check (status in ('queued','processing','ready_review','failed','approved')),
+  status                  text not null default 'queued' check (status in ('queued','processing','ready_review','failed','approved','cancelled')),
   progress_pct            int not null default 0 check (progress_pct between 0 and 100),
   step                    text,
   input_tokens            int not null default 0,
@@ -163,6 +168,9 @@ create table if not exists extraction_jobs (
   error_message           text,
   started_at              timestamptz,
   finished_at             timestamptz,
+  cancelled_at            timestamptz,          -- exclusão lógica da fila (RN-003/CT-013): job não ativado cancelado, sem DELETE físico
+  cancelled_by            uuid references users(id),
+  cancel_reason           text,
   created_at              timestamptz not null default now(),
   constraint extraction_jobs_version_unique unique (upload_id, job_version)
 );

@@ -45,6 +45,9 @@ Correções que o audit mobile revelou (todas em `style.css`):
 # 1) Extrator local (Node): amostras .docx/.xlsx → código, título, revisão
 node scripts/test_local.mjs
 
+# 1b) Exclusão lógica da fila de ingestão (Node): cancelar, auditoria, duplicidade, aprovação bloqueada
+node scripts/test_ingest_cancel.mjs
+
 # 2) Fumaça E2E (rotas, ingestão, diff, RBAC, equipamentos, RQs, FEFO, dossiê)
 python3 scripts/test_smoke.py
 
@@ -127,6 +130,7 @@ python3 scripts/test_supabase.py
 
 ## CT-013 — RBAC: Operador e Auditor recebem 403; nenhuma rota de DELETE físico
 - **Evidência:** `test_smoke.py` "CT-013 operador → 403 + trilha", "operador: editar equipamento negado, registrar limpeza permitido", "auditor externo somente leitura", "acesso temporário expirado é recusado"; `test_flows.py` "RBAC Diretoria", "RN-003 nenhuma função de exclusão física"; `test_sql.py` "DELETE físico negado mesmo ao RT", "OPERADOR não insere documento", "GQ não ativa aprovação", "Auditor externo não altera dados".
+- **Exclusão lógica da fila de ingestão (extensão 29/12/2026):** `test_ingest_cancel.mjs` — RT exclui envio `ready_review`/`failed`/`queued`/`processing`, job e upload ficam `cancelled` (sem remoção física), trilha `cancel` gravada com motivo, itens extraídos/aprovações/consumo preservados; job `processing` cancelado não volta para `ready_review`/`failed` e tokens gastos continuam em `ai_usage`; excluir versão mais recente cancela todas as versões vivas do envio; versão antiga/substituída pode ser cancelada isoladamente; job `approved` é bloqueado com orientação de nova revisão/obsolescência; perfil sem "A" (GQ/Operador/Auditor) recebe 403; fila ignora cancelados e mostra só a versão mais recente; duplicidade por SHA-256 ignora envios cancelados e permite reenviar o mesmo arquivo; reparo em banco: CHECKs/índice único parcial em `001_schema.sql`/`004_ingest_cancel.sql`.
 - **Resultado:** PASS.
 
 ## CT-014 — Agenda automática, vencido em vermelho, notificação no "Meu Dia" e por e-mail
@@ -209,7 +213,7 @@ certificado opcional; a calibração continua exigindo certificado RBC/INMETRO p
 | RF-043 Revisão Gerencial | `test_flows.py` "compilada automaticamente", "draft\|DIRETORIA", "signed\|DIRETORIA+RT + PDF" |
 | RF-047 trilha de auditoria | `test_flows.py` "access.denied, activate, ai_call, esign, esign.failed, export…" |
 | RN-002 uma revisão vigente | `test_flows.py` "R03 … obs R02"; `test_sql.py` índice único |
-| RN-003 sem exclusão física | `test_flows.py`, `test_sql.py` |
+| RN-003 sem exclusão física | `test_flows.py`, `test_sql.py`, `test_ingest_cancel.mjs` (exclusão lógica da fila com auditoria) |
 | RN-004 geração só p/ o futuro | `test_flows.py` "RN-004"; `test_smoke.py` "agenda gerada" |
 | RN-009 fornecedor abaixo da meta | `test_flows.py` "Reavaliação / Restrição — 56" |
 | RNF-007 backup | `test_flows.py` "backup exportado — 880 KB, 98 eventos" |

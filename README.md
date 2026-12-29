@@ -14,6 +14,7 @@ SGQ-Moderat.html            Aplicativo de arquivo único (HTML+CSS+JS) — abra 
 migrations/001_schema.sql   46 tabelas (Seção 8), índices, chaves, CHECKs
 migrations/002_rls.sql       Row Level Security, 129 políticas, trilha automática, append-only
 migrations/003_seed.sql     Seed mínimo: 6 perfis, RT, 10 equipamentos (Seção 6.4.2)
+migrations/004_ingest_cancel.sql  Atualização p/ bancos já existentes: exclusão lógica da fila (status cancelled, hash liberado p/ reenvio)
 schemas/ingestion.schema.json  Contrato JSON Schema 2020-12 da saída do LLM
 schemas/ingestion.zod.ts    Mesmo contrato em Zod (TypeScript)
 src/                        Código-fonte modular (core, ui, pdf, parsers, ai, ingestion, seed, domain, páginas)
@@ -59,6 +60,7 @@ de OCR/IA e envio de e-mail. O código em `src/` é JavaScript modular e indepen
 psql "$DATABASE_URL" -f migrations/001_schema.sql
 psql "$DATABASE_URL" -f migrations/002_rls.sql
 psql "$DATABASE_URL" -f migrations/003_seed.sql      # reexecutável
+psql "$DATABASE_URL" -f migrations/004_ingest_cancel.sql  # reexecutável; só necessário em bancos já existentes
 
 # 2.2 Variáveis de ambiente
 cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
@@ -68,6 +70,7 @@ cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
 
 # 2.4 Testes
 node scripts/test_local.mjs        # extrator local
+node scripts/test_ingest_cancel.mjs  # exclusão lógica da fila de ingestão (RN-003/CT-013)
 python3 scripts/test_smoke.py     # E2E — 72 verificações
 python3 scripts/test_flows.py      # E2E — 43 verificações
 python3 scripts/test_sql.py       # PostgreSQL real — 27 verificações
@@ -129,6 +132,15 @@ anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
 - Tabelas com contagem de registros, paginação (25/página), busca, ordenação e colunas configuráveis.
 - Acessibilidade: foco visível, rótulos ARIA, alvos de toque maiores, suporte a `prefers-reduced-motion`.
 
+## 3.13) 🗑 Excluir envio da fila de ingestão (exclusão lógica, RN-003 / CT-013)
+- Na **Ingestão IA**, cada envio aparece **uma única vez** (a versão mais recente). Se houve reprocessamento, as versões anteriores ficam no botão **🕘 Histórico**, marcadas como substituídas, e continuam acessíveis para consulta.
+- O botão **🗑 Excluir** remove o envio da fila **sem apagar nada fisicamente**: o job (e o upload, quando não resta versão viva) recebe o status `cancelled`, com data, autor e motivo opcional, e dois eventos `cancel` ficam na trilha de auditoria. Itens extraídos, aprovações, arquivo, consumo de tokens e logs permanecem no histórico (Configurações › Auditoria). O mesmo arquivo **pode ser enviado novamente** depois (a duplicidade por hash SHA-256 ignora envios cancelados).
+- Vale para envios ainda **não ativados**: `queued`, `processing` (a exclusão interrompe o job; tokens já gastos continuam contabilizados), `ready_review`, `failed` e versões antigas/substituídas. Ao excluir a versão mais recente de um envio sem ativação, todas as versões ainda na fila daquele envio são canceladas juntas.
+- Envios **já ativados** (`approved`) **não** são excluídos pela fila: o botão aparece com 🔒 e explica que a retirada de uso deve ser tratada no documento (nova revisão ou revisão obsoleta).
+- Somente perfis com permissão **A** em Ingestão (RT) veem o botão; os demais continuam vendo a fila apenas para consulta/revisão.
+- A tela de revisão também oferece **🗑 Excluir envio**; após excluir, volta à fila. Um job cancelado, se aberto por link direto, mostra o aviso e bloqueia revisão/ativação/reprocessamento.
+- Migração: `migrations/001_schema.sql` (instalação nova) e `migrations/004_ingest_cancel.sql` (banco existente) adicionam `'cancelled'` aos CHECKs, colunas `cancelled_at/by/cancel_reason` e trocam o UNIQUE do hash por índice único parcial `where upload_status <> 'cancelled'`. **Teste:** `node scripts/test_ingest_cancel.mjs`.
+
 ## 3.12) ☁ Nuvem (Supabase) — persistência multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -175,7 +187,7 @@ primeiro envio e restauração em dispositivo novo) — 7/7.
 ## 4) Regras de negócio implementadas (RN-001 a RN-013)
 
 RN-001 campos obrigatórios por tipo · RN-002 uma revisão vigente (índice único no banco) ·
-RN-003 sem exclusão física (DELETE revogado + gatilhos) · RN-004 geração de rotinas só para o futuro ·
+RN-003 sem exclusão física (DELETE revogado + gatilhos; na fila de ingestão, excluir = cancelamento lógico `cancelled` com auditoria — ver 3.13) · RN-004 geração de rotinas só para o futuro ·
 RN-005 recalculo por plano de manutenção · RN-006 alerta de faixa + interdição + NC · RN-007 bloqueio
 pós-assinatura + retificação · RN-008 liberação de lote assinada · RN-009 reavaliação de fornecedor ·
 RN-010 trilha de integração · RN-011 eficácia obrigatória no encerramento de CAPA ·

@@ -75,7 +75,7 @@ class PDFDoc {
     this.pages.forEach((p, i) => { add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.W} ${this.H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`); const stream = p.join('\n'); add(`<< /Length ${byteLen(stream)} >>\nstream\n${stream}\nendstream`); });
     let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const offs = [];
     objs.forEach((o, i) => { offs.push(byteLen(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-    const xref = byteLen(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info << /Title (${pdfStr(this.title).slice(1, -1)}) /Producer (SGQ Moderat v2.0) >> >>\nstartxref\n${xref}\n%%EOF`;
+    const xref = byteLen(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info << /Title (${pdfStr(this.title).slice(1, -1)}) /Producer (SGQ Moderat v2.1) >> >>\nstartxref\n${xref}\n%%EOF`;
     const buf = new Uint8Array(byteLen(out)); for (let i = 0; i < out.length; i++) buf[i] = out.charCodeAt(i) & 0xff; return buf.buffer;
   }
 }

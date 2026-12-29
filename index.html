@@ -3355,8 +3355,8 @@ function promptPin({ title = 'Informe seu PIN de 6 dígitos', note = '' } = {}) 
 /* ---------- componentes ---------- */
 const badge = (text, color = 'gray', extra = '') => `<span class="badge ${color}" ${extra}>${esc(text)}</span>`;
 const statusBadge = (st) => badge(STATUS_LABEL[st] || st || '—', STATUS_COLOR[st] || 'gray');
-const STATUS_LABEL = { active: 'Vigente', draft: 'Rascunho', in_review: 'Em Revisão', obsolete: 'Obsoleto', archived: 'Arquivado', pending: 'Pendente', done: 'Concluído', overdue: 'Atrasado', skipped: 'Ignorado', ok: 'Em dia', warn: 'Vence em breve', late: 'Atrasado', na: 'Não se aplica', pending_review: 'Aguardando revisão', approved: 'Aprovado', rejected: 'Rejeitado', edited: 'Editado', processing: 'Processando', queued: 'Na fila', failed: 'Falhou', ready_review: 'Pronto p/ revisão', open: 'Aberta', closed: 'Fechada', contained: 'Contido', investigating: 'Em investigação', action: 'Plano de ação', verifying: 'Verificação de eficácia', signed: 'Assinado', rectified: 'Retificado', new: 'Novo', modified: 'Alterado', removed: 'Removido', unchanged: 'Inalterado', Activo: 'Ativo', active_eq: 'Ativo', maintenance: 'Em Manutenção', interdicted: 'Interditado', inactive: 'Inativo', resolved: 'Resolvida', high: 'Alta', medium: 'Média', low: 'Baixa', qualified: 'Qualificado', qualifying: 'Em qualificação', blocked: 'Bloqueado', released: 'Liberado', blocked_lot: 'Bloqueado', producing: 'Em produção', inspection: 'Em inspeção', received: 'Recebida', triage: 'Triagem', answering: 'Em resposta', answered: 'Respondida', recall: 'Recolhimento', planned: 'Planejada', running: 'Em execução', reported: 'Relatório emitido', converged: 'Converge', diverged: 'Diverge', onboarding: 'Integração pendente' };
-const STATUS_COLOR = { active: 'green', draft: 'gray', in_review: 'amber', obsolete: 'gray', archived: 'gray', pending: 'blue', done: 'green', overdue: 'red', skipped: 'gray', ok: 'green', warn: 'amber', late: 'red', na: 'gray', pending_review: 'amber', approved: 'green', rejected: 'red', edited: 'blue', processing: 'blue', queued: 'gray', failed: 'red', ready_review: 'amber', open: 'amber', closed: 'green', contained: 'blue', investigating: 'purple', action: 'blue', verifying: 'amber', signed: 'green', rectified: 'amber', new: 'green', modified: 'amber', removed: 'red', unchanged: 'gray', Activo: 'green', maintenance: 'amber', interdicted: 'red', inactive: 'gray', resolved: 'green', high: 'red', medium: 'amber', low: 'gray', qualified: 'green', qualifying: 'amber', blocked: 'red', released: 'green', blocked_lot: 'red', producing: 'blue', inspection: 'amber', received: 'amber', triage: 'amber', answering: 'amber', answered: 'green', recall: 'red', planned: 'blue', running: 'blue', reported: 'green', converged: 'green', diverged: 'red', onboarding: 'amber' };
+const STATUS_LABEL = { active: 'Vigente', draft: 'Rascunho', in_review: 'Em Revisão', obsolete: 'Obsoleto', archived: 'Arquivado', pending: 'Pendente', done: 'Concluído', overdue: 'Atrasado', skipped: 'Ignorado', ok: 'Em dia', warn: 'Vence em breve', late: 'Atrasado', na: 'Não se aplica', pending_review: 'Aguardando revisão', approved: 'Aprovado', rejected: 'Rejeitado', edited: 'Editado', processing: 'Processando', queued: 'Na fila', failed: 'Falhou', ready_review: 'Pronto p/ revisão', cancelled: 'Excluído da fila', open: 'Aberta', closed: 'Fechada', contained: 'Contido', investigating: 'Em investigação', action: 'Plano de ação', verifying: 'Verificação de eficácia', signed: 'Assinado', rectified: 'Retificado', new: 'Novo', modified: 'Alterado', removed: 'Removido', unchanged: 'Inalterado', Activo: 'Ativo', active_eq: 'Ativo', maintenance: 'Em Manutenção', interdicted: 'Interditado', inactive: 'Inativo', resolved: 'Resolvida', high: 'Alta', medium: 'Média', low: 'Baixa', qualified: 'Qualificado', qualifying: 'Em qualificação', blocked: 'Bloqueado', released: 'Liberado', blocked_lot: 'Bloqueado', producing: 'Em produção', inspection: 'Em inspeção', received: 'Recebida', triage: 'Triagem', answering: 'Em resposta', answered: 'Respondida', recall: 'Recolhimento', planned: 'Planejada', running: 'Em execução', reported: 'Relatório emitido', converged: 'Converge', diverged: 'Diverge', onboarding: 'Integração pendente' };
+const STATUS_COLOR = { active: 'green', draft: 'gray', in_review: 'amber', obsolete: 'gray', archived: 'gray', pending: 'blue', done: 'green', overdue: 'red', skipped: 'gray', ok: 'green', warn: 'amber', late: 'red', na: 'gray', pending_review: 'amber', approved: 'green', rejected: 'red', edited: 'blue', processing: 'blue', queued: 'gray', failed: 'red', ready_review: 'amber', cancelled: 'gray', open: 'amber', closed: 'green', contained: 'blue', investigating: 'purple', action: 'blue', verifying: 'amber', signed: 'green', rectified: 'amber', new: 'green', modified: 'amber', removed: 'red', unchanged: 'gray', Activo: 'green', maintenance: 'amber', interdicted: 'red', inactive: 'gray', resolved: 'green', high: 'red', medium: 'amber', low: 'gray', qualified: 'green', qualifying: 'amber', blocked: 'red', released: 'green', blocked_lot: 'red', producing: 'blue', inspection: 'amber', received: 'amber', triage: 'amber', answering: 'amber', answered: 'green', recall: 'red', planned: 'blue', running: 'blue', reported: 'green', converged: 'green', diverged: 'red', onboarding: 'amber' };
 const confBadge = (c) => c >= 0.85 ? `<span class="conf high">Confiança alta ${Math.round(c * 100)}%</span>` : c >= 0.6 ? `<span class="conf mid">Confiança média ${Math.round(c * 100)}%</span>` : `<span class="conf low">Confiança baixa ${Math.round(c * 100)}% — CONFERIR</span>`;
 const confClass = (c) => (c >= 0.85 ? 'high' : c >= 0.6 ? 'mid' : 'low');
 const emptyState = (ico, msg, action = '') => `<div class="empty"><span class="ico">${ico}</span><div>${msg}</div>${action ? `<div class="mt12">${action}</div>` : ''}</div>`;
@@ -3448,7 +3448,7 @@ function openActivity(entity, id, title) {
   const asyncMap = (fs) => fs.map((a) => `<div class="file-row">📎 <span class="grow">${esc(a.name)} <small>(${fmtNum(Math.round(a.size / 1024))} KB · ${fmtDate(a.created_at)} · ${esc(userName(a.uploaded_by))})</small></span><button class="btn xs" data-dl="${a.id}">Baixar</button></div>`).join('');
   render('audit');
 }
-const humanAction = (a) => ({ create: 'criou', update: 'alterou', approve: 'aprovou', reject: 'rejeitou', esign: 'assinou eletronicamente', archive: 'arquivou', export: 'exportou', 'access.denied': 'teve acesso negado', login: 'entrou', logout: 'saiu', 'login.failed': 'tentou entrar (falha)', comment: 'comentou', attach: 'anexou', activate: 'ativou', submit: 'registrou', assign: 'atribuiu', notify: 'notificou', ai_call: 'enviou à IA', settings: 'alterou configurações', import: 'importou', release: 'liberou', close: 'encerrou', reopen: 'reabriu', status: 'alterou status', rectify: 'retificou' }[a] || a);
+const humanAction = (a) => ({ create: 'criou', update: 'alterou', approve: 'aprovou', reject: 'rejeitou', esign: 'assinou eletronicamente', archive: 'arquivou', export: 'exportou', 'access.denied': 'teve acesso negado', cancel: 'excluiu da fila (exclusão lógica)', login: 'entrou', logout: 'saiu', 'login.failed': 'tentou entrar (falha)', comment: 'comentou', attach: 'anexou', activate: 'ativou', submit: 'registrou', assign: 'atribuiu', notify: 'notificou', ai_call: 'enviou à IA', settings: 'alterou configurações', import: 'importou', release: 'liberou', close: 'encerrou', reopen: 'reabriu', status: 'alterou status', rectify: 'retificou' }[a] || a);
 const formatComment = (t) => esc(t).replace(/@([\p{L}\.]+)/gu, '<span class="mention">@$1</span>');
 function routeForEntity(entity, id) {
   const map = { documents: 'documentos/' + id, document_versions: 'documentos/' + (by(DB.state.document_versions, id) || {}).document_id, equipment: 'equipamentos/' + id, non_conformities: 'nc-capas/' + id, capas: 'nc-capas/' + id, complaints: 'reclamacoes/' + id, form_submissions: 'registros/' + id, extraction_jobs: 'ingestao/' + id, audits: 'auditorias/' + id, production_batches: 'producao/' + id, suppliers: 'fornecedores/' + id, change_controls: 'nc-capas/' + id, trainings: 'treinamentos/' + id, risk_assessments: 'auditorias/' + id, users: 'admin' };
@@ -3466,7 +3466,7 @@ function buildSearchIndex() {
   s.complaints.forEach((c) => idx.push({ t: c.code + ' — ' + (c.description || '').slice(0, 60), sub: 'Reclamação', ico: '📩', href: '#/reclamacoes/' + c.id }));
   s.form_submissions.forEach((f) => { const tp = by(s.form_templates, f.form_template_id); idx.push({ t: (tp ? tp.name : 'RQ') + ' · ' + (f.sp_submitted_at || '').slice(0, 16), sub: 'Registro preenchido · ' + (STATUS_LABEL[f.status] || f.status), ico: '📝', href: '#/registros/' + f.id }); });
   s.users.forEach((u) => idx.push({ t: u.full_name, sub: u.role_name + ' · ' + u.department, ico: '👤', href: '#/admin' }));
-  s.extraction_jobs.forEach((j) => idx.push({ t: 'Ingestão: ' + (by(s.document_uploads, j.upload_id) || {}).original_filename, sub: 'Job ' + j.job_version + ' · ' + (STATUS_LABEL[j.status] || j.status), ico: '✨', href: '#/ingestao/' + j.id }));
+  s.extraction_jobs.filter((j) => j.status !== 'cancelled').forEach((j) => idx.push({ t: 'Ingestão: ' + (by(s.document_uploads, j.upload_id) || {}).original_filename, sub: 'Job ' + j.job_version + ' · ' + (STATUS_LABEL[j.status] || j.status), ico: '✨', href: '#/ingestao/' + j.id }));
   return idx;
 }
 function openSearch() {
@@ -3496,7 +3496,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.0 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.1 · ALCOA+</div></aside>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
       <div class="ws"><b>${esc(COMPANY.name)}</b><small>Workspace · AFE ${esc(COMPANY.afe)}</small></div>
@@ -3643,7 +3643,7 @@ class PDFDoc {
     this.pages.forEach((p, i) => { add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.W} ${this.H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`); const stream = p.join('\n'); add(`<< /Length ${byteLen(stream)} >>\nstream\n${stream}\nendstream`); });
     let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const offs = [];
     objs.forEach((o, i) => { offs.push(byteLen(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-    const xref = byteLen(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info << /Title (${pdfStr(this.title).slice(1, -1)}) /Producer (SGQ Moderat v2.0) >> >>\nstartxref\n${xref}\n%%EOF`;
+    const xref = byteLen(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info << /Title (${pdfStr(this.title).slice(1, -1)}) /Producer (SGQ Moderat v2.1) >> >>\nstartxref\n${xref}\n%%EOF`;
     const buf = new Uint8Array(byteLen(out)); for (let i = 0; i < out.length; i++) buf[i] = out.charCodeAt(i) & 0xff; return buf.buffer;
   }
 }
@@ -4179,6 +4179,25 @@ const MT_LABEL = { cleaning_daily: 'Limpeza Diária', cleaning_weekly: 'Limpeza 
 const TRIGGER_LABEL = { admission: 'Admissão de colaborador', receiving: 'Recebimento de matéria-prima', equipment_breakdown: 'Quebra de máquina', complaint: 'Reclamação de cliente', post_sale_adjust: 'Ajuste pós-venda', document_revision: 'Nova revisão de documento', nonconformity: 'Não conformidade', calibration_due: 'Calibração vencida' };
 const REL_LABEL = { requires_record: 'exige registro', related_procedure: 'procedimento relacionado', references_manual: 'referencia manual' };
 
+/* ---------- exclusão lógica da fila (RN-003 / CT-013) ----------
+   Cancelar = status "cancelled" em extraction_jobs/document_uploads + trilha de auditoria.
+   Nunca há remoção física: itens extraídos, aprovações, arquivo, consumo de tokens e logs permanecem. */
+const CANCELLABLE_JOB_STATUS = ['queued', 'processing', 'ready_review', 'failed'];
+const uploadJobsOf = (uploadId) => DB.state.extraction_jobs.filter((j) => j.upload_id === uploadId);
+const uploadHasActivation = (uploadId) => uploadJobsOf(uploadId).some((j) => j.status === 'approved') || DB.state.document_versions.some((v) => v.source_upload_id === uploadId);
+const latestLiveJobOf = (uploadId) => uploadJobsOf(uploadId).filter((j) => j.status !== 'cancelled').sort((a, b) => (b.job_version || 1) - (a.job_version || 1))[0] || null;
+/* Um upload só está "vivo" (bloqueia duplicidade por hash) se não foi cancelado e ainda tem job não cancelado. */
+const uploadIsLive = (u) => { if (!u || u.upload_status === 'cancelled') return false; const js = uploadJobsOf(u.id); return js.length ? js.some((j) => j.status !== 'cancelled') : true; };
+/* Fila visível na Ingestão IA: ignora envios/jobs cancelados e mostra apenas a versão mais recente de cada upload;
+   as versões anteriores ficam disponíveis em "Histórico" (marcadas como substituídas). */
+function ingestionQueue() {
+  const st = DB.state; const live = new Map();
+  st.extraction_jobs.filter((j) => j.status !== 'cancelled' && (by(st.document_uploads, j.upload_id) || {}).upload_status !== 'cancelled')
+    .slice().sort((a, b) => (b.job_version || 1) - (a.job_version || 1) || String(b.created_at).localeCompare(String(a.created_at)))
+    .forEach((j) => { if (!live.has(j.upload_id)) live.set(j.upload_id, []); live.get(j.upload_id).push(j); });
+  return [...live.values()].map((list) => ({ current: list[0], older: st.extraction_jobs.filter((x) => x.upload_id === list[0].upload_id && x.id !== list[0].id) })).sort((a, b) => String(b.current.created_at).localeCompare(String(a.current.created_at)));
+}
+
 /* ---------- validação inicial (Etapa 1) ---------- */
 async function validateUpload(file, batchCount) {
   const lim = S().upload;
@@ -4187,18 +4206,21 @@ async function validateUpload(file, batchCount) {
   const buf = await file.arrayBuffer(); const u8 = new Uint8Array(buf); const kind0 = detectMime(u8, file.name); const kind = kind0 === 'zip' ? await sniffOffice(u8) : kind0;
   if (!['docx', 'xlsx', 'pdf', 'jpg', 'png'].includes(kind)) throw new AppError(kind0 === 'ole' ? `"${file.name}": formato antigo do Office (.doc/.xls) não é aceito. Salve como .docx/.xlsx.` : `"${file.name}": formato inválido ou tipo MIME real não reconhecido. Formatos aceitos: .docx, .xlsx, .pdf, .jpg, .png.`);
   const hash = await sha256buf(buf);
-  const dup = DB.state.document_uploads.find((u) => u.sha256_hash === hash);
-  if (dup) { const j = DB.state.extraction_jobs.find((x) => x.upload_id === dup.id); throw new AppError(`"${file.name}" já foi enviado (hash SHA-256 idêntico ao arquivo "${dup.original_filename}"${j ? ', job v' + j.job_version : ''}). Duplicidade bloqueada — use "Reprocessar" no envio original.`, 409); }
+  const dup = DB.state.document_uploads.find((u) => u.sha256_hash === hash && uploadIsLive(u));
+  if (dup) { const j = latestLiveJobOf(dup.id); throw new AppError(`"${file.name}" já foi enviado (hash SHA-256 idêntico ao arquivo "${dup.original_filename}"${j ? ', job v' + j.job_version : ''}). Duplicidade bloqueada — use "Reprocessar" no envio original.`, 409); }
   return { buf, kind, hash };
 }
 /* ---------- execução do job (Etapas 2 a 6) ---------- */
 async function runJob(jobId) {
   const job = by(DB.state.extraction_jobs, jobId); if (!job) return; const upload = by(DB.state.document_uploads, job.upload_id);
-  const prog = (pct, step) => { job.progress_pct = pct; job.step = step; Bus.emit('job', job); };
+  if (!upload || job.status === 'cancelled' || upload.upload_status === 'cancelled') return;
+  const aborted = () => job.status === 'cancelled';
+  const prog = (pct, step) => { if (aborted()) return; job.progress_pct = pct; job.step = step; Bus.emit('job', job); };
+  const usageRow = (r) => ({ id: uid(), month: monthKey(), job_id: job.id, upload_id: upload.id, provider: r.provider, model: r.model, input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens, doc_hash: upload.sha256_hash, masked_types: r.masked, user_id: Auth.current().id, created_at: nowUTC() });
   try {
-    job.status = 'processing'; job.started_at = nowUTC(); job.ai_provider = S().ai.provider; job.ai_model = S().ai.provider === 'local' ? 'local-rules' : S().ai.model; prog(10, 'Upload validado'); await DB.save();
-    const blob = await fileStore.get(upload.storage_key); const file = new File([blob], upload.original_filename, { type: upload.mime_type });
-    prog(25, 'Extraindo conteúdo estruturado'); const content = await extractContent(file, S().upload);
+    job.status = 'processing'; job.started_at = nowUTC(); job.ai_provider = S().ai.provider; job.ai_model = S().ai.provider === 'local' ? 'local-rules' : S().ai.model; prog(10, 'Upload validado'); await DB.save(); if (aborted()) return;
+    const blob = await fileStore.get(upload.storage_key); if (aborted()) return; const file = new File([blob], upload.original_filename, { type: upload.mime_type });
+    prog(25, 'Extraindo conteúdo estruturado'); const content = await extractContent(file, S().upload); if (aborted()) return;
     upload.ocr_used = !!content.ocr; job.ocr_used = !!content.ocr; job.ocr_quality_score = content.ocr ? content.ocr.quality_score : null; job.low_pages = content.ocr ? content.ocr.low_pages : []; job.warnings = [];
     if (content.ocr && content.ocr.quality_score < 0.6) job.warnings.push('Legibilidade baixa detectada pelo OCR — confira as páginas marcadas e reenvie uma imagem mais nítida, se necessário.');
     if (content.ocr && content.ocr.truncated) job.warnings.push(`PDF com ${content.pages} páginas: apenas as primeiras ${S().upload.max_pages} foram processadas (limite configurável).`);
@@ -4206,6 +4228,11 @@ async function runJob(jobId) {
     const pre = /\b(MAN|POP|RQ)-(\d{3})\b/.exec(blocks.map(textOfBlock).join(' ').toUpperCase()); upload.detected_doc_code = pre ? pre[1] + '-' + pre[2] : null;
     prog(65, 'Interpretação por IA'); const r = await AIProviderAdapter.run(blocks, (msg) => prog(65, msg));
     job.ai_provider = r.provider; job.ai_model = r.model; job.input_tokens = r.usage.input_tokens; job.output_tokens = r.usage.output_tokens; job.masked_types = r.masked; job.attempts = r.attempts;
+    if (aborted()) { // excluído enquanto a IA respondia: tokens já gastos continuam contabilizados no consumo
+      DB.state.ai_usage.push(usageRow(r));
+      audit('ai_call', 'extraction_jobs', job.id, null, { provider: r.provider, model: r.model, hash: upload.sha256_hash, input_tokens: job.input_tokens, output_tokens: job.output_tokens, masked: r.masked, attempts: r.attempts, after_cancel: true }, 'Chamada ao motor de IA concluída após exclusão da fila (consumo preservado)');
+      await DB.save(); Bus.emit('job', job); return;
+    }
     prog(90, 'Validação determinística e pontuação de confiança');
     const errs = validateSchema(r.out, INGESTION_SCHEMA); if (errs.length) throw new AppError('Saída do motor fora do contrato JSON Schema: ' + errs.slice(0, 3).join('; '), 422);
     const sem = semanticCheck(r.out, blocks); job.warnings.push(...sem);
@@ -4213,11 +4240,12 @@ async function runJob(jobId) {
     buildExtractedItems(job, r.out);
     prog(100, 'Rascunho salvo (pending_review)');
     job.status = 'ready_review'; job.finished_at = nowUTC(); upload.upload_status = 'ready_review';
-    DB.state.ai_usage.push({ id: uid(), month: monthKey(), job_id: job.id, upload_id: upload.id, provider: r.provider, model: r.model, input_tokens: r.usage.input_tokens, output_tokens: r.usage.output_tokens, doc_hash: upload.sha256_hash, masked_types: r.masked, user_id: Auth.current().id, created_at: nowUTC() });
+    DB.state.ai_usage.push(usageRow(r));
     audit('ai_call', 'extraction_jobs', job.id, null, { provider: r.provider, model: r.model, hash: upload.sha256_hash, input_tokens: job.input_tokens, output_tokens: job.output_tokens, masked: r.masked, attempts: r.attempts }, 'Chamada ao motor de IA registrada (auditoria de uso)');
     notify(usersWithRole('RT', 'GQ').map((u) => u.id), 'Análise de IA concluída', `A extração de "${upload.original_filename}" (${upload.detected_doc_code || 'código não detectado'}) está pronta para revisão.`, { link: '#/ingestao/' + job.id, severity: 'info' });
     await DB.save(); Bus.emit('job', job);
   } catch (e) {
+    if (aborted()) return; // exclusão da fila prevalece: não sobrescreve com "failed"
     job.status = 'failed'; job.error_message = e.message; job.finished_at = nowUTC(); upload.upload_status = 'failed'; job.last_error_code = e.code || null;
     audit('ingest.failed', 'extraction_jobs', job.id, null, { message: e.message }, 'Falha na ingestão'); await DB.save(); Bus.emit('job', job); Bus.emit('toast', { msg: e.message, type: 'err' });
   }
@@ -4273,10 +4301,52 @@ const sameFields = (a, b, keys) => keys.every((k) => JSON.stringify(a[k] ?? null
 const jobItems = (job) => DB.state.extracted_items.filter((i) => i.job_id === job.id);
 const payloadOf = (item) => item.edited_payload || item.proposed_payload;
 async function reprocessJob(job) {
-  require('ingestao', 'C', 'Reprocessar com IA'); const upload = by(DB.state.document_uploads, job.upload_id);
-  const nj = { id: uid(), upload_id: upload.id, job_version: Math.max(...DB.state.extraction_jobs.filter((j) => j.upload_id === upload.id).map((j) => j.job_version)) + 1, ai_provider: S().ai.provider, ai_model: S().ai.model, ocr_used: false, ocr_quality_score: null, status: 'queued', progress_pct: 0, step: 'Na fila', input_tokens: 0, output_tokens: 0, raw_blocks: null, structured_output_json: null, error_message: null, warnings: [], low_pages: [], started_at: null, finished_at: null, created_at: nowUTC() };
+  require('ingestao', 'C', 'Reprocessar com IA'); const upload = job ? by(DB.state.document_uploads, job.upload_id) : null;
+  if (!job || !upload || job.status === 'cancelled' || upload.upload_status === 'cancelled') throw new AppError('Este envio foi excluído da fila. Envie o arquivo novamente para iniciar uma nova ingestão.', 409);
+  const nj = { id: uid(), upload_id: upload.id, job_version: Math.max(...DB.state.extraction_jobs.filter((j) => j.upload_id === upload.id).map((j) => j.job_version || 1)) + 1, ai_provider: S().ai.provider, ai_model: S().ai.model, ocr_used: false, ocr_quality_score: null, status: 'queued', progress_pct: 0, step: 'Na fila', input_tokens: 0, output_tokens: 0, raw_blocks: null, structured_output_json: null, error_message: null, warnings: [], low_pages: [], started_at: null, finished_at: null, created_at: nowUTC() };
   upload.upload_status = 'queued'; await DB.tx(() => { DB.state.extraction_jobs.push(nj); audit('ingest.reprocess', 'extraction_jobs', nj.id, null, { from: job.id, version: nj.job_version }, 'Reprocessamento com IA (nova versão de job)'); });
   runJob(nj.id); return nj;
+}
+/* Exclusão lógica (cancelamento) de envio ainda não ativado — RN-003 / CT-013.
+   - Só o perfil com "A" em ingestão (RT) pode excluir.
+   - Job aprovado (ou upload com versão de documento gerada) nunca é cancelado: orientar a tratar no documento.
+   - Se o job for a versão mais recente e o upload não tiver ativação, cancela o upload inteiro (todas as versões ainda não ativadas);
+     se for uma versão antiga/substituída, cancela somente aquela versão. Nada é apagado fisicamente. */
+async function cancelIngestion(jobId, reason) {
+  require('ingestao', 'A', 'Excluir envio da fila');
+  const st = DB.state; const job = by(st.extraction_jobs, jobId);
+  if (!job) throw new AppError('Envio não encontrado.', 404);
+  if (job.status === 'cancelled') throw new AppError('Este envio já foi excluído da fila. Ele permanece apenas no histórico de auditoria.', 409);
+  const upload = by(st.document_uploads, job.upload_id);
+  if (!upload) throw new AppError('Registro de envio não encontrado.', 404);
+  if (job.status === 'approved' || st.extraction_approvals.some((a) => a.job_id === job.id)) {
+    throw new AppError('Este envio já foi ativado e virou documento controlado: não pode ser excluído pela fila. Trate no documento, registrando uma nova revisão ou tornando a revisão obsoleta (RN-003).', 409);
+  }
+  if (!CANCELLABLE_JOB_STATUS.includes(job.status)) throw new AppError(`Envio com status "${STATUS_LABEL[job.status] || job.status}" não pode ser excluído pela fila.`, 409);
+  const hasActivation = uploadHasActivation(upload.id);
+  const latest = latestLiveJobOf(upload.id);
+  const wholeUpload = !hasActivation && !!latest && latest.id === job.id;
+  const targets = wholeUpload ? uploadJobsOf(upload.id).filter((j) => j.status !== 'cancelled' && j.status !== 'approved' && !st.extraction_approvals.some((a) => a.job_id === j.id)) : [job];
+  const now = nowUTC(); const byUser = Auth.current().id; const why = String(reason || '').trim().slice(0, 300) || null;
+  const cancelledIds = [];
+  await DB.tx(() => {
+    targets.forEach((j) => {
+      const before = j.status;
+      j.status = 'cancelled'; j.cancelled_at = now; j.cancelled_by = byUser; j.cancel_reason = why; j.step = 'Excluído da fila';
+      cancelledIds.push(j.id);
+      audit('cancel', 'extraction_jobs', j.id, { status: before }, { status: 'cancelled', upload_id: upload.id, upload_cancelled: wholeUpload, version: j.job_version || 1, reason: why }, 'Exclusão lógica da fila de ingestão (RN-003): itens extraídos, aprovações, consumo de tokens e trilha preservados');
+    });
+    const stillLive = uploadJobsOf(upload.id).some((j) => j.status !== 'cancelled');
+    if (!stillLive) {
+      const before = upload.upload_status;
+      upload.upload_status = 'cancelled'; upload.cancelled_at = now; upload.cancelled_by = byUser; upload.cancel_reason = why;
+      audit('cancel', 'document_uploads', upload.id, { upload_status: before }, { upload_status: 'cancelled', reason: why }, 'Envio excluído da fila (exclusão lógica; arquivo e histórico preservados para auditoria)');
+    } else if (uploadJobsOf(upload.id).some((j) => j.status === 'approved')) {
+      upload.upload_status = 'approved'; // havia ativação anterior: o upload continua vivo e o hash segue bloqueando reenvio
+    }
+  });
+  Bus.emit('job', job);
+  return { jobs: cancelledIds, uploadCancelled: !uploadJobsOf(upload.id).some((j) => j.status !== 'cancelled'), filename: upload.original_filename };
 }
 /* ---------- ativação atômica (Etapa de aprovação assinada) ---------- */
 function activationSummary(job) {
@@ -4291,7 +4361,10 @@ function activationSummary(job) {
 function impactedUsers(trainings) { const areas = (trainings || []).map((t) => t.role_or_area).filter(Boolean); return DB.state.users.filter((u) => u.is_active && (areas.includes(u.department) || areas.includes(u.role_name) || (areas.includes('Qualidade') && u.role === 'RT'))); }
 function resolveEquipmentTargets(p) { const eq = DB.state.equipment.filter((e) => e.is_active !== false && e.status !== 'inactive'); if (p.equipment_tags && p.equipment_tags.length) return eq.filter((e) => p.equipment_tags.includes(e.tag_code)); const s = p.equipment_scope || ''; if (/costura|costureira/i.test(s)) return eq.filter((e) => /costura|costureira/i.test(e.category || '') || /^(OV|Z|T|3\.P|GA|RE|GT)\./.test(e.tag_code)); if (/pr[ée]-?moldador/i.test(s)) return eq.filter((e) => /^MOD\./.test(e.tag_code) || /pr[ée]-?moldador/i.test(e.name)); if (/instrumento|medi[çc][ãa]o|trena|paqu[íi]metro/i.test(s)) return eq.filter((e) => /medi[çc][ãa]o|instrumento/i.test(e.category || '') || /^INS\./.test(e.tag_code)); if (/ajuste/i.test(s)) return eq.filter((e) => e.tag_code === 'OV.003' || /ajuste/i.test(e.name + ' ' + (e.notes || ''))); return []; }
 async function activateJob(job, signature, notes) {
-  const s = DB.state; const items = jobItems(job); const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) throw new AppError(`Revise todos os itens antes de ativar: ${pending.length} item(ns) ainda pendente(s).`);
+  const s = DB.state; const up0 = by(s.document_uploads, job.upload_id);
+  if (!up0 || job.status === 'cancelled' || up0.upload_status === 'cancelled') throw new AppError('Este envio foi excluído da fila e não pode ser ativado. Reenvie o arquivo para iniciar uma nova ingestão.', 409);
+  if (job.status === 'approved') throw new AppError('Este envio já foi ativado.', 409);
+  const items = jobItems(job); const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) throw new AppError(`Revise todos os itens antes de ativar: ${pending.length} item(ns) ainda pendente(s).`);
   const low = items.filter((i) => i.confidence_score < 0.6 && i.review_status === 'approved' && !i.checked); if (low.length) throw new AppError(`Itens de confiança baixa exigem conferência manual obrigatória: ${low.length} item(ns) sem conferência.`);
   const sumr = activationSummary(job); const meta = sumr.meta; if (!/^(MAN|POP|RQ)-\d{3}$/.test(meta.code || '')) throw new AppError('Código do documento inválido. Edite os metadados (ex.: POP-010).');
   const upload = by(s.document_uploads, job.upload_id); const ok = items.filter((i) => ['approved', 'edited'].includes(i.review_status)); const P = (i) => payloadOf(i); const activated = {};
@@ -4801,7 +4874,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   require('meu_dia', 'V'); const s = DB.state; const u = Auth.current() || Auth.display(); const role = Auth.isTempAuditor() ? 'AUDITOR' : u.role;
   materializeRoutines(s, S().horizon_days);
   const today = todayISO(); const week = addDays(today, 7); const isOper = role === 'OPERADOR';
-  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review');
+  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
   const myExecs = isOper ? s.routine_executions.filter((e) => e.executed_by === u.id && e.status === 'done').length : null;
   const execs = s.routine_executions.filter((e) => ['pending', 'overdue'].includes(e.status) && e.due_date <= week).filter((e) => { const r = routineOf(e); if (isOper) return r && (r.target_department === u.department || !r.target_department); return true; });
   const late = execs.filter((e) => e.status === 'overdue').length; const soon = execs.filter((e) => e.status === 'pending').length;
@@ -4834,7 +4907,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   acts.sort((a, b) => (sevRank[a.sev] ?? 2) - (sevRank[b.sev] ?? 2));
   const card = (cls, lbl, val, sub, href) => `<div class="stat ${cls} card" data-href="${href}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const recent = s.audit_logs.slice(-8).reverse();
-  const flowJobs = s.extraction_jobs; const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
+  const flowJobs = s.extraction_jobs.filter((j) => j.status !== 'cancelled'); const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
   const ncCounts = NC_STAGES.map(([k, l]) => [l, s.non_conformities.filter((n) => n.status === k).length]);
   main.innerHTML = `${crumbs([{ label: 'Meu Dia' }])}
     ${pinned.length ? `<div class="alert err mb12"><div><b>Itens críticos fixados (RN-001 — risco à segurança do paciente e autuação)</b>${pinned.map((x) => `<div class="row mt8"><span>${x.ico}</span><span class="grow">${esc(x.text)}</span><a class="btn xs danger" href="${x.href}">${x.btn}</a></div>`).join('')}</div></div>` : ''}
@@ -5082,10 +5155,72 @@ async function renderPublicQR(token) {
    ============================================================ */
 function jobFile(job) { return by(DB.state.document_uploads, job.upload_id) || {}; }
 const JOB_STAGE_LABEL = { 'Upload validado': '1 · Validação', 'Extraindo conteúdo estruturado': '2 · Extração / OCR', 'Ancorando trechos de origem': '3 · Ancoragem' };
+
+/* ---------- exclusão lógica da fila: diálogos e fluxo (RN-003 / CT-013) ---------- */
+function cancelConfirmBody(job, wholeUpload) {
+  const up = jobFile(job); const name = up.original_filename || 'arquivo';
+  const v = (job.job_version || 1) > 1 ? ` (versão v${job.job_version})` : '';
+  const also = wholeUpload ? uploadJobsOf(job.upload_id).filter((j) => j.id !== job.id && CANCELLABLE_JOB_STATUS.includes(j.status) && !DB.state.extraction_approvals.some((a) => a.job_id === j.id)) : [];
+  return `<p>O envio <b>${esc(name)}</b>${v} sai da <b>fila de processamento e revisão</b>.</p>
+    <ul style="margin:8px 0 0 18px">
+      <li>Ele <b>não será ativado</b> e deixa de aparecer na fila.</li>
+      <li>O arquivo, os itens já extraídos, as aprovações e o consumo de IA <b>permanecem no histórico de auditoria</b> (RN-003: sem exclusão física).</li>
+      <li>O mesmo arquivo <b>poderá ser enviado novamente</b> depois.</li>
+    </ul>
+    ${also.length ? `<p class="mt8"><b>${also.length} versão(ões) anterior(es)</b> deste mesmo envio, ainda na fila, também ${also.length === 1 ? 'será excluída' : 'serão excluídas'}.</p>` : ''}
+    <label class="fld mt8">Motivo (opcional)<input type="text" id="cancel-reason" maxlength="200" placeholder="Ex.: arquivo enviado por engano"></label>`;
+}
+function confirmCancelDlg(job, wholeUpload) {
+  return new Promise((res) => {
+    modal({ title: 'Excluir envio da fila?', body: cancelConfirmBody(job, wholeUpload), foot: `<button class="btn" data-a="no">Manter na fila</button><button class="btn danger" data-a="yes">Excluir da fila</button>`, onMount: (b, close) => {
+      b.parentElement.querySelector('[data-a=no]').onclick = () => { close(); res(null); };
+      b.parentElement.querySelector('[data-a=yes]').onclick = () => { const reason = (b.querySelector('#cancel-reason').value || '').trim(); close(); res({ reason }); };
+    } });
+  });
+}
+/* Job já ativado (approved) nunca é excluído pela fila: mostra a orientação correta e não altera nada. */
+function explainActivatedDlg(job) {
+  const up = jobFile(job); const ver = DB.state.document_versions.find((v) => v.source_upload_id === job.upload_id);
+  const href = ver ? '#/documentos/' + ver.document_id : '#/documentos';
+  modal({ title: 'Envio já ativado: não pode ser excluído', body: `<p>O arquivo <b>${esc(up.original_filename || '')}</b> já foi revisado, assinado e ativado. Por isso ele <b>não pode ser excluído pela fila</b> (RN-003).</p><p>Para retirá-lo de uso, trate no documento: abra o documento e registre uma <b>nova revisão</b> (que substitui a atual) ou torne a revisão <b>obsoleta</b>. O histórico da ingestão permanece na trilha de auditoria.</p>`, foot: `<button class="btn" data-a="close">Fechar</button><a class="btn primary" href="${href}" data-a="open">Abrir documento</a>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=close]').onclick = close; b.parentElement.querySelector('[data-a=open]').onclick = close; } });
+}
+async function runCancelFlow(job, onDone) {
+  if (!job) return;
+  if (job.status === 'approved') { explainActivatedDlg(job); return; }
+  const whole = !uploadHasActivation(job.upload_id) && ((latestLiveJobOf(job.upload_id) || {}).id === job.id);
+  const ans = await confirmCancelDlg(job, whole); if (!ans) return;
+  try {
+    const r = await cancelIngestion(job.id, ans.reason);
+    toast(r.uploadCancelled ? 'Envio excluído da fila. O histórico de auditoria foi preservado e o arquivo pode ser enviado novamente.' : 'Versão excluída da fila. O histórico de auditoria foi preservado.', 'ok', 6500);
+    if (onDone) onDone(r);
+  } catch (e) { toast(e.message, 'err', 8000); if (e.code === 409 && /já foi ativado/.test(e.message)) explainActivatedDlg(job); }
+}
+/* Histórico de versões anteriores do mesmo envio (inserido sob demanda ao clicar em "Histórico"). */
+function jobHistoryRow(job, canCancel) {
+  const older = DB.state.extraction_jobs.filter((x) => x.upload_id === job.upload_id && x.id !== job.id).sort((a, b) => (b.job_version || 1) - (a.job_version || 1));
+  return older.map((x) => { const st = x.item_stats; const dead = x.status === 'cancelled'; const approved = x.status === 'approved';
+    const acts = dead ? `<span class="hint">em ${fmtDateTime(x.cancelled_at || x.finished_at || x.created_at)}</span>`
+      : `${approved ? '' : badge('Substituída', 'gray')} <a class="btn xs" href="#/ingestao/${x.id}">Abrir</a>${canCancel ? (CANCELLABLE_JOB_STATUS.includes(x.status) ? `<button class="btn xs danger" data-cancel-job="${x.id}">Excluir</button>` : `<button class="btn xs" data-locked="${x.id}" title="Já ativado: veja como proceder">🔒 Excluir</button>`) : ''}`;
+    return `<tr class="hist-sub"><td><span class="badge gray">v${x.job_version || 1}</span> ${esc((jobFile(x)).original_filename || '')}</td><td>—</td><td>${badge(STATUS_LABEL[x.status] || x.status, STATUS_COLOR[x.status] || 'gray')}${x.cancel_reason ? `<div class="hint">${esc(x.cancel_reason)}</div>` : ''}</td><td>${st ? `<span class="conf high">${st.high}</span> <span class="conf mid">${st.mid}</span> <span class="conf low">${st.low}</span>` : '—'}</td><td class="nowrap">${x.input_tokens || x.output_tokens ? fmtNum(x.input_tokens) + '/' + fmtNum(x.output_tokens) : '—'}</td><td>${fmtDateTime(x.created_at)}</td><td class="nowrap">${acts}</td></tr>`;
+  }).join('');
+}
+function toggleJobHistory(btn, canCancel, bindCancel) {
+  const tr = btn.closest('tr[data-job]'); if (!tr) return; const j = by(DB.state.extraction_jobs, btn.dataset.hist); if (!j) return;
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('hist-row')) { const open = next.hidden; next.hidden = !open; btn.setAttribute('aria-expanded', String(open)); return; }
+  const hr = document.createElement('tr'); hr.className = 'hist-row';
+  hr.innerHTML = `<td colspan="7" style="background:var(--gray-l,#f8fafc);padding:8px 12px"><div class="hint mb8"><b>Versões anteriores deste envio</b> — a versão mais recente (v${j.job_version || 1}) é a única exibida na fila; as anteriores ficam aqui como histórico e não são processadas de novo.</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Versão</th><th>Etapa</th><th>Status</th><th>Itens (A/M/B)</th><th>Consumo</th><th>Data (UTC-3)</th><th>Ação</th></tr></thead><tbody>${jobHistoryRow(j, canCancel)}</tbody></table></div></td>`;
+  tr.after(hr); btn.setAttribute('aria-expanded', 'true'); bindCancel(hr);
+}
+
 Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
   require('ingestao', 'V'); const s = DB.state; const readOnly = !can('ingestao', 'C');
   const unresolved = s.unresolved_references.filter((r) => r.status === 'open');
-  const jobs = s.extraction_jobs.slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  /* Fila: somente jobs não cancelados de uploads não cancelados; exibe apenas a versão mais recente de cada upload
+     (as anteriores ficam no botão "Histórico", marcadas como substituídas). */
+  const canCancel = can('ingestao', 'A');
+  const queue = ingestionQueue();
+  const cancelledTotal = s.extraction_jobs.filter((j) => j.status === 'cancelled').length;
   const usage = monthlyUsage(); const lim = S().ai.monthly_token_limit || 0;
   const off = DB._unsubJobs; if (off) off(); DB._unsubJobs = Bus.on('job', (job) => { const row = main.querySelector(`[data-job="${job.id}"]`); if (row) { const bar = row.querySelector('.progress span'); if (bar) bar.style.width = job.progress_pct + '%'; const st = row.querySelector('[data-st]'); if (st) st.innerHTML = jobRowStatus(job); const sp = row.querySelector('[data-step]'); if (sp) sp.textContent = job.step || ''; } if (job.status === 'failed' && job.error_message) toast(job.error_message, 'err', 8000); });
   const jobRowStatus = (j) => j.status === 'processing' ? `<div class="progress"><span style="width:${j.progress_pct}%"></span></div><div class="hint" data-step>${esc(j.step || '')}</div>` : badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray');
@@ -5095,10 +5230,11 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
     ${unresolved.length ? `<div class="card tight mt16" style="border-color:#fde68a;background:#fffbeb"><b>⚠️ Pendências de Referências Cruzadas (${unresolved.length}):</b> ${unresolved.length === 1 ? 'documento citado ainda não foi enviado' : 'documentos citados ainda não foram enviados'}<ul style="margin:8px 0 0 18px">${unresolved.map((r) => { const src = docById(r.source_document_id); return `<li>${src ? `<a href="#/documentos/${src.id}">${esc(src.code)}</a>` : 'Documento'} cita <b>${esc(r.referenced_code)}</b> (${esc(REL_LABEL[r.relation_type] || r.relation_type)}) — ainda não enviado ${!readOnly ? `<button class="btn xs" data-send="${escAttr(r.referenced_code)}">Enviar ${esc(r.referenced_code)}</button>` : ''}</li>`; }).join('')}</ul><p class="hint mt8">O vínculo é resolvido automaticamente quando o documento citado for enviado e aprovado pelo RT.</p></div>` : ''}
     <h3 class="section-title">Fila de Processamento e Revisão</h3>
     <div class="card flush"><div style="padding:10px"><table class="tbl"><thead><tr><th>Arquivo</th><th>Etapa</th><th>Status</th><th>Itens (A/M/B)</th><th>Consumo</th><th>Data (UTC-3)</th><th>Ação</th></tr></thead><tbody>
-    ${jobs.length ? jobs.map((j) => { const up = jobFile(j); const st = j.item_stats; return `<tr data-job="${j.id}"><td><div class="row gap4">📄<span><b>${esc(up.original_filename)}</b>${j.job_version > 1 ? ` <span class="badge gray">v${j.job_version}</span>` : ''}${j.diff_mode ? ' <span class="badge amber" title="Nova revisão de documento existente">Diff</span>' : ''}${j.demo ? ' <span class="badge purple">demo</span>' : ''}<br><small class="muted">${esc(up.detected_doc_code || 'código não detectado')} · ${fmtNum(Math.round((up.file_size_bytes || 0) / 1024))} KB · ${esc(providerShortLabel(j.ai_provider))}${j.ocr_used ? ' · OCR ' + Math.round((j.ocr_quality_score || 0) * 100) + '%' : ''}${up.sha256_hash ? ' · SHA ' + up.sha256_hash.slice(0, 10) : ''}</small></span></div></td>
+    ${queue.length ? queue.map(({ current: j, older }) => { const up = jobFile(j); const st = j.item_stats; return `<tr data-job="${j.id}"><td><div class="row gap4">📄<span><b>${esc(up.original_filename)}</b>${(j.job_version || 1) > 1 ? ` <span class="badge gray">v${j.job_version}</span>` : ''}${j.diff_mode ? ' <span class="badge amber" title="Nova revisão de documento existente">Diff</span>' : ''}${j.demo ? ' <span class="badge purple">demo</span>' : ''}${older.length ? ` <button class="btn xs ghost" data-hist="${j.id}" aria-expanded="false" title="Ver versões anteriores deste envio">🕘 Histórico (${older.length})</button>` : ''}<br><small class="muted">${esc(up.detected_doc_code || 'código não detectado')} · ${fmtNum(Math.round((up.file_size_bytes || 0) / 1024))} KB · ${esc(providerShortLabel(j.ai_provider))}${j.ocr_used ? ' · OCR ' + Math.round((j.ocr_quality_score || 0) * 100) + '%' : ''}${up.sha256_hash ? ' · SHA ' + up.sha256_hash.slice(0, 10) : ''}</small></span></div></td>
       <td data-st>${jobRowStatus(j)}</td><td>${badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray')}${j.error_message && j.status === 'failed' ? `<div class="hint" style="max-width:260px">${esc(j.error_message)}</div>` : ''}</td>
       <td>${st ? `<span class="conf high">${st.high}</span> <span class="conf mid">${st.mid}</span> <span class="conf low">${st.low}</span>` : '—'}</td><td class="nowrap">${j.input_tokens || j.output_tokens ? fmtNum(j.input_tokens) + '/' + fmtNum(j.output_tokens) : '—'}</td><td>${fmtDateTime(j.created_at)}</td>
-      <td class="nowrap">${['ready_review', 'approved'].includes(j.status) || j.status === 'failed' && j.structured_output_json ? `<a class="btn xs ${j.status === 'ready_review' ? 'primary' : ''}" href="#/ingestao/${j.id}">${j.status === 'ready_review' ? (can('ingestao', 'A') ? 'Revisar' : 'Ver') : j.status === 'approved' ? 'Ver ativação' : 'Ver'}</a>` : ''}${!readOnly && ['failed', 'ready_review', 'approved'].includes(j.status) ? `<button class="btn xs" data-rep="${j.id}" title="Nova versão de job, preservando o histórico">Reprocessar</button>` : ''}</td></tr>`; }).join('') : `<tr><td class="empty" colspan="7">Nenhum documento enviado ainda. Envie um POP, MAN ou RQ para começar.</td></tr>`}</tbody></table></div></div>
+      <td class="nowrap">${['ready_review', 'approved'].includes(j.status) || j.status === 'failed' && j.structured_output_json ? `<a class="btn xs ${j.status === 'ready_review' ? 'primary' : ''}" href="#/ingestao/${j.id}">${j.status === 'ready_review' ? (can('ingestao', 'A') ? 'Revisar' : 'Ver') : j.status === 'approved' ? 'Ver ativação' : 'Ver'}</a>` : ''}${!readOnly && ['failed', 'ready_review', 'approved'].includes(j.status) ? `<button class="btn xs" data-rep="${j.id}" title="Nova versão de job, preservando o histórico">Reprocessar</button>` : ''}${canCancel ? (j.status === 'approved' ? `<button class="btn xs" data-locked="${j.id}" title="Já ativado: veja como proceder">🔒 Excluir</button>` : `<button class="btn xs danger" data-cancel-job="${j.id}" title="Excluir da fila (exclusão lógica, com auditoria)">🗑 Excluir</button>`) : ''}</td></tr>`; }).join('') : `<tr><td class="empty" colspan="7">${cancelledTotal ? 'Nenhum envio na fila. Os envios excluídos ficam no histórico de auditoria e o mesmo arquivo pode ser reenviado.' : 'Nenhum documento enviado ainda. Envie um POP, MAN ou RQ para começar.'}</td></tr>`}</tbody></table></div></div>
+    ${cancelledTotal ? `<p class="hint mt8" style="padding:0 4px">🗑 ${cancelledTotal} ${cancelledTotal === 1 ? 'versão de envio excluída' : 'versões de envio excluídas'} da fila — o histórico permanece em Configurações › Auditoria e o mesmo arquivo pode ser reenviado.</p>` : ''}
     <div class="grid3 mt16">
       <div class="card tight"><b>Limites configuráveis</b><ul class="hint" style="margin:6px 0 0 16px"><li>${S().upload.max_mb} MB por arquivo</li><li>${S().upload.max_pages} páginas por PDF</li><li>${S().upload.max_batch} arquivos por lote</li></ul></div>
       <div class="card tight"><b>Privacidade e LGPD</b><p class="hint mt8">Mascaramento de dados pessoais antes do provedor externo: <b>${S().ai.mask_pii !== false ? 'ativado' : 'desativado'}</b>. Provedor: <b>${esc(providerLabel(S().ai))}</b>. O motor local não envia dados para fora do navegador.</p></div>
@@ -5111,6 +5247,14 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
     main.querySelectorAll('[data-rep]').forEach((b) => (b.onclick = async () => { if (!(await confirmDlg('Reprocessar com IA? Será criada uma nova versão do job; itens já aprovados permanecem intactos até nova revisão.', { yes: 'Reprocessar' }))) return; try { await reprocessJob(by(DB.state.extraction_jobs, b.dataset.rep)); toast('Reprocessamento iniciado.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } }));
     main.querySelectorAll('[data-send]').forEach((b) => (b.onclick = () => { fi.accept = '.docx,.pdf,.xlsx,.jpg,.jpeg,.png'; fi.dataset.expect = b.dataset.send; fi.click(); }));
   }
+  /* Excluir da fila (somente perfil com "A" em ingestão — RT) e histórico de versões anteriores */
+  const backToQueue = () => { if (location.hash === '#/ingestao') route(); else location.hash = '#/ingestao'; };
+  const bindCancel = (scope) => {
+    scope.querySelectorAll('[data-cancel-job]').forEach((b) => (b.onclick = () => runCancelFlow(by(DB.state.extraction_jobs, b.dataset.cancelJob), backToQueue)));
+    scope.querySelectorAll('[data-locked]').forEach((b) => (b.onclick = () => explainActivatedDlg(by(DB.state.extraction_jobs, b.dataset.locked))));
+  };
+  if (canCancel) bindCancel(main);
+  main.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = () => toggleJobHistory(b, canCancel, bindCancel)));
 } };
 
 /* ---------- Resumo amigável de cada tipo de item ---------- */
@@ -5164,17 +5308,19 @@ const ITEM_SCHEMA_KEY = { metadata: 'document_metadata', routine: 'routines', ev
 const itemSchema = (type) => type === 'form_template_field' ? INGESTION_SCHEMA.properties.form_template.properties.fields.items : INGESTION_SCHEMA.properties[ITEM_SCHEMA_KEY[type]] ? (INGESTION_SCHEMA.properties[ITEM_SCHEMA_KEY[type]].items || INGESTION_SCHEMA.properties[ITEM_SCHEMA_KEY[type]]) : null;
 
 Routes.ingestao_review = { module: 'ingestao', render: async (p, q, main) => {
-  require('ingestao', 'V'); const job = by(DB.state.extraction_jobs, p[0]); if (!job) throw new AppError('Job não encontrado.'); const up = jobFile(job); const items = jobItems(job); const readOnly = !can('ingestao', 'A');
+  require('ingestao', 'V'); const job = by(DB.state.extraction_jobs, p[0]); if (!job) throw new AppError('Job não encontrado.'); const up = jobFile(job); const items = jobItems(job); const cancelled = job.status === 'cancelled'; const readOnly = !can('ingestao', 'A') || cancelled; const canCancel = can('ingestao', 'A') && !cancelled;
   const meta = items.find((i) => i.item_type === 'metadata'); const code = meta ? payloadOf(meta).code : (up.detected_doc_code || '—');
   const counts = {}; REVIEW_TABS.forEach((t) => (counts[t] = items.filter((i) => ITEM_META[i.item_type] && ITEM_META[i.item_type].tab === t).length));
   const blocked = job.status === 'failed' && !job.structured_output_json;
+  const cancelledEmpty = cancelled && !items.length;
   main.innerHTML = `${crumbs([{ label: 'Ingestão IA', href: '#/ingestao' }, { label: up.original_filename }, { label: job.diff_mode ? 'Modo Diff' : 'Revisão' }])}
     <div class="page-head"><div><h1>Ingestão IA › ${job.diff_mode ? `Comparação de Revisões: ${esc(code)} — ${esc(meta ? payloadOf(meta).revision : '')} vs ${esc(job.previous_version_id ? (by(DB.state.document_versions, job.previous_version_id) || {}).revision_code : '')}` : 'Revisão da Extração'}</h1><div class="marquee">📄 ${esc(up.original_filename)} · ${badge(STATUS_LABEL[job.status] || job.status, STATUS_COLOR[job.status] || 'gray')} ${job.diff_mode ? badge('Modo Diff', 'amber') : ''} ${job.ocr_used ? badge('OCR ' + Math.round((job.ocr_quality_score || 0) * 100) + '%', (job.ocr_quality_score || 0) >= 0.6 ? 'green' : 'red') : ''} <span class="muted">Motor: ${esc(providerShortLabel(job.ai_provider))} · ${esc(job.ai_model || '')} · ${job.pages || '—'} pág. · tokens ${fmtNum(job.input_tokens)}/${fmtNum(job.output_tokens)}${job.masked_types && job.masked_types.length ? ' · LGPD: mascarado ' + job.masked_types.join(', ') : ''}</span></div></div>
-      <div class="row">${!readOnly && !['processing', 'queued'].includes(job.status) ? `<button class="btn" id="rep">↻ Reprocessar com IA</button><button class="btn" id="approve-high" ${items.some((i) => i.confidence_score >= 0.85 && i.review_status === 'pending') ? '' : 'disabled'}>✔ Aprovar confiança alta</button><button class="btn primary" id="finish">Finalizar Revisão e Ativar</button>` : ''}<a class="btn" href="#/ingestao">Voltar à fila</a></div></div>
+      <div class="row">${canCancel && job.status === 'approved' ? `<button class="btn" id="cancel-job" title="Já ativado: veja como proceder">🔒 Excluir</button>` : ''}${canCancel && CANCELLABLE_JOB_STATUS.includes(job.status) ? `<button class="btn danger" id="cancel-job" title="Excluir da fila (exclusão lógica, com auditoria)">🗑 Excluir envio</button>` : ''}${!readOnly && !['processing', 'queued'].includes(job.status) ? `<button class="btn" id="rep">↻ Reprocessar com IA</button><button class="btn" id="approve-high" ${items.some((i) => i.confidence_score >= 0.85 && i.review_status === 'pending') ? '' : 'disabled'}>✔ Aprovar confiança alta</button><button class="btn primary" id="finish">Finalizar Revisão e Ativar</button>` : ''}<a class="btn" href="#/ingestao">Voltar à fila</a></div></div>
+    ${cancelled ? `<div class="alert warn mb12"><b>🗑 Este envio foi excluído da fila${job.cancelled_at ? ' em ' + fmtDateTime(job.cancelled_at) : ''}${job.cancel_reason ? ' · Motivo: ' + esc(job.cancel_reason) : ''}.</b> O histórico (itens extraídos, aprovações, consumo de tokens e auditoria) foi preservado para rastreabilidade (RN-003). Ele não pode ser ativado; para usar este arquivo, envie-o novamente pela Ingestão IA.</div>` : ''}
     ${(job.warnings || []).length ? `<div class="alert warn mb12"><b>Alertas da camada de validação:</b><ul style="margin:4px 0 0 16px">${job.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>${(job.low_pages || []).length ? `<p class="mt8">Páginas com baixa legibilidade (OCR): ${job.low_pages.join(', ')} — reenvie uma imagem mais nítida, se necessário.</p>` : ''}</div>` : ''}
     ${job.error_message ? `<div class="alert err mb12">⛔ ${esc(job.error_message)} ${job.last_error_code === 422 ? 'Nada foi ativado.' : ''}</div>` : ''}
     ${job.diff_mode ? `<div class="alert info mb12"><div>🔁 Nova revisão de documento já cadastrado — <b>Adicionados</b> <span class="badge green">${job.item_stats.added}</span> · <b>Alterados</b> <span class="badge amber">${job.item_stats.modified}</span> · <b>Removidos</b> <span class="badge red">${job.item_stats.removed}</span></div><small>Ao ativar, a versão anterior vira <b>Obsoleta</b> (histórico preservado) e os colaboradores dos setores impactados recebem <b>Nova Ciência</b>.</small></div>` : ''}
-    ${blocked ? emptyState('🚫', 'Este arquivo não pôde ser processado. Corrija o problema apontado e reenvie, ou clique em "Reprocessar".') : `
+    ${blocked || cancelledEmpty ? emptyState(cancelled ? '🗑' : '🚫', cancelled ? 'Este envio foi excluído da fila. O histórico de auditoria foi preservado; para processar este arquivo, envie-o novamente pela Ingestão IA.' : 'Este arquivo não pôde ser processado. Corrija o problema apontado e reenvie, ou clique em "Reprocessar".') : `
     <div class="split">
       <div class="pane" id="src"><div class="pane-head">📄 DOCUMENTO ORIGINAL <span class="muted" style="font-weight:400">(${job.ocr_used ? 'texto via OCR' : 'conteúdo extraído'} · clique numa evidência à direita para destacar)</span></div><div id="src-blocks">${(job.raw_blocks || []).map((b, i) => renderBlock(b, i)).join('') || '<p class="muted">Sem conteúdo.</p>'}</div></div>
       <div class="pane" id="rev"><div class="pane-head">✨ ITENS EXTRAÍDOS PELA IA ${job.diff_mode ? badge('Modo Diff', 'amber') : ''}</div>
@@ -5211,7 +5357,8 @@ Routes.ingestao_review = { module: 'ingestao', render: async (p, q, main) => {
   main.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { curTab = b.dataset.tab; renderItems(); }));
   renderItems();
   const ah = main.querySelector('#approve-high'); if (ah) ah.onclick = async () => { const list = items.filter((i) => i.confidence_score >= 0.85 && i.review_status === 'pending' && i.diff_type !== 'removed'); await DB.tx(() => list.forEach((i) => { i.review_status = 'approved'; i.reviewed_by = Auth.current().id; i.reviewed_at = nowUTC(); })); toast(`${list.length} item(ns) de confiança alta aprovados. Itens de média/baixa exigem confirmação individual.`, 'ok'); renderItems(); };
-  const rp = main.querySelector('#rep'); if (rp) rp.onclick = async () => { if (!(await confirmDlg('Reprocessar com IA cria uma nova versão do job (histórico preservado). Continuar?', { yes: 'Reprocessar' }))) return; const nj = await reprocessJob(job); location.hash = '#/ingestao/' + nj.id; };
+  const cj = main.querySelector('#cancel-job'); if (cj) cj.onclick = () => runCancelFlow(job, () => { if (location.hash === '#/ingestao') route(); else location.hash = '#/ingestao'; });
+  const rp = main.querySelector('#rep'); if (rp) rp.onclick = async () => { if (!(await confirmDlg('Reprocessar com IA cria uma nova versão do job (histórico preservado). Continuar?', { yes: 'Reprocessar' }))) return; try { const nj = await reprocessJob(job); location.hash = '#/ingestao/' + nj.id; } catch (e) { toast(e.message, 'err', 7000); } };
   const fin = main.querySelector('#finish'); if (fin) fin.onclick = async () => {
     if (job.status === 'approved') { toast('Este job já foi ativado.', 'info'); return; }
     const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) { toast(`Revise todos os itens antes de ativar: ${pending.length} pendente(s).`, 'warn'); curTab = ITEM_META[pending[0].item_type].tab; renderItems(); return; }
@@ -6231,7 +6378,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.0 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.1 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}
