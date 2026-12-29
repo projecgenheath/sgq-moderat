@@ -47,7 +47,7 @@ function validateSchema(obj, schema, path = '$', errs = []) {
 /* Pós-validação semântica coerente com o documento (códigos válidos, faixas numéricas, datas) */
 function semanticCheck(out, blocks) {
   const warns = []; const text = blocks.map((b) => b.text || '').join(' ');
-  const allCodes = (t) => [...t.matchAll(/\b(MAN|POP|RQ)-(\d{3})\b/g)].map((m) => m[1] + '-' + m[2]);
+  const allCodes = (t) => [...t.matchAll(/(?:^|[^A-Za-z0-9])(MAN|POP|RQ)\s*[-–]?\s*(\d{3})(?![0-9])/g)].map((m) => m[1] + '-' + m[2]);
   if (out.document_metadata && out.document_metadata.code && !allCodes(text).includes(out.document_metadata.code)) warns.push(`Código ${out.document_metadata.code} não aparece no documento`);
   if (out.document_metadata && out.document_metadata.expiry_date && out.document_metadata.issue_date && out.document_metadata.expiry_date <= out.document_metadata.issue_date) warns.push('Data de validade anterior ou igual à emissão');
   (out.routines || []).forEach((r, i) => { if (r.interval_days && r.interval_days > 3650) warns.push(`Rotina ${i + 1}: intervalo acima de 10 anos`); (r.related_rq_codes || []).forEach((c) => { if (!allCodes(text).includes(c)) warns.push(`Rotina ${i + 1}: RQ ${c} não citado no documento`); }); });
@@ -203,7 +203,7 @@ const LocalExtractor = {
 };
 
 /* ---------- AIProviderAdapter ---------- */
-const INGESTION_SYSTEM_PROMPT = `Você é o motor de ingestão do SGQ da Moderat Confecções (RDC Anvisa 665/2022). Leia o documento (POPs, MAN ou RQ) enviado, com blocos identificados por [id|página] e extraia EXCLUSIVAMENTE o que consta explicitamente no texto, no formato JSON do schema fornecido. Regras: nunca invente prazos legais, normas, regras de aprovação ou valores ausentes; para cada item informe a âncora de origem (block_id e trecho literal) e a confiança (0 a 1); use interval_days coerente com a periodicidade (dias úteis=1, semanal=7, quinzenal=15, mensal=30, bimestral=60, trimestral=90, semestral=180, anual=365); códigos no formato POP-010/RQ-022/MAN-001 e revisões R00; datas em AAAA-MM-DD; se algo não existir no documento use null ou lista vazia. Responda APENAS com o JSON válido.`;
+const INGESTION_SYSTEM_PROMPT = `Você é o motor de ingestão do SGQ da Moderat Confecções (RDC Anvisa 665/2022). Leia o documento (POPs, MAN ou RQ) enviado, com blocos identificados por [id|página] e extraia EXCLUSIVAMENTE o que consta explicitamente no texto, no formato JSON do schema fornecido. Regras: nunca invente prazos legais, normas, regras de aprovação ou valores ausentes; para cada item informe a âncora de origem (block_id e trecho literal) e a confiança (0 a 1); use interval_days coerente com a periodicidade (dias úteis=1, semanal=7, quinzenal=15, mensal=30, bimestral=60, trimestral=90, semestral=180, anual=365); códigos no formato POP-010/RQ-022/MAN-001 (nunca POP-000, RQ-000 ou MAN-000) e revisões R00; o código do documento (document_metadata.code) deve vir do cabeçalho/rodapé ou do bloco [arquivo] (nome do arquivo enviado); cabeçalhos de páginas antigas podem mostrar revisão vencida, então prevaleça a revisão mais recente do Histórico de Alterações e do rodapé; se o código não estiver legível no texto, use o código do bloco [arquivo] com confiança menor e cite esse bloco na âncora; datas em AAAA-MM-DD; se algo não existir no documento use null ou lista vazia. Responda APENAS com o JSON válido.`;
 const AIProviderAdapter = {
   cfg() { return S().ai; },
   async run(blocks, onProgress) {

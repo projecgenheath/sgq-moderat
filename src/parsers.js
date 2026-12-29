@@ -72,7 +72,17 @@ async function parseDocx(buf) {
       for (const p of child.getElementsByTagNameNS(W_NS, 'p')) { pIdx++; const text = textOf(p); if (text) blocks.push({ id: 'p' + pIdx, type: 'p', level: 1, text }); }
     }
   }
-  const hdr = await z.extract('word/header1.xml'); if (hdr) { const ht = textOf(new DOMParser().parseFromString(xmlText(hdr), 'application/xml').documentElement); if (ht) blocks.unshift({ id: 'header', type: 'h', level: 0, text: ht }); }
+  // Cabeçalhos e rodapés de todas as seções: o código, o título e a revisão vigentes ficam no header padrão
+  // (ex.: word/header2.xml) e no rodapé; o header1 costuma ser apenas a capa/primeira página.
+  const hfBlocks = [];
+  const hfNames = Object.keys(z.entries).filter((n) => /^word\/(header|footer)\d*\.xml$/.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  for (const name of hfNames) {
+    const raw = await z.extract(name); if (!raw) continue;
+    const ht = textOf(new DOMParser().parseFromString(xmlText(raw), 'application/xml').documentElement); if (!ht) continue;
+    const base = name.split('/').pop().replace('.xml', '');
+    hfBlocks.push({ id: base, type: 'h', level: 0, text: (base.startsWith('header') ? 'Cabeçalho: ' : 'Rodapé: ') + ht });
+  }
+  if (hfBlocks.length) blocks.unshift(...hfBlocks);
   const approxPages = Math.max(1, Math.ceil(blocks.reduce((a, b) => a + (b.type === 'table' ? b.rows.length * 0.3 : 0.08), 0)));
   return { kind: 'docx', blocks, pages: approxPages, textLength: blocks.reduce((a, b) => a + (b.text || (b.rows || []).flat().join(' ')).length, 0) };
 }

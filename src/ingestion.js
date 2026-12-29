@@ -46,6 +46,24 @@ async function validateUpload(file, batchCount) {
   if (dup) { const j = latestLiveJobOf(dup.id); throw new AppError(`"${file.name}" já foi enviado (hash SHA-256 idêntico ao arquivo "${dup.original_filename}"${j ? ', job v' + j.job_version : ''}). Duplicidade bloqueada — use "Reprocessar" no envio original.`, 409); }
   return { buf, kind, hash };
 }
+/* ---------- código do documento: nome do arquivo, cabeçalho/rodapé e corpo ---------- */
+/* Código explícito no início do nome do arquivo (ex.: "POP-021 - Ajuste...docx" → POP-021). */
+function fileDocCode(filename) { const m = /^\s*(MAN|POP|RQ)\s*[-_ ]?\s*(\d{3})(?![0-9])/i.exec(String(filename || '')); return m ? m[1].toUpperCase() + '-' + m[2] : null; }
+/* Verifica se o código aparece no texto extraído, inclusive colado ao título no cabeçalho ("POP-018AUDITORIA"). */
+function docHasCode(blocks, code) {
+  if (!code) return false; const [t, n] = String(code).toUpperCase().split('-'); if (!t || !n) return false;
+  const re = new RegExp('(?:^|[^A-Za-z0-9])' + t + '\\s*[-–]?\\s*' + n + '(?![0-9])', 'i');
+  return re.test((blocks || []).map((b) => textOfBlock(b)).join(' '));
+}
+/* Código detectado: nome do arquivo primeiro; depois cabeçalhos/rodapés; por último o corpo (que pode citar outros documentos). */
+function detectDocCode(blocks, filename) {
+  const fc = fileDocCode(filename); if (fc) return { code: fc, source: 'file' };
+  const re = /(?:^|[^A-Za-z0-9])(MAN|POP|RQ)\s*[-–]?\s*(\d{3})(?![0-9])/i;
+  const pick = (list) => { for (const b of list) { const m = re.exec(String(textOfBlock(b) || '')); if (m) return m[1].toUpperCase() + '-' + m[2]; } return null; };
+  const hf = (blocks || []).filter((b) => /^(header|footer)/.test(b.id || ''));
+  const hc = pick(hf); if (hc) return { code: hc, source: 'header' };
+  const bc = pick(blocks || []); return bc ? { code: bc, source: 'text' } : null;
+}
 /* ---------- execução do job (Etapas 2 a 6) ---------- */
 async function runJob(jobId) {
   const job = by(DB.state.extraction_jobs, jobId); if (!job) return; const upload = by(DB.state.document_uploads, job.upload_id);
@@ -61,8 +79,10 @@ async function runJob(jobId) {
     if (content.ocr && content.ocr.quality_score < 0.6) job.warnings.push('Legibilidade baixa detectada pelo OCR — confira as páginas marcadas e reenvie uma imagem mais nítida, se necessário.');
     if (content.ocr && content.ocr.truncated) job.warnings.push(`PDF com ${content.pages} páginas: apenas as primeiras ${S().upload.max_pages} foram processadas (limite configurável).`);
     prog(50, 'Ancorando trechos de origem'); const blocks = content.blocks; job.raw_blocks = blocks; job.pages = content.pages;
-    const pre = /\b(MAN|POP|RQ)-(\d{3})\b/.exec(blocks.map(textOfBlock).join(' ').toUpperCase()); upload.detected_doc_code = pre ? pre[1] + '-' + pre[2] : null;
-    prog(65, 'Interpretação por IA'); const r = await AIProviderAdapter.run(blocks, (msg) => prog(65, msg));
+    const fileCode = fileDocCode(upload.original_filename); const det = detectDocCode(blocks, upload.original_filename); upload.detected_doc_code = det ? det.code : null;
+    // O nome do arquivo vai como primeiro bloco para a IA ter sempre o código de reserva quando o cabeçalho não for legível.
+    const aiBlocks = fileCode ? [{ id: 'arquivo', type: 'h', level: 0, text: `Nome do arquivo enviado: ${upload.original_filename} — código indicado pelo arquivo: ${fileCode}` }, ...blocks] : blocks;
+    prog(65, 'Interpretação por IA'); const r = await AIProviderAdapter.run(aiBlocks, (msg) => prog(65, msg));
     job.ai_provider = r.provider; job.ai_model = r.model; job.input_tokens = r.usage.input_tokens; job.output_tokens = r.usage.output_tokens; job.masked_types = r.masked; job.attempts = r.attempts;
     if (aborted()) { // excluído enquanto a IA respondia: tokens já gastos continuam contabilizados no consumo
       DB.state.ai_usage.push(usageRow(r));
@@ -71,7 +91,24 @@ async function runJob(jobId) {
     }
     prog(90, 'Validação determinística e pontuação de confiança');
     const errs = validateSchema(r.out, INGESTION_SCHEMA); if (errs.length) throw new AppError('Saída do motor fora do contrato JSON Schema: ' + errs.slice(0, 3).join('; '), 422);
-    const sem = semanticCheck(r.out, blocks); job.warnings.push(...sem);
+    // Trava de segurança do código: POP-000 (ou código que não existe no documento e diverge do arquivo) é substituído pelo código do nome do arquivo.
+    const metaOut = r.out && r.out.document_metadata;
+    if (metaOut) {
+      const tentative = String(metaOut.code || '').toUpperCase();
+      const fake = !tentative || /^(MAN|POP|RQ)-000$/.test(tentative);
+      const anchored = tentative && docHasCode(blocks, tentative);
+      if (fileCode && (fake || (!anchored && tentative !== fileCode))) {
+        metaOut.code = fileCode; metaOut.doc_type = fileCode.split('-')[0];
+        metaOut.source_anchor = { page: 1, block_id: 'arquivo', excerpt: `Nome do arquivo enviado: ${upload.original_filename} — código indicado pelo arquivo: ${fileCode}` };
+        job.warnings.push(`Código ${tentative || '(vazio)'} não aparece no documento; usado o código do arquivo (${fileCode}). Confira o cabeçalho do documento original.`);
+        audit('update', 'extraction_jobs', job.id, { code: tentative || null }, { code: fileCode, source: 'nome do arquivo' }, `Código do documento corrigido pelo nome do arquivo (${tentative || 'vazio'} → ${fileCode})`);
+      } else if (fake) {
+        job.warnings.push(`Código ${tentative || '(vazio)'} é inválido. Edite os metadados e informe o código real antes de ativar.`);
+      }
+    }
+    const sem = semanticCheck(r.out, blocks); const genericCodeWarn = metaOut ? `Código ${String(metaOut.code || '').toUpperCase()} não aparece no documento` : '';
+    const alreadyExplained = job.warnings.some((x) => /usado o código do arquivo|é inválido/.test(x));
+    job.warnings.push(...sem.filter((w) => !(alreadyExplained && w === genericCodeWarn)));
     job.structured_output_json = r.out;
     buildExtractedItems(job, r.out);
     prog(100, 'Rascunho salvo (pending_review)');
@@ -260,7 +297,15 @@ async function activateJob(job, signature, notes) {
   const items = jobItems(job); const pending = items.filter((i) => i.review_status === 'pending'); if (pending.length) throw new AppError(`Revise todos os itens antes de ativar: ${pending.length} item(ns) ainda pendente(s).`);
   const low = items.filter((i) => i.confidence_score < 0.6 && i.review_status === 'approved' && !i.checked); if (low.length) throw new AppError(`Itens de confiança baixa exigem conferência manual obrigatória: ${low.length} item(ns) sem conferência.`);
   const sumr = activationSummary(job); const meta = sumr.meta; if (!/^(MAN|POP|RQ)-\d{3}$/.test(meta.code || '')) throw new AppError('Código do documento inválido. Edite os metadados (ex.: POP-010).');
-  const upload = by(s.document_uploads, job.upload_id); const ok = items.filter((i) => ['approved', 'edited'].includes(i.review_status)); const P = (i) => payloadOf(i); const activated = {};
+  if (/^(MAN|POP|RQ)-000$/.test(meta.code || '')) throw new AppError(`Código ${meta.code} é genérico/inválido. Edite os metadados e informe o código real do documento (ex.: POP-021) antes de ativar.`);
+  const upload = by(s.document_uploads, job.upload_id);
+  if (upload) {
+    const fCode = fileDocCode(upload.original_filename); const rawTxt = (job.raw_blocks || []).map((b) => textOfBlock(b)).join(' ').toUpperCase();
+    const anchored = rawTxt.includes(String(meta.code || '').toUpperCase());
+    if (!anchored && fCode && meta.code !== fCode) throw new AppError(`O código ${meta.code} não aparece no documento e diverge do arquivo (${fCode}). Edite os metadados para ${fCode} antes de ativar.`);
+    if (!anchored && !fCode) throw new AppError(`O código ${meta.code} não aparece no documento. Confira o cabeçalho do documento original e edite os metadados antes de ativar.`);
+  }
+  const ok = items.filter((i) => ['approved', 'edited'].includes(i.review_status)); const P = (i) => payloadOf(i); const activated = {};
   const approval = { id: uid(), job_id: job.id, upload_id: upload.id, approved_by: Auth.current().id, signature_id: signature.id, summary_diff_json: JSON.stringify(job.item_stats || {}), activated_entities_json: null, notes: notes || '', approved_at: nowUTC() };
   let doc = activeDocByCode(meta.code) || s.documents.find((d) => d.code === meta.code); const prevVer = doc ? activeVersionOf(doc) : null;
   if (meta.doc_type !== (meta.code.split('-')[0])) throw new AppError('Tipo do documento não corresponde ao código.');
