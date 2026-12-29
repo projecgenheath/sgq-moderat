@@ -57,6 +57,10 @@ function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'n
 const equipmentLogs = (eqId) => DB.state.equipment_maintenance_logs.filter((l) => l.equipment_id === eqId).sort((a, b) => (b.executed_date || '').localeCompare(a.executed_date || ''));
 function equipmentCell(eq, type) { const plan = DB.state.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === type); const st = planStatus(plan); const last = plan && plan.last_done_at ? fmtDate(plan.last_done_at) : '—'; const next = plan && plan.next_due_at ? fmtDate(plan.next_due_at) : '—'; return { st, last, next, plan }; }
 function equipmentCriticalAlerts() { const out = []; DB.state.equipment.forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
+/* Altera o status do equipamento com trilha de auditoria e notificação (RN-006 e reativação). */
+async function setEquipmentStatus(eq, st, why) {
+  await DB.tx(() => { const before = eq.status; eq.status = st; audit('status', 'equipment', eq.id, { status: before }, { status: st }, why); notify(usersWithRole('RT', 'LIDER').map((u) => u.id), 'Status de equipamento alterado', `${eq.tag_code} — ${eq.name}: ${st}. ${why}`, { severity: st === 'Interditado' ? 'critical' : 'info', link: '#/equipamentos/' + eq.id }); });
+}
 /* Plano "Manutenção Corretiva" por evento: criado sob demanda no primeiro registro
    (quebra/ajuste não agendado) — sem intervalo, portanto sem próxima data. */
 async function ensureCorrectivePlan(eq) {
@@ -67,6 +71,7 @@ async function ensureCorrectivePlan(eq) {
 async function registerMaintenance({ equipment, maintenance_type, executed_date, executed_time, result_status, measured_value, os_number, notes, certificate, signature, routine_execution_id, form_submission_id }) {
   const s = DB.state; const eq = typeof equipment === 'string' ? s.equipment.find((e) => e.id === equipment) : equipment; if (!eq) throw new AppError('Equipamento não encontrado.');
   const plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === maintenance_type); if (!plan) throw new AppError(`Plano "${MT_LABEL[maintenance_type] || maintenance_type}" não configurado para ${eq.tag_code}.`);
+  if ((maintenance_type === 'preventive' || maintenance_type === 'corrective') && !certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
   let alert = null;
   await DB.tx(() => {
     const log = { id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type, executed_at: `${executed_date}T${executed_time || '10:00:00'}-03:00`, executed_date, executed_by: Auth.current().id, result_status: result_status || 'Conforme', measured_value: measured_value != null && measured_value !== '' ? +measured_value : null, os_number: os_number || '', certificate_path: certificate || null, notes: notes || '', signature_id: signature ? signature.id : null, routine_execution_id: routine_execution_id || null, form_submission_id: form_submission_id || null, created_at: nowUTC() };

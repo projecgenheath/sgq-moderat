@@ -2,7 +2,7 @@
 
 Casos de aceite da **Seção 13** do PRD, mapeados para a implementação e para as
 evidências automatizadas. Executados em Chromium headless (Playwright) sobre o
-build `SGQ-Moderat.html`, em 29/12/2026 — resultado: **smoke 72/72, fluxos 43/43,
+build `SGQ-Moderat.html`, em 29/12/2026 — resultado: **smoke 76/76, fluxos 43/43,
 pré-visualização 8/8, extração local OK, banco de dados 27/27, contrato Zod OK** (0 falhas).
 
 ## Como executar
@@ -120,6 +120,26 @@ python3 scripts/test_preview.py
 - Evidências: smoke "QR oferece ação", "corretiva sob demanda: plano 'por evento' criado e registro
   assinado com OS (OS-7777)", "modal oferece 'Manutenção Corretiva (por evento)'", "ficha tem botão
   dedicado" e "matriz segue sem coluna de corretiva".
+
+## Certificado de execução obrigatório (preventiva/corretiva → autorização de funcionamento)
+
+Regra confirmada pela empresa (29/12/2026 — ASSUMPTIONS **D19**): *"manutenções preventivas ou
+corretivas o certificado é sempre emitido, após a correção feita, isso é obrigatório para autorizar
+o equipamento a funcionar."*
+
+| Comportamento | Evidência automatizada (smoke) |
+|---------------|---------------------------------|
+| Registro de preventiva/corretiva **sem** certificado é recusado (validação antes da assinatura) | "corretiva sem certificado é recusada" |
+| O aviso "📋 Certificado de execução obrigatório…" aparece no modal quando o tipo exige | hint dinâmico + `#cert-req` em `page_equip.js` |
+| **Reativar equipamento interditado** exige registro de preventiva/corretiva **com** certificado | "reativação bloqueada sem certificado de execução" |
+| Registrada a preventiva/corretiva com certificado → o sistema **oferece autorizar o funcionamento** e o equipamento volta a "Ativo" | "corretiva com certificado autoriza o equipamento a funcionar — Ativo\|cert=true\|anexo=true" |
+| Certificado fica anexado ao registro e é **aberto/baixado pelo histórico** da ficha | "certificado abrível no histórico" |
+| Alteração de status (interdição/reativação) gera trilha de auditoria + notificação | `setEquipmentStatus` em `domain.js` |
+| Conjunto de demonstração traz o **Certificado_Preventiva_OV.002.pdf** (PDF real, baixável) na preventiva OS-1230 | `seed.js › loadDemo` |
+
+Outros tipos (limpeza diária/semanal, troca de óleo, calibração, verificação térmica) mantêm o
+certificado opcional; a calibração continua exigindo certificado RBC/INMETRO por boa prática
+(documentada no registro INS.001 da demonstração).
 
 ## Refinamentos verificados (tema escuro, tabelas, gráficos, sessão)
 

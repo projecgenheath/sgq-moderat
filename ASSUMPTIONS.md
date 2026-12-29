@@ -69,6 +69,7 @@ decidido, **por que**, **como alterar** e se envolve alguma regra regulatória.
 
 | D17 | **Manutenção corretiva é por evento**: não exige plano agendado nem aparece como coluna na matriz de agendados; é registrável a qualquer momento (ficha, QR Code e modal de execução) com nº de OS, criando sob demanda o controle "por evento" (sem intervalo/next_due). | `ensureCorrectivePlan` em `domain.js` |
 | D18 | Assinatura de registros por PIN só dentro da sessão autenticada (Decisão 2); aprovações críticas sempre com senha completa. | `requestSignature({critical})` |
+| D19 | **Certificado de execução obrigatório** (regra confirmada pela empresa em 29/12/2026): toda manutenção **preventiva ou corretiva** exige o certificado anexado no próprio registro — emitido após a correção/execução. Sem certificado o registro é recusado; a **reativação/autorização do equipamento para funcionar** exige um registro de preventiva/corretiva com certificado válido. Outros tipos (limpezas, troca de óleo, calibração, verificação térmica) mantêm o certificado opcional. | `registerMaintenance` em `domain.js`; guarda de reativação em `page_equip.js` |
 
 ## 5. Documentos, PDF e Dossiê
 

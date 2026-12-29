@@ -1,72 +1,142 @@
 # SGQ Moderat — Sistema Web de Gestão da Qualidade (RDC Anvisa 665/2022)
 
-Sistema completo de gestão da qualidade para a **Moderat Confecções Ltda.** (fabricante de malhas
-e vestimentas de compressão pós-cirúrgicas — produtos médicos, AFE 8.17664-2), construído a
-partir do PRD Técnico v2.0 e alinhado à **RDC Anvisa 665/2022**.
+Sistema completo da **Moderat Confecções Ltda.** (AFE 8.17664-2) implementado a partir
+do PRD v2.0 "Especificação de Requisitos de Software (PRD Técnico Autossuficiente)".
+Perfil visual no estilo SciNote (menu lateral, top bar, breadcrumbs, cartões), mobile-first,
+com **Motor de Ingestão Inteligente de Documentos por IA**: o RT envia POP/RQ/MAN em
+.docx/.xlsx/.pdf/foto, o sistema extrai e propõe documentos, rotinas, formulários,
+planos de manutenção, treinamentos e KPIs, e **nada vale antes da revisão e assinatura do RT**.
 
-**Demonstração online:** <https://sgq-moderat-vx4q.zai-ai.site> — senha de demonstração `Moderat@2026` (conta do RT); no "Meu Dia" clique em "Carregar conjunto de demonstração".
+## Conteúdo do pacote
 
-## O que é
+```
+SGQ-Moderat.html            Aplicativo de arquivo único (HTML+CSS+JS) — abra no navegador
+migrations/001_schema.sql   46 tabelas (Seção 8), índices, chaves, CHECKs
+migrations/002_rls.sql       Row Level Security, 129 políticas, trilha automática, append-only
+migrations/003_seed.sql     Seed mínimo: 6 perfis, RT, 10 equipamentos (Seção 6.4.2)
+schemas/ingestion.schema.json  Contrato JSON Schema 2020-12 da saída do LLM
+schemas/ingestion.zod.ts    Mesmo contrato em Zod (TypeScript)
+src/                        Código-fonte modular (core, ui, pdf, parsers, ai, ingestion, seed, domain, páginas)
+scripts/                    build do arquivo único + testes automatizados
+tests/plano-testes.md       CT-001 a CT-018 mapeados para implementação e evidências
+exemplos/                   Documentos sintéticos (.docx, .xlsx, .csv, .pdf, .png) para testar a ingestão
+                             (ruim.docx é propositalmente inválido — caso CT-007)
+.env.example                Variáveis de ambiente documentadas
+ASSUMPTIONS.md              Todas as suposições técnicas adotadas
+```
 
-Aplicação web responsiva (mobile-first) com perfil visual no estilo SciNote e um diferencial
-central: **Motor de Ingestão Inteligente de Documentos por IA**. O Responsável Técnico envia os
-POPs, MAN e RQs da fábrica (.docx, .xlsx, .pdf ou foto) e o sistema extrai — com âncora de
-origem e pontuação de confiança — documentos controlados, rotinas da agenda, formulários
-digitais, planos de manutenção, treinamentos, vínculos cruzados e KPIs. **Nada vale antes da
-revisão humana e da assinatura eletrônica do RT** (human-in-the-loop).
+## 1) Usar o aplicativo agora (sem instalar nada)
 
-Módulos: Ingestão IA · Documentos e Lista Mestra · Agenda de Rotinas · Equipamentos com QR Code
-e matriz multi-manutenção · RQs dinâmicos com lançamento rápido (PIN de 6 dígitos) · Produção e
-rastreabilidade de lote (DHR) com FEFO e importação do ERP · Fornecedores · Treinamentos com
-ciência automática · Não Conformidades, CAPA e Controle de Mudanças · Reclamações e
-tecnovigilância · Auditorias e FMEA · KPIs e Revisão Gerencial · Dossiê de Inspeção Anvisa ·
-Trilha de auditoria ALCOA+ imutável · Tema claro/escuro · Backup/Restauração.
+1. Abra `SGQ-Moderat.html` em Chrome/Edge/Firefox (desktop ou celular). Funciona offline.
+2. Na tela de acesso use a conta do **Responsável Técnico** — senha de demonstração: `Moderat@2026`.
+   (PIN de demonstração para operadores: `123456`. Valores de teste — ver ASSUMPTIONS A3.)
+3. Em "Meu Dia" clique em **"Carregar conjunto de demonstração"** para ver o sistema populado
+   (5 documentos, 7 usuários, 10 equipamentos com planos, auditoria, FMEA, fornecedores).
+   O conteúdo é **ilustrativo**: os procedimentos reais da fábrica entram pelo upload com IA.
+4. Menu: Ingestão IA · Documentos e Lista Mestra · Agenda · Equipamentos e QR · Registros (RQs) ·
+   Produção · Fornecedores · Treinamentos · NCs/CAPA/Mudanças · Reclamações · Auditorias/FMEA ·
+   KPIs e Revisão Gerencial · Dossiê Anvisa · Configurações.
 
-## Como usar
+Principais fluxos para experimentar (amostras em `exemplos/`):
+- **Ingestão:** arraste `POP-010_Manutencao_R04.docx` → modo Diff com R03 → revisar lado a lado → assinar como RT.
+- **Nova revisão de RQ em planilha:** `RQ-022_Limpeza_Maquinas_R02.xlsx` → formulário com grade.
+- **PDF digital e foto:** `POP-021_Ajuste_PosVenda_R02.pdf` e `foto_POP-021.png` (OCR; precisa de internet).
+- **ERP:** Produção › importar `OPs_ERP_SGC_Litos_exemplo.xlsx`; Equipamentos › importar `equipamentos_importacao.csv`.
+- **Chão de fábrica:** entre como operador (`ana@moderat.demo`, mesma senha) no modo celular, leia o QR
+  (`#/qr/<token>`, ou etiqueta gerada em Equipamentos) e lance limpeza em lote com PIN.
+- **Dossiê:** Dossiê Anvisa › gerar ZIP + índice em 1 clique.
 
-**Opção 1 — abrir direto:** baixe/clon e abra `index.html` no Chrome, Edge ou Firefox.
-Funciona offline; os dados ficam no navegador (IndexedDB). Na tela de acesso use a senha de
-demonstração `Moderat@2026` (conta do RT) e clique em **"Carregar conjunto de demonstração"**.
+Os dados ficam no navegador (IndexedDB). "Configurações › Backup" exporta/importa tudo em JSON.
 
-**Opção 2 — GitHub Pages (já ativo):** o app também está publicado em
-<https://projecgenheath.github.io/sgq-moderat/> (Settings → Pages → Deploy from a branch → `main` / root).
+## 2) Stack recomendada para produção (Decisão 4) e instalação
 
-## Estrutura
-
-| Caminho | Conteúdo |
-|---|---|
-| `index.html` | Aplicação completa (HTML+CSS+JS embutidos, ~670 KB, sem dependências) |
-| `src/` | Código-fonte modular (`core`, `ui`, `pdf`, `parsers`, `ai`, `ingestion`, `seed`, `domain`, páginas) |
-| `scripts/` | `build.mjs` (gera o arquivo único) + testes automatizados |
-| `migrations/` | PostgreSQL: 46 tabelas (Seção 8), **Row Level Security**, 129 políticas, trilha automática append-only |
-| `schemas/` | Contratos da IA: JSON Schema 2020-12 + Zod (TypeScript) |
-| `tests/plano-testes.md` | CT-001 a CT-018 mapeados para implementação e evidências |
-| `exemplos/` | Documentos sintéticos (.docx/.xlsx/.pdf/.png) para testar a ingestão |
-| `ASSUMPTIONS.md` | Todas as suposições técnicas registradas (exigência da Seção 0.4 do PRD) |
-| `.env.example` | Variáveis para o stack de produção (Supabase/Vercel, IA, OCR, SMTP) |
-
-## Reconstruir e testar
+Aplicação: Next.js + Supabase (Postgres + Auth + Storage) em Vercel `sao1`; fila `pgmq` para jobs
+de OCR/IA e envio de e-mail. O código em `src/` é JavaScript modular e independente de framework
+(os módulos `core`, `domain`, `ai`, `ingestion`, `parsers` portam para o backend sem alteração de regra).
 
 ```bash
-node scripts/build.mjs            # gera index.html a partir de src/
-node scripts/test_local.mjs       # motor local de extração (Node)
-python3 scripts/test_smoke.py     # E2E — 72 verificações (Playwright + pypdf)
-python3 scripts/test_flows.py     # E2E — 43 verificações
-python3 scripts/test_preview.py   # pré-visualização com armazenamento bloqueado — 8
-python3 scripts/test_sql.py       # PostgreSQL real — 27 (pip install pgserver)
+# 2.1 Banco: execute na ordem (Supabase SQL Editor ou psql)
+psql "$DATABASE_URL" -f migrations/001_schema.sql
+psql "$DATABASE_URL" -f migrations/002_rls.sql
+psql "$DATABASE_URL" -f migrations/003_seed.sql      # reexecutável
+
+# 2.2 Variáveis de ambiente
+cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
+
+# 2.3 Acesso inicial do RT: convite pelo provedor de autenticação
+#     (o seed NÃO grava senha) e vínculo em users.auth_id; troca obrigatória no 1º acesso.
+
+# 2.4 Testes
+node scripts/test_local.mjs        # extrator local
+python3 scripts/test_smoke.py     # E2E — 72 verificações
+python3 scripts/test_flows.py      # E2E — 43 verificações
+python3 scripts/test_sql.py       # PostgreSQL real — 27 verificações
 npm i zod && node scripts/test_zod.cjs
 ```
 
-## Produção
+Requisitos: PostgreSQL 15+ (validado em 16.2); Python 3 + `playwright`, `pypdf` para os testes;
+Node 22+; `pip install pgserver` apenas para `test_sql.py`.
 
-O app de arquivo único é autocontido (dados por navegador). Para multiusuário real, use o
-stack recomendado no PRD: **Next.js + Supabase** (Postgres + Auth + Storage + RLS) com as
-migrations deste repositório e fila `pgmq` para OCR/IA. Limitações e decisões registradas em
-[`ASSUMPTIONS.md`](ASSUMPTIONS.md) (ex.: provedores de IA externos não testados com chaves
-reais; canal de e-mail simulado; regra de prazo Notivisa só com configuração da empresa —
-**nenhum prazo legal é inventado**).
+## 3) Configurar IA, OCR e LGPD (Decisão 6)
 
----
-Projeto entregue conforme o PRD "ESPECIFICAÇÃO DE REQUISITOS DE SOFTWARE (PRD TÉCNICO
-AUTOSSUFICIENTE) v2.0" (28/12/2026). Conteúdo de demonstração é ilustrativo e não substitui
-os procedimentos reais da fábrica.
+| Item | Onde | Padrão |
+|------|------|--------|
+| Provedor | Configurações › "IA, OCR e consumo" ou `AI_PROVIDER` | `local` (motor de regras, sem envio externo) |
+| Modelo / chave | `AI_MODEL`, `AI_API_KEY`, `AI_BASE_URL` | vazio (`local-rules`) |
+| Mascaramento LGPD | `AI_MASK_PII` | ligado — CPF, telefone, e-mail, RG e nomes são substituídos por marcadores antes do envio |
+| Não treinamento | checkbox "contrato garante não treinamento / ZDR" ou `AI_NO_TRAINING_CONFIRMED` | **desligado**: provedor externo fica bloqueado até a empresa confirmar |
+| Teto mensal | `AI_MONTHLY_TOKEN_LIMIT` | 500.000 tokens, alerta aos 80% |
+| OCR | `TESSERACT_CDN`, `PDFJS_CDN`, `OCR_MAX_PAGES` | CDN jsDelivr (internet), 100 páginas |
+
+Provedores suportados pelo `AIProviderAdapter`: `openai`, `anthropic`, `gemini`, `openai-compatible`
+(endpoint empresarial). A saída é sempre validada pelo contrato (`schemas/ingestion.schema.json`);
+falha ⇒ 3 tentativas com espera exponencial e mensagem clara; **nada é ativado**.
+
+## 3.05) Manutenção corretiva sob demanda
+**Corretiva não exige plano agendado**: em qualquer equipamento, o modal de execução oferece
+"Manutenção Corretiva (por evento — com OS)"; a ficha tem o botão **🚑 Registrar corretiva** e a
+ficha rápida do QR Code tem **"Abrir chamado corretivo"**. Ao confirmar, o sistema cria o controle
+"por evento" (sem próxima data) e grava o registro assinado com nº de OS. A matriz consolidada
+continua mostrando só os tipos agendados (limpeza, óleo, preventiva, calibração, térmica).
+
+## 3.06) Certificado de execução — autorização de funcionamento
+**Regra da empresa**: toda manutenção **preventiva ou corretiva** exige o **certificado de execução**
+anexado ao registro (emitido após a execução/correção). O sistema recusa o registro sem certificado,
+exige certificado para **reativar** um equipamento interditado e, logo após o registro com
+certificado, **oferece autorizar o equipamento a funcionar** (status volta a "Ativo", com trilha de
+auditoria e notificação). O certificado fica anexado ao histórico e pode ser aberto/baixado da ficha
+do equipamento. Demais tipos (limpezas, troca de óleo, calibração, verificação térmica) mantêm o
+anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
+
+## 3.1) Refinamentos de experiência
+- **Tema claro/escuro** alternável (topo e tela de login), persistente e respeitando a preferência do sistema (`prefers-color-scheme`).
+- **Mini-gráficos de tendência (SVG)** nos cartões de KPI e gráfico mensal com cores do tema.
+- **Aviso de expiração de sessão** 2 minutos antes, com botão "Continuar sessão".
+- Tabelas com contagem de registros, paginação (25/página), busca, ordenação e colunas configuráveis.
+- Acessibilidade: foco visível, rótulos ARIA, alvos de toque maiores, suporte a `prefers-reduced-motion`.
+- **Impressão limpa** (Ctrl+P oculta menus e imprime só o conteúdo).
+- Falhas de gravação local são avisadas na tela (nunca silenciosas).
+
+## 4) Regras de negócio implementadas (RN-001 a RN-013)
+
+RN-001 campos obrigatórios por tipo · RN-002 uma revisão vigente (índice único no banco) ·
+RN-003 sem exclusão física (DELETE revogado + gatilhos) · RN-004 geração de rotinas só para o futuro ·
+RN-005 recalculo por plano de manutenção · RN-006 alerta de faixa + interdição + NC · RN-007 bloqueio
+pós-assinatura + retificação · RN-008 liberação de lote assinada · RN-009 reavaliação de fornecedor ·
+RN-010 trilha de integração · RN-011 eficácia obrigatória no encerramento de CAPA ·
+RN-012 escalonamento imediato de reclamação grave · RN-013 auditor não audita o próprio setor.
+A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIVISA_RULE_DAYS`).
+
+## 5) Limitações conhecidas (transparentes)
+
+- Provedores de IA externos **não foram testados com chaves reais** (não havia credenciais).
+- OCR/pdf.js dependem de CDN (internet). PDF digital é lido offline por parser próprio.
+- Canal de e-mail é **simulado** (`email_outbox`); o envio SMTP/Resend é um worker a criar no backend.
+- PWA instalável/cache offline com fila não existem no arquivo único (Service Worker exige arquivo próprio);
+  em produção, adicionar `manifest` + `sw.js`.
+- PDF/ZIP são gerados por código próprio (Helvetica/WinAnsi, ZIP sem compressão).
+- Demonstração é local (um navegador); multiusuário, criptografia em repouso e NTP vêm do Supabase em produção.
+- A integração com o ERP SGC Litos é por planilha CSV/XLSX (sem API).
+
+Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
+Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).
