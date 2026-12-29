@@ -19,7 +19,7 @@ const api = new Function(
   src('assistant_context.js') + '\n' + src('assistant_actions.js') + '\n' + src('assistant_ai.js') + '\n' + src('assistant_ui.js') + `
 ; return { DB, Auth, S, defaultSettings, AppError, uid, nowUTC, todayISO, addDays, monthKey, by, userById, docById, activeVersionOf, activeDocByCode,
   PERM, can, require, audit, ESIGN_MEANINGS, monthlyUsage, maskPII, roleName: (r) => (ROLES[r] && ROLES[r].name) || r,
-  AssistantContext, AssistantActions, AssistantAI, AssistantUI, asstReplyHtml, asstProposalCardHtml, asstLocalResultsHtml, asstDiffHtml,
+  AssistantContext, AssistantActions, AssistantAI, AssistantUI, asstReplyHtml, asstProposalCardHtml, asstLocalResultsHtml, asstDiffHtml, AIProviderAdapter, LocalExtractor,
   setToast: (fn) => { toast = fn; }, setRequestSignature: (fn) => { requestSignature = fn; } };`
 )();
 
@@ -369,6 +369,29 @@ await check('JSON invalido e erro de rede geram mensagens amigaveis, com retry e
   await assert.rejects(() => api.AssistantAI.ask('oi', [], { attempts: 1, retryMs: 0 }), (e) => /bloqueado/i.test(e.message) && /Zero Data Retention/.test(e.message));
 });
 
+await check('resposta truncada da IA na ingestao e rejeitada, repetida com aviso e nunca aproveitada pela metade', async () => {
+  asUser('u-rt'); const cfg = api.S().ai; const prevProvider = cfg.provider;
+  assert.throws(() => api.AIProviderAdapter.parseJSON('{"document_metadata":{"code":"MAN-001","title":"Manual'), (e) => e.truncated === true && /incompleta/i.test(e.message));
+  cfg.provider = 'cloud'; cfg.model = 'deepseek-v4.1-flash-1214';
+  const blocks = [
+    { id: 'arquivo', type: 'h', level: 0, text: 'Nome do arquivo enviado: MAN-001 - Manual da Qualidade - R02.docx; Código indicado pelo arquivo: MAN-001' },
+    { id: 'p1', type: 'h', level: 1, text: 'MAN-001 Manual da Qualidade' },
+    { id: 'p2', type: 'p', text: 'A limpeza da sala deve ser realizada mensalmente pelo RT.', page: 1 }
+  ];
+  const good = api.LocalExtractor.extract(blocks);
+  const steps = []; let n = 0;
+  cloudImpl = async () => { n++; if (n === 1) return { content: '{"document_metadata":{"code":"MAN-001","title":"Manual', usage: { input_tokens: 10, output_tokens: 20 } }; return { content: JSON.stringify(good), usage: { input_tokens: 10, output_tokens: 20 }, model: 'deepseek-v4.1-flash-1214' }; };
+  const res = await api.AIProviderAdapter.run(blocks, (m) => steps.push(m));
+  assert.equal(n, 2); assert.equal(res.attempts, 2); assert.equal(res.out.document_metadata.code, 'MAN-001');
+  assert.ok(steps[0].includes('tentativa 1/3'));
+  assert.ok(steps[1].includes('tentativa 2/3') && /repetindo após resposta incompleta/.test(steps[1]), 'a 2a tentativa deveria explicar o motivo: ' + steps[1]);
+  /* sempre truncada: depois de 3 tentativas a mensagem final explica o limite e nada e aproveitado */
+  let calls = 0; cloudImpl = async () => { calls++; return { content: '{"document_metadata":{"code":"MAN-001"', usage: { input_tokens: 10, output_tokens: 20 } }; };
+  await assert.rejects(() => api.AIProviderAdapter.run(blocks), (e) => e.code === 502 && /limite de resposta após 3 tentativas/.test(e.message) && /Nada foi ativado/.test(e.message));
+  assert.equal(calls, 3);
+  cfg.provider = prevProvider;
+});
+
 await check('fallback de compatibilidade: proxy antigo recusa messages e o cliente reenvia em prompt unico', async () => {
   asUser('u-rt'); cloudCalls = []; let step = 0;
   cloudImpl = async (payload) => {
@@ -464,6 +487,11 @@ await check('ai-proxy aceita messages e mantem compatibilidade com {system, prom
   assert.ok(proxy.includes('if (prompt.trim()) outgoing.push({ role: \'user\', content: prompt });'));
   assert.ok(proxy.includes('MAX_PROMPT_CHARS'));
   assert.ok(proxy.includes('response_format: { type: \'json_object\' }'));
+  /* resposta cortada no limite de tokens e rejeitada (nunca devolvida como JSON valido) e o log nao grava o conteudo */
+  assert.ok(proxy.includes("if (finish === 'length')"));
+  assert.ok(proxy.includes("code: 'AI_TRUNCATED'"));
+  assert.ok(proxy.includes("event: 'ai_proxy_ok'") && proxy.includes('prompt_chars: promptChars'));
+  assert.ok(!/console\.(log|warn)\([^)]*content\b/.test(proxy), 'log nao pode incluir o conteudo do documento');
 });
 
 console.log(fails ? `${fails} falha(s), ${ok} ok` : `${ok}/${ok} testes do Assistente IA OK`);

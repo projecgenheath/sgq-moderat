@@ -59,7 +59,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const key = (Deno.env.get('AI_API_KEY') || '').trim();
   const model = (Deno.env.get('AI_MODEL') || DEFAULT_MODEL).trim();
   const base = (Deno.env.get('AI_BASE_URL') || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
-  const maxTokens = Math.min(32768, Math.max(1024, Number(Deno.env.get('AI_MAX_TOKENS') || 16384) || 16384));
+  const maxTokens = Math.min(32768, Math.max(1024, Number(Deno.env.get('AI_MAX_TOKENS') || 32768) || 32768));
   if (!key) return json(503, { error: 'IA SGQ não configurada no servidor: falta o secret AI_API_KEY no Supabase.' });
 
   let payload: Record<string, unknown>;
@@ -110,6 +110,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     response_format: { type: 'json_object' }
   };
 
+  const startedAt = Date.now();
+  const promptChars = prompt.length + system.length + incomingChars;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
   try {
@@ -123,31 +125,44 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!r.ok) {
       // Mensagens seguras: não repassa corpo do provedor (pode conter detalhes internos).
       const status = r.status;
+      console.warn(JSON.stringify({ event: 'ai_proxy_upstream_error', status, ms: Date.now() - startedAt, model, max_tokens: maxTokens, prompt_chars: promptChars }));
       let message = `Provedor de IA respondeu com erro HTTP ${status}.`;
       if (status === 401 || status === 403) message = 'Chave de IA recusada pelo provedor. Verifique o secret AI_API_KEY no Supabase.';
       else if (status === 429) message = 'O provedor de IA limitou as requisições (429). Tente novamente em instantes.';
       else if (status === 400 && /model|not found|not exist/i.test(text)) message = `O provedor recusou o modelo "${model}". Verifique o secret AI_MODEL no Supabase.`;
+      else if (status === 400 && /max_tokens|max tokens|maximum context|too many tokens/i.test(text)) message = `O provedor recusou o limite de resposta configurado (${maxTokens} tokens). Verifique o secret AI_MAX_TOKENS no Supabase.`;
       return json(status === 429 ? 429 : 502, { error: message, retry: status === 429 || status >= 500 });
     }
     const data = JSON.parse(text);
     const choice = data?.choices?.[0];
     const rawContent = choice?.message?.content;
     const content = typeof rawContent === 'string' ? rawContent : '';
-    if (!content.trim()) {
-      const reason = choice?.finish_reason === 'length'
-        ? 'A IA atingiu o limite de tamanho da resposta antes de concluir. Tente novamente ou divida o documento.'
-        : 'A IA não retornou conteúdo. Tente novamente.';
-      return json(502, { error: reason, retry: true });
-    }
+    const finish = String(choice?.finish_reason || '');
     const usage = data?.usage || {};
+    const usageOut = { input_tokens: Number(usage.prompt_tokens) || 0, output_tokens: Number(usage.completion_tokens) || 0 };
+    // Truncou no meio do JSON (mesmo com conteúdo parcial): rejeita para o cliente tentar de novo.
+    if (finish === 'length') {
+      console.warn(JSON.stringify({ event: 'ai_proxy_truncated', ms: Date.now() - startedAt, model, finish, max_tokens: maxTokens, output_tokens: usageOut.output_tokens, content_chars: content.length, prompt_chars: promptChars }));
+      return json(502, { error: `A IA atingiu o limite de ${maxTokens} tokens de resposta antes de concluir. Tente novamente ou divida o documento.`, retry: true, code: 'AI_TRUNCATED' });
+    }
+    if (!content.trim()) {
+      console.warn(JSON.stringify({ event: 'ai_proxy_empty', ms: Date.now() - startedAt, model, finish, max_tokens: maxTokens, prompt_chars: promptChars }));
+      return json(502, { error: 'A IA não retornou conteúdo. Tente novamente.', retry: true });
+    }
+    console.log(JSON.stringify({ event: 'ai_proxy_ok', ms: Date.now() - startedAt, model, finish, max_tokens: maxTokens, input_tokens: usageOut.input_tokens, output_tokens: usageOut.output_tokens, prompt_chars: promptChars }));
     return json(200, {
       content,
-      usage: { input_tokens: Number(usage.prompt_tokens) || 0, output_tokens: Number(usage.completion_tokens) || 0 },
+      usage: usageOut,
       model: data?.model || model,
-      provider: 'cloud'
+      provider: 'cloud',
+      finish_reason: finish
     });
   } catch (e) {
-    if ((e as Error)?.name === 'AbortError') return json(504, { error: 'Tempo esgotado ao consultar a IA (115 s). Tente novamente.', retry: true });
+    if ((e as Error)?.name === 'AbortError') {
+      console.warn(JSON.stringify({ event: 'ai_proxy_timeout', ms: Date.now() - startedAt, model, max_tokens: maxTokens, prompt_chars: promptChars }));
+      return json(504, { error: 'Tempo esgotado ao consultar a IA (115 s). Tente novamente.', retry: true });
+    }
+    console.warn(JSON.stringify({ event: 'ai_proxy_network_error', ms: Date.now() - startedAt, model, error: String((e as Error)?.name || 'Error') }));
     return json(502, { error: 'Falha ao conectar ao provedor de IA. Tente novamente em instantes.', retry: true });
   } finally {
     clearTimeout(timer);

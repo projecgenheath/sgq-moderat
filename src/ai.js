@@ -249,8 +249,10 @@ const AIProviderAdapter = {
     if (cfg.mask_pii !== false) { const m = maskPII(text); text = m.text; masked = m.applied; }
     const prompt = `Schema (JSON Schema 2020-12):\n${JSON.stringify(INGESTION_SCHEMA)}\n\nDocumento:\n${text}`;
     const attempts = 3; let lastErr = null;
+    const retryWhy = (e) => { const m = String((e && e.message) || ''); return /limite de tamanho|limite de \d+ tokens|incompleta|incompleto|JSON inválido/i.test(m) ? 'resposta incompleta' : /tempo esgotado/i.test(m) ? 'tempo esgotado' : /429|limitou/i.test(m) ? 'limite do provedor' : /rede|conexão/i.test(m) ? 'falha de rede' : 'tentativa anterior recusada'; };
     for (let i = 0; i < attempts; i++) {
-      onProgress && onProgress(`Consultando ${providerLabel(cfg)} (tentativa ${i + 1}/${attempts})…`);
+      const note = i > 0 && lastErr ? `; repetindo após ${retryWhy(lastErr)}` : '';
+      onProgress && onProgress(`Consultando ${providerLabel(cfg)} (tentativa ${i + 1}/${attempts}${note})…`);
       try {
         const r = await this.call(cfg, prompt); const parsed = this.parseJSON(r.content);
         // POP-000 é proibido no schema; quando há código no arquivo, valida a cópia que o runJob corrigirá com aviso.
@@ -268,7 +270,7 @@ const AIProviderAdapter = {
         lastErr = e; const retryable = !(e instanceof AppError) || e.retry; if (!retryable && !(e instanceof AppError && e.code === 422)) throw e; if (i < attempts - 1) await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
       }
     }
-    throw new AppError(lastErr && lastErr.popCodeIssue ? lastErr.message : lastErr && lastErr.code === 422 ? 'A IA respondeu fora do contrato (JSON Schema) após 3 tentativas. Nada foi ativado. Tente reprocessar ou use o motor local.' : (lastErr ? lastErr.message : 'Falha ao consultar o provedor de IA.'), 502);
+    throw new AppError(lastErr && lastErr.popCodeIssue ? lastErr.message : lastErr && lastErr.truncated ? 'A IA não concluiu o JSON dentro do limite de resposta após 3 tentativas. Nada foi ativado. Tente reprocessar.' : lastErr && lastErr.code === 422 ? 'A IA respondeu fora do contrato (JSON Schema) após 3 tentativas. Nada foi ativado. Tente reprocessar ou use o motor local.' : (lastErr ? lastErr.message : 'Falha ao consultar o provedor de IA.'), 502);
   },
   async call(cfg, prompt) {
     if (cfg.provider === 'cloud') {
@@ -294,5 +296,5 @@ const AIProviderAdapter = {
     } catch (e) { if (e.name === 'AbortError') { const err = new AppError('Tempo esgotado ao consultar o provedor de IA (120 s).', 504); err.retry = true; throw err; } if (e instanceof AppError) throw e; throw new AppError('Falha de rede/origem cruzada ao consultar o provedor de IA. Verifique a conexão, a chave e a URL base.', 0); }
     finally { clearTimeout(tm); }
   },
-  parseJSON(content) { let t = String(content || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim(); const a = t.indexOf('{'); const b = t.lastIndexOf('}'); t = t.slice(a, b + 1); try { return JSON.parse(t); } catch (e) { const err = new AppError('Resposta malformada (JSON inválido) do provedor de IA.', 422); err.retry = true; throw err; } }
+  parseJSON(content) { const raw = String(content || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim(); const a = raw.indexOf('{'); const b = raw.lastIndexOf('}'); const t = raw.slice(a, b + 1); try { return JSON.parse(t); } catch (e) { const cut = a < 0 || b <= a || !/\}\s*$/.test(raw); const err = new AppError(cut ? 'A resposta da IA veio incompleta (JSON truncado).' : 'Resposta malformada (JSON inválido) do provedor de IA.', 422); err.retry = true; err.truncated = cut; throw err; } }
 };

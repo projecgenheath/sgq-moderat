@@ -7,6 +7,29 @@
 function jobFile(job) { return by(DB.state.document_uploads, job.upload_id) || {}; }
 const JOB_STAGE_LABEL = { 'Upload validado': '1 · Validação', 'Extraindo conteúdo estruturado': '2 · Extração / OCR', 'Ancorando trechos de origem': '3 · Ancoragem' };
 
+/* Relógio da fila: mostra há quanto tempo o job está processando, para a espera não parecer travada. */
+function jobElapsed(startedAt, now) {
+  const t0 = Date.parse(startedAt); if (!isFinite(t0)) return '';
+  const sec = Math.max(0, Math.floor(((now || Date.now()) - t0) / 1000));
+  if (sec < 60) return `há ${sec} s`;
+  const min = Math.floor(sec / 60), s = sec % 60;
+  if (min < 60) return `há ${min} min ${s} s`;
+  return `há ${Math.floor(min / 60)} h ${min % 60} min`;
+}
+function refreshElapsed(scope) {
+  if (!scope) return; const now = Date.now();
+  scope.querySelectorAll('[data-elapsed]').forEach((el) => { const txt = jobElapsed(el.dataset.start, now); if (txt) el.textContent = ' · ' + txt; });
+}
+function startIngestClock(main) {
+  if (DB._ingestClock) { clearInterval(DB._ingestClock); DB._ingestClock = null; }
+  refreshElapsed(main);
+  DB._ingestClock = setInterval(() => {
+    if (!document.body.contains(main)) { clearInterval(DB._ingestClock); DB._ingestClock = null; return; }
+    if (main.querySelector('[data-elapsed]')) refreshElapsed(main);
+  }, 1000);
+}
+function elapsedHtml(startedAt) { const t = jobElapsed(startedAt); return startedAt && t ? ` <span class="muted" data-elapsed data-start="${escAttr(startedAt)}"> · ${esc(t)}</span>` : ''; }
+
 /* ---------- exclusão lógica da fila: diálogos e fluxo (RN-003 / CT-013) ---------- */
 function cancelConfirmBody(job, wholeUpload) {
   const up = jobFile(job); const name = up.original_filename || 'arquivo';
@@ -75,7 +98,7 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
   const cancelledTotal = s.extraction_jobs.filter((j) => j.status === 'cancelled').length;
   const usage = monthlyUsage(); const lim = S().ai.monthly_token_limit || 0;
   const off = DB._unsubJobs; if (off) off(); DB._unsubJobs = Bus.on('job', (job) => { const row = main.querySelector(`[data-job="${job.id}"]`); if (row) { const bar = row.querySelector('.progress span'); if (bar) bar.style.width = job.progress_pct + '%'; const st = row.querySelector('[data-st]'); if (st) st.innerHTML = jobRowStatus(job); const sp = row.querySelector('[data-step]'); if (sp) sp.textContent = job.step || ''; } if (job.status === 'failed' && job.error_message) toast(job.error_message, 'err', 8000); });
-  const jobRowStatus = (j) => j.status === 'processing' ? `<div class="progress"><span style="width:${j.progress_pct}%"></span></div><div class="hint" data-step>${esc(j.step || '')}</div>` : badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray');
+  const jobRowStatus = (j) => j.status === 'processing' ? `<div class="progress"><span style="width:${j.progress_pct}%"></span></div><div class="hint"><span data-step>${esc(j.step || '')}</span>${elapsedHtml(j.started_at)}</div>` : badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray');
   main.innerHTML = `${crumbs([{ label: 'Ingestão IA' }])}
     ${pageHead('Ingestão Inteligente de Documentos (POPs e RQs)', `<span class="badge teal">Motor: ${esc(providerLabel(S().ai))}</span>${lim ? `<span class="badge ${usage.tokens >= lim ? 'red' : usage.tokens >= lim * 0.8 ? 'amber' : 'blue'}">Consumo ${fmtNum(usage.tokens)} / ${fmtNum(lim)} tokens</span>` : ''}`, 'Motor de Ingestão por IA · Human-in-the-loop: nada é ativado sem revisão e assinatura do RT')}
     <div id="assistant-bar"></div>
@@ -109,6 +132,7 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
   if (canCancel) bindCancel(main);
   main.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = () => toggleJobHistory(b, canCancel, bindCancel)));
   if (typeof AssistantUI !== 'undefined') AssistantUI.mount(main);
+  startIngestClock(main);
 } };
 
 /* ---------- Resumo amigável de cada tipo de item ---------- */
@@ -171,7 +195,7 @@ Routes.ingestao_review = { module: 'ingestao', render: async (p, q, main) => {
   main.innerHTML = `${crumbs([{ label: 'Ingestão IA', href: '#/ingestao' }, { label: up.original_filename }, { label: job.diff_mode ? 'Modo Diff' : 'Revisão' }])}
     <div class="page-head"><div><h1>Ingestão IA › ${job.diff_mode ? `Comparação de Revisões: ${esc(code)} — ${esc(meta ? payloadOf(meta).revision : '')} vs ${esc(job.previous_version_id ? (by(DB.state.document_versions, job.previous_version_id) || {}).revision_code : '')}` : 'Revisão da Extração'}</h1><span data-review-id="${job.id}" hidden></span><div class="marquee">📄 ${esc(up.original_filename)} · <span id="job-live-badge">${badge(STATUS_LABEL[job.status] || job.status, STATUS_COLOR[job.status] || 'gray')}</span> ${job.diff_mode ? badge('Modo Diff', 'amber') : ''} ${job.ocr_used ? badge('OCR ' + Math.round((job.ocr_quality_score || 0) * 100) + '%', (job.ocr_quality_score || 0) >= 0.6 ? 'green' : 'red') : ''} <span class="muted" id="job-live-meta">Motor: ${esc(providerShortLabel(job.ai_provider))} · ${esc(job.ai_model || '')} · ${job.pages || '—'} pág. · tokens ${fmtNum(job.input_tokens)}/${fmtNum(job.output_tokens)}${live ? ' · ' + esc(job.step || 'Na fila') + ' (' + Math.round(job.progress_pct || 0) + '%)' : ''}${job.masked_types && job.masked_types.length ? ' · LGPD: mascarado ' + job.masked_types.join(', ') : ''}</span></div></div>
       <div class="row">${canCancel && job.status === 'approved' ? `<button class="btn" id="cancel-job" title="Já ativado: veja como proceder">🔒 Excluir</button>` : ''}${canCancel && CANCELLABLE_JOB_STATUS.includes(job.status) ? `<button class="btn danger" id="cancel-job" title="Excluir da fila (exclusão lógica, com auditoria)">🗑 Excluir envio</button>` : ''}${!readOnly && !['processing', 'queued'].includes(job.status) ? `<button class="btn" id="rep">↻ Reprocessar com IA</button><button class="btn" id="approve-high" ${items.some((i) => i.confidence_score >= 0.85 && i.review_status === 'pending') ? '' : 'disabled'}>✔ Aprovar confiança alta</button><button class="btn primary" id="finish">Finalizar Revisão e Ativar</button>` : ''}<a class="btn" href="#/ingestao">Voltar à fila</a></div></div>
-    ${live ? `<div class="card tight mb12" id="job-live-progress" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><b id="job-live-step">${esc(job.step || 'Na fila')}</b><span id="job-live-pct" class="badge blue">${Math.round(job.progress_pct || 0)}%</span></div><div class="progress mt8"><span id="job-live-bar" style="width:${Math.max(0, Math.min(100, Number(job.progress_pct) || 0))}%"></span></div><div class="hint mt8">O processamento continua em segundo plano. Esta tela atualiza sozinha quando a extração terminar.</div></div>` : ''}
+    ${live ? `<div class="card tight mb12" id="job-live-progress" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><b id="job-live-step">${esc(job.step || 'Na fila')}</b><span class="muted" id="job-live-elapsed" data-elapsed data-start="${escAttr(job.started_at || '')}"></span><span id="job-live-pct" class="badge blue">${Math.round(job.progress_pct || 0)}%</span></div><div class="progress mt8"><span id="job-live-bar" style="width:${Math.max(0, Math.min(100, Number(job.progress_pct) || 0))}%"></span></div><div class="hint mt8">O processamento continua em segundo plano. Esta tela atualiza sozinha quando a extração terminar.</div></div>` : ''}
     ${cancelled ? `<div class="alert warn mb12"><b>🗑 Este envio foi excluído da fila${job.cancelled_at ? ' em ' + fmtDateTime(job.cancelled_at) : ''}${job.cancel_reason ? ' · Motivo: ' + esc(job.cancel_reason) : ''}.</b> O histórico (itens extraídos, aprovações, consumo de tokens e auditoria) foi preservado para rastreabilidade (RN-003). Ele não pode ser ativado; para usar este arquivo, envie-o novamente pela Ingestão IA.</div>` : ''}
     ${(job.warnings || []).length ? `<div class="alert warn mb12"><b>Alertas da camada de validação:</b><ul style="margin:4px 0 0 16px">${job.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>${(job.low_pages || []).length ? `<p class="mt8">Páginas com baixa legibilidade (OCR): ${job.low_pages.join(', ')} — reenvie uma imagem mais nítida, se necessário.</p>` : ''}</div>` : ''}
     ${job.error_message ? `<div class="alert err mb12">⛔ ${esc(job.error_message)} ${job.last_error_code === 422 ? 'Nada foi ativado.' : ''}</div>` : ''}
@@ -239,7 +263,7 @@ Routes.ingestao_review = { module: 'ingestao', render: async (p, q, main) => {
   /* Atualiza a tela de revisão em tempo real: durante o processamento mostra etapa/percentual e, ao terminar
      (pronto para revisão, falhou ou cancelado), recarrega sozinha os itens extraídos. */
   const statusAtRender = job.status; let offReview = null;
-  const liveMeta = (j) => { const badgeEl = main.querySelector('#job-live-badge'), metaEl = main.querySelector('#job-live-meta'); if (badgeEl) badgeEl.innerHTML = badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray'); if (metaEl) metaEl.innerHTML = `Motor: ${esc(providerShortLabel(j.ai_provider || job.ai_provider))} · ${esc(j.ai_model || '')} · ${j.pages || '—'} pág. · tokens ${fmtNum(j.input_tokens || 0)}/${fmtNum(j.output_tokens || 0)}${['queued', 'processing'].includes(j.status) ? ' · ' + esc(j.step || (j.status === 'queued' ? 'Na fila' : 'Processando')) + ' (' + Math.round(j.progress_pct || 0) + '%)' : ''}`; const stepEl = main.querySelector('#job-live-step'), pctEl = main.querySelector('#job-live-pct'), barEl = main.querySelector('#job-live-bar'); if (stepEl) stepEl.textContent = j.step || (j.status === 'queued' ? 'Na fila' : 'Processando'); if (pctEl) pctEl.textContent = Math.round(j.progress_pct || 0) + '%'; if (barEl) barEl.style.width = Math.max(0, Math.min(100, Number(j.progress_pct) || 0)) + '%'; };
+  const liveMeta = (j) => { const badgeEl = main.querySelector('#job-live-badge'), metaEl = main.querySelector('#job-live-meta'); if (badgeEl) badgeEl.innerHTML = badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray'); if (metaEl) metaEl.innerHTML = `Motor: ${esc(providerShortLabel(j.ai_provider || job.ai_provider))} · ${esc(j.ai_model || '')} · ${j.pages || '—'} pág. · tokens ${fmtNum(j.input_tokens || 0)}/${fmtNum(j.output_tokens || 0)}${['queued', 'processing'].includes(j.status) ? ' · ' + esc(j.step || (j.status === 'queued' ? 'Na fila' : 'Processando')) + ' (' + Math.round(j.progress_pct || 0) + '%)' : ''}`; const stepEl = main.querySelector('#job-live-step'), pctEl = main.querySelector('#job-live-pct'), barEl = main.querySelector('#job-live-bar'); if (stepEl) stepEl.textContent = j.step || (j.status === 'queued' ? 'Na fila' : 'Processando'); const elEl = main.querySelector('#job-live-elapsed'); if (elEl) elEl.dataset.start = j.started_at || ''; refreshElapsed(main); if (pctEl) pctEl.textContent = Math.round(j.progress_pct || 0) + '%'; if (barEl) barEl.style.width = Math.max(0, Math.min(100, Number(j.progress_pct) || 0)) + '%'; };
   offReview = Bus.on('job', (j) => {
     if (!j || j.id !== job.id) return;
     if (!main.querySelector(`[data-review-id="${job.id}"]`)) { if (offReview) offReview(); if (DB._unsubReview === offReview) DB._unsubReview = null; return; }
@@ -250,6 +274,7 @@ Routes.ingestao_review = { module: 'ingestao', render: async (p, q, main) => {
     }
   });
   DB._unsubReview = offReview;
+  startIngestClock(main);
 } };
 function renderBlock(b, i) {
   if (b.type === 'table') return `<table class="doc-table" data-b="${escAttr(b.id)}"><thead><tr>${(b.rows[0] || []).map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(b.rows.slice(1) || []).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;

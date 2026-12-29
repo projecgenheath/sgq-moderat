@@ -261,7 +261,7 @@ certificado opcional; a calibração continua exigindo certificado RBC/INMETRO p
 | CT-046 acesso temporário expirado | `test_smoke.py` |
 | Console | `test_smoke.py` e `test_flows.py` "sem erros de console/pageerror" |
 
-## Assistente IA do SGQ (v2.2) — `node scripts/test_assistant.mjs` (19/19, IA simulada)
+## Assistente IA do SGQ (v2.2) — `node scripts/test_assistant.mjs` (20/20, IA simulada)
 
 | Caso | O que verifica | Evidência |
 |------|----------------|-----------|
@@ -275,13 +275,14 @@ certificado opcional; a calibração continua exigindo certificado RBC/INMETRO p
 | CT-054 Obrigação sob demanda | `create_event_trigger` valida evento, vincula template ativo, salva, audita; evento inválido recusado | "criar obrigacao sob demanda..." |
 | CT-055 Permissão negada | Operador não prepara edição (403 Documentos) nem desativa rotina; Diretoria não cria rotina (403 Agenda); GQ edita mas não ativa (403, sem assinatura); auditor temporário é somente leitura; nada muda na base | "sem permissao a proposta e recusada..." |
 | CT-056 JSON inválido e erro de rede | 3 tentativas para JSON inválido com mensagem amigável e sem consumo; contrato inválido (sem `reply`, `actions` não-lista, ação sem `params`) rejeitado (422); erro de rede na 1ª tentativa recupera na 2ª; 401 não repete; provedor externo sem ZDR é bloqueado | "JSON invalido e erro de rede..." |
+| CT-056b Resposta truncada na ingestão | `parseJSON` marca JSON cortado como `truncated`; `AIProviderAdapter.run` rejeita a resposta parcial, mostra na 2ª tentativa "repetindo após resposta incompleta" e recupera quando a resposta seguinte é válida; se as 3 vierem truncadas, falha com mensagem sobre o limite de resposta e nada é ativado | "resposta truncada da IA na ingestao..." |
 | CT-057 Fallback do proxy | Proxy responde 400 a `messages`; cliente reenvia em `prompt` único e obtém resposta | "fallback de compatibilidade..." |
 | CT-058 LGPD no histórico | Pergunta e histórico com e-mail/CPF são mascarados antes do provedor e tipos ficam em `masked_types` | "historico da conversa tambem e mascarado..." |
 | CT-059 Workspace grande/truncado | 70+ documentos com orçamento de 6.000 chars: alvo `POP-077` lidera o ranking, `truncated`, `omitted.documents > 0`, totais preservados, aviso no contexto e no retorno | "workspace grande: ranking local..." |
 | CT-060 Motor local e teto mensal | Motor `local` não chama a nuvem, não consome tokens, explica e devolve busca local com link; teto mensal bloqueia antes de chamar a IA (429); abaixo do teto volta a responder | "motor local explica..." e "limite mensal de tokens..." |
 | CT-061 Histórico por usuário e XSS | Sessões separadas por usuário (`user:<id>`/`temp:<id>`), GQ não vê conversa do RT; HTML malicioso em resposta é escapado (`<img>`, `<script>`), negrito/lista seguros | "historico fica isolado por usuario..." |
 | CT-062 Cartões de confirmação | Cartão pendente tem diff Antes/Depois, diff textual, avisos, "Confirmar e aplicar" e "Cancelar"; cancelada não tem botão; rejeitada mostra "Não executável" e motivo; "Aprovar e assinar" só para RT; GQ vê orientação de pendência do RT | "cartoes de confirmacao..." |
-| CT-063 Contrato do ai-proxy | Fonte do `ai-proxy` aceita `messages` com validação de roles/tamanho, mantém `prompt`/`system` e resposta JSON | "ai-proxy aceita messages..." |
+| CT-063 Contrato do ai-proxy | Fonte do `ai-proxy` aceita `messages` com validação de roles/tamanho, mantém `prompt`/`system`, resposta JSON, rejeita `finish_reason = length` com `AI_TRUNCATED` e registra logs só com métricas (sem conteúdo) | "ai-proxy aceita messages..." |
 
 **Verificação manual no navegador (29/12/2026, build local servido em HTTP):** login RT, barra visível acima do upload com placeholder e 4 sugestões; busca local de "POP-000 revisão" retornou documento, rotinas e ingestões com links; pergunta real "Resuma o POP-000..." respondeu com fontes e consumo; pedido real "Crie uma rotina semanal..." gerou cartão com diff e botões (proposta **cancelada**, nenhuma rotina criada, `routines.length` 2 → 2); "Limpar conversa" ocultou o painel. Depois do deploy do `ai-proxy` v2, nova pergunta real respondeu sem erros de rede (caminho `messages`). O `ai-proxy` versão 2 está ACTIVE e sem JWT devolve 401 com a mensagem orientando login na nuvem.
 

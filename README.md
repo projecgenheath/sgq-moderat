@@ -103,7 +103,7 @@ no Supabase Auth (é preciso estar conectado à nuvem) e devolve a resposta vali
 | Modelo | `AI_MODEL` (secret) / Configurações | `deepseek-v4.1-flash-1214` |
 | Chave de API | secret `AI_API_KEY` no Supabase | configurada pela empresa; nunca vai ao cliente |
 | URL do provedor | secret `AI_BASE_URL` no Supabase | endpoint compatível OpenAI do workspace da empresa |
-| Limite de resposta | secret `AI_MAX_TOKENS` no Supabase | 16384 tokens |
+| Limite de resposta | secret `AI_MAX_TOKENS` no Supabase | 32768 tokens (máximo aceito pelo proxy) |
 | Mascaramento LGPD | `AI_MASK_PII` | ligado — CPF, telefone, e-mail, RG e nomes são substituídos por marcadores antes do envio |
 | Não treinamento | checkbox "contrato garante não treinamento / ZDR" | obrigatório somente para provedores externos configurados no navegador |
 | Teto mensal | `AI_MONTHLY_TOKEN_LIMIT` | 500.000 tokens, alerta aos 80% |
@@ -112,9 +112,14 @@ no Supabase Auth (é preciso estar conectado à nuvem) e devolve a resposta vali
 Outros provedores continuam disponíveis em Configurações › IA (`local`, `openai`, `anthropic`,
 `gemini`, `openai-compatible`); nesses casos a chave fica somente no navegador e não é sincronizada.
 A saída é sempre validada pelo contrato (`schemas/ingestion.schema.json`); falha ⇒ 3 tentativas com
-espera exponencial e mensagem clara; **nada é ativado**.
+espera exponencial e mensagem clara; **nada é ativado**. Resposta cortada pelo limite de tokens
+(`finish_reason = length`, mesmo com JSON parcial) é rejeitada pelo `ai-proxy` e repetida, nunca
+aproveitada pela metade. A função registra nos logs apenas métricas seguras (duração, tokens,
+`finish_reason`, tamanho do prompt), nunca o conteúdo do documento. O cliente desiste em 150 s
+(a função desiste em 115 s), então a fila nunca fica em "Processando" para sempre por causa de uma
+conexão pendurada; a tela mostra há quanto tempo o envio está processando.
 
-O `ai-proxy` (versão 2, ACTIVE no projeto `rkqjhfskacpolymkoqme`) aceita também
+O `ai-proxy` (ACTIVE no projeto `rkqjhfskacpolymkoqme`; versão atual v6) aceita também
 `{ system, messages: [{ role: 'system'|'user'|'assistant', content }], temperature }`, usado pelo
 Assistente IA para manter o histórico curto da conversa. O contrato antigo `{ system, prompt }`
 continua 100% compatível: se o proxy responder 400/413/422 a `messages`, o cliente reenvia o
@@ -234,13 +239,14 @@ mantém a revisão como rascunho, sem erro.
 - `Desative a rotina manual "Conferir extintores".`
 - `Crie uma obrigação sob demanda para o evento de recebimento: inspecionar o lote e registrar no RQ-010.`
 
-**Testes:** `node scripts/test_assistant.mjs` (19 casos, IA simulada, sem API real): contexto por
+**Testes:** `node scripts/test_assistant.mjs` (20 casos, IA simulada, sem API real): contexto por
 permissão, PII/segredos/anti-injection, resposta com links e fontes, consumo `assistant_chat`,
 edição de POP ativo → nova revisão com auditoria e anterior preservada, edição do rascunho pendente,
 edição de rascunho, ativação assinada pelo RT com efeitos RN-004, criação/edição/desativação de
 rotina, obrigação sob demanda, permissão negada sem ação executável, JSON inválido e erro de rede
-com retry, fallback `messages` → `prompt`, motor local, teto mensal, histórico isolado por usuário,
-mascaramento do histórico, workspace grande/truncado e cartões de confirmação.
+com retry, resposta truncada da ingestão rejeitada e repetida com aviso do motivo, fallback
+`messages` → `prompt`, motor local, teto mensal, histórico isolado por usuário, mascaramento do
+histórico, workspace grande/truncado e cartões de confirmação.
 
 **Limitações conhecidas do assistente:** a conversa vive só na memória da aba (recarregar limpa);
 o contexto é um recorte compacto (18.000 caracteres por padrão), então detalhes de documentos muito

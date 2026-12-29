@@ -945,13 +945,30 @@ const Cloud = {
     const c = this.cfg();
     if (!this.enabled()) throw new AppError('IA SGQ indisponível: nuvem não configurada.');
     if (!this.session()) throw new AppError('IA SGQ: entre com um usuário conectado à nuvem (Configurações › ☁ Nuvem) para usar a IA.', 401);
-    const call = () => fetch(c.url + '/functions/v1/ai-proxy', {
-      method: 'POST',
-      headers: { apikey: c.anon, Authorization: 'Bearer ' + this.session().access_token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    let r = await call();
-    if (r.status === 401 && await this.refresh()) r = await call();
+    /* A função no servidor desiste em 115 s; aqui desistimos um pouco depois para nunca ficar "Processando" para sempre. */
+    const call = async () => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tm = ctrl ? setTimeout(() => ctrl.abort(), 150000) : null;
+      try {
+        return await fetch(c.url + '/functions/v1/ai-proxy', {
+          method: 'POST',
+          headers: { apikey: c.anon, Authorization: 'Bearer ' + this.session().access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: ctrl ? ctrl.signal : undefined
+        });
+      } finally { if (tm) clearTimeout(tm); }
+    };
+    let r;
+    try { r = await call(); }
+    catch (e) {
+      const timedOut = !!(e && (e.name === 'AbortError' || /abort/i.test(String(e.message || ''))));
+      const err = new AppError(timedOut ? 'Tempo esgotado ao consultar a IA SGQ (150 s). Verifique a conexão e tente novamente.' : 'Falha de rede ao consultar a IA SGQ. Verifique a conexão e tente novamente.', timedOut ? 504 : 0);
+      err.retry = true; err.httpStatus = 0; err.providerStatus = 0; throw err;
+    }
+    if (r.status === 401 && await this.refresh()) {
+      try { r = await call(); }
+      catch (e) { const err = new AppError('Falha de rede ao consultar a IA SGQ. Verifique a conexão e tente novamente.', 0); err.retry = true; err.httpStatus = 0; err.providerStatus = 0; throw err; }
+    }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const msg = r.status === 401 ? 'IA SGQ: sua sessão na nuvem expirou ou o usuário não está provisionado. Entre novamente para usar a IA.' : (j.error || ('IA SGQ respondeu com erro HTTP ' + r.status + '.'));
