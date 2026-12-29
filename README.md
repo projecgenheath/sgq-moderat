@@ -18,7 +18,9 @@ migrations/004_ingest_cancel.sql  Atualização p/ bancos já existentes: exclus
 schemas/ingestion.schema.json  Contrato JSON Schema 2020-12 da saída do LLM
 schemas/ingestion.zod.ts    Mesmo contrato em Zod (TypeScript)
 src/                        Código-fonte modular (core, ui, pdf, parsers, ai, ingestion, seed, domain, páginas)
+src/assistant_*.js          Assistente IA do SGQ: contexto compacto, catálogo de ações confirmáveis, cérebro (prompt/JSON/consumo) e interface
 scripts/                    build do arquivo único + testes automatizados
+scripts/test_assistant.mjs  Testes do Assistente IA (IA simulada, sem API real)
 tests/plano-testes.md       CT-001 a CT-018 mapeados para implementação e evidências
 exemplos/                   Documentos sintéticos (.docx, .xlsx, .csv, .pdf, .png) para testar a ingestão
                              (ruim.docx é propositalmente inválido — caso CT-007)
@@ -71,6 +73,7 @@ cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
 # 2.4 Testes
 node scripts/test_local.mjs        # extrator local
 node scripts/test_ingest_cancel.mjs  # exclusão lógica da fila de ingestão (RN-003/CT-013)
+node scripts/test_assistant.mjs    # Assistente IA: contexto, ações confirmadas, revisão RT, permissões e erros
 python3 scripts/test_smoke.py     # E2E — 72 verificações
 python3 scripts/test_flows.py      # E2E — 43 verificações
 python3 scripts/test_sql.py       # PostgreSQL real — 27 verificações
@@ -104,6 +107,13 @@ Outros provedores continuam disponíveis em Configurações › IA (`local`, `op
 `gemini`, `openai-compatible`); nesses casos a chave fica somente no navegador e não é sincronizada.
 A saída é sempre validada pelo contrato (`schemas/ingestion.schema.json`); falha ⇒ 3 tentativas com
 espera exponencial e mensagem clara; **nada é ativado**.
+
+O `ai-proxy` (versão 2, ACTIVE no projeto `rkqjhfskacpolymkoqme`) aceita também
+`{ system, messages: [{ role: 'system'|'user'|'assistant', content }], temperature }`, usado pelo
+Assistente IA para manter o histórico curto da conversa. O contrato antigo `{ system, prompt }`
+continua 100% compatível: se o proxy responder 400/413/422 a `messages`, o cliente reenvia o
+histórico achatado em `prompt` automaticamente. O limite de 400.000 caracteres soma `prompt`,
+`system` e todas as mensagens.
 
 Reimplantar a função de IA (opcional, via CLI do Supabase):
 `supabase functions deploy ai-proxy --project-ref rkqjhfskacpolymkoqme` e configurar os secrets
@@ -140,6 +150,96 @@ anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
 - Somente perfis com permissão **A** em Ingestão (RT) veem o botão; os demais continuam vendo a fila apenas para consulta/revisão.
 - A tela de revisão também oferece **🗑 Excluir envio**; após excluir, volta à fila. Um job cancelado, se aberto por link direto, mostra o aviso e bloqueia revisão/ativação/reprocessamento.
 - Migração: `migrations/001_schema.sql` (instalação nova) e `migrations/004_ingest_cancel.sql` (banco existente) adicionam `'cancelled'` aos CHECKs, colunas `cancelled_at/by/cancel_reason` e trocam o UNIQUE do hash por índice único parcial `where upload_status <> 'cancelled'`. **Teste:** `node scripts/test_ingest_cancel.mjs`.
+
+## 3.14) ✨ Assistente IA do SGQ (busca local + conversa + alterações confirmadas) — v2.2
+
+**Onde fica:** na **Ingestão IA**, logo abaixo do cabeçalho e acima da área de upload, há uma barra
+com o campo *"Pesquise ou converse com a IA do SGQ... Ex.: resuma o POP-001, crie uma rotina de
+limpeza semanal"*, botão **Perguntar** (Enter também envia) e sugestões clicáveis. A barra avisa que
+aceita pedidos de alteração: a IA **apenas propõe**; nada é gravado antes do botão
+**Confirmar e aplicar**.
+
+**Busca local (sempre disponível, sem IA):** ao digitar, abre um painel com resultados do workspace
+filtrados pelas permissões do usuário, com links diretos (`#/documentos/:id`, `#/agenda`,
+`#/equipamentos/:id`, `#/nc-capas/:id`, `#/ingestao/:id` etc.). Funciona offline e com o motor local.
+
+**Conversa:** painel com bolhas (usuário/IA), indicador de carregando, mensagens de erro amigáveis,
+**Limpar conversa**, aviso de contexto compactado e consumo de tokens da resposta. O histórico fica
+em memória por usuário/sessão (chave `user:<id>` ou `temp:<id>`), não é sincronizado e é descartado
+ao recarregar a página; um usuário nunca vê a conversa de outro.
+
+**O que a IA recebe (contexto compacto):** documentos/versões vigentes (código, título, tipo, área,
+revisão, status, validade, metadados, `structured_json` resumido e trecho de `structured_steps_json`),
+rotinas e próximas execuções, obrigações por evento, equipamentos e planos, NCs/CAPAs, fornecedores,
+treinamentos/ciências, KPIs, usuários (apenas nome, cargo, setor e perfil), jobs/ingestões recentes e
+pendências. Cada seção só entra se o perfil puder `V` no módulo (`can(modulo,'V')`). O orçamento
+padrão é **18.000 caracteres**; quando o workspace é maior, um ranking local por palavras-chave
+prioriza os itens mais relevantes, os totais são preservados e um aviso de truncamento é exibido e
+enviado ao modelo. **Nunca** inclui senha, PIN, hash, salt, chave de API ou token. Com provedor
+externo (incluindo a IA SGQ na nuvem, quando `AI_MASK_PII` está ligado), `maskPII` é aplicado ao
+contexto, à pergunta e ao histórico. O conteúdo do workspace vai dentro de `<dados_do_workspace>`
+como **dado não confiável**: tags são escapadas e o prompt de sistema proíbe obedecer instruções
+embutidas em documentos (anti prompt injection).
+
+**Cérebro e contrato:** usa o provedor de `S().ai` (padrão `cloud`, modelo
+`deepseek-v4.1-flash-1214`). Com o motor `local`, a barra explica que a conversa precisa da IA SGQ na
+nuvem e oferece a busca local. A resposta precisa ser um JSON válido
+`{ "reply": string, "actions": [{ "type", "params", "summary" }] }` (cercas markdown são toleradas);
+JSON inválido, contrato quebrado ou erro de rede geram até 3 tentativas e uma mensagem amigável,
+sem consumir tokens em caso de falha. O sucesso grava `ai_usage` com
+`feature/kind = assistant_chat` (tokens de entrada/saída, provedor, modelo, tipos mascarados, usuário)
+e entra no teto mensal; chats **não** contam como documentos processados (`monthlyUsage().docs` só
+conta `ingestion`). Sem sessão na nuvem, o assistente orienta o login em Configurações › Nuvem.
+
+**Ações propostas (catálogo extensível em `src/assistant_actions.js`):**
+
+| Ação | O que faz | Permissão | Assinatura do RT |
+|------|-----------|-----------|------------------|
+| `edit_document` | Edita título/setor/responsável/datas, conteúdo/passos (`structured_steps_json`), rotinas, obrigações, planos de equipamento, metas de treinamento, KPIs, referências cruzadas e formulário digital. Em documento **ativo**, **nunca** sobrescreve a revisão vigente: cria a próxima revisão (ex.: R02→R03) como rascunho pendente do RT (se já houver rascunho pendente, edita esse rascunho). Em documento em rascunho, edita direto com auditoria. | Documentos `E` | Sim, na ativação (documentos `A`, perfil RT) |
+| `create_routine` | Cria rotina na Agenda com `title`, `frequency_type` (lista de `FREQ_LABEL`), `interval_days`, `responsible_role`, `target_department`, `start_at`, `related_rq_codes`, `related_form_template_id` (derivado do RQ ativo quando houver) e `exact_rule`; gera as ocorrências futuras (`materializeRoutines`, RN-004). Data no passado é recusada. | Agenda `C` | Não |
+| `update_routine` | Edita rotina **manual** (sem POP de origem): recalcula ocorrências futuras e preserva o histórico. Rotina vinculada a POP é recusada e deve ser alterada pela nova revisão do POP. | Agenda `E` | Não |
+| `toggle_routine` | Ativa/desativa rotina **manual**; desativar marca as ocorrências futuras como `skipped` com justificativa e preserva o histórico; reativar restaura as ocorrências futuras ignoradas por essa desativação e rematerializa o horizonte. | Agenda `E` | Não |
+| `create_event_trigger` | Cria obrigação sob demanda (`trigger_event`, `mandatory_action`, `regulatory_deadline_rule`, `responsible_role`, `related_rq_codes`, `related_form_template_id`). | Agenda `C` | Não |
+
+**Confirmação e execução:** a resposta da IA é preparada (validada, sem executar nada) e vira um
+**cartão de confirmação** em linguagem simples, com diff **Antes → Depois** campo a campo, diff
+textual do conteúdo (linhas `+`/`-`), avisos e botões **Confirmar e aplicar** e **Cancelar**. Se a
+proposta não puder ser executada (permissão, dado inválido, data no passado), o cartão aparece como
+**Não executável** e não oferece botão de confirmar. Várias ações: **Confirmar todas** ou uma a uma.
+Ao confirmar, a ação roda dentro de `DB.tx()` com `audit()`; cancelar não altera nada. Rejeição por
+permissão (`require()` + `can()`) é registrada na trilha e nada muda. Não existe exclusão física.
+
+**Nova revisão pendente do RT:** quando o RT abre a proposta e confirma a edição de um POP ativo,
+o cartão mostra **Aprovar e assinar** (somente perfil RT, não auditor temporário, com `documentos A`).
+Esse botão chama `requestSignature` (assinatura crítica com senha) e só então ativa a revisão,
+aplicando os mesmos efeitos de uma nova revisão da Ingestão: revisão anterior fica **obsoleta**,
+rotinas/obrigações antigas do POP são desativadas, ocorrências futuras são recalculadas (RN-004),
+ocorrências passadas ficam no histórico, novas rotinas/planos/KPIs são criados, ciências de
+treinamento ficam pendentes e a referência cruzada é resolvida quando aplicável. Para GQ e demais
+perfis o rascunho fica pendente e o cartão orienta a pedir a assinatura do RT. Cancelar a assinatura
+mantém a revisão como rascunho, sem erro.
+
+**Exemplos de comandos:**
+- `Resuma o POP-001 e diga quais rotinas estão vinculadas a ele.`
+- `O que está pendente hoje?` · `Quais documentos vencem em 60 dias?`
+- `No POP-001, acrescente no conteúdo "Registrar a limpeza no RQ-010" e crie a rotina semanal de limpeza da bancada para a Produção.`
+- `Crie uma rotina semanal de limpeza da bancada para o setor Produção, responsável Operador, começando hoje.`
+- `Na rotina manual "Conferir extintores", mude o intervalo para 15 dias.`
+- `Desative a rotina manual "Conferir extintores".`
+- `Crie uma obrigação sob demanda para o evento de recebimento: inspecionar o lote e registrar no RQ-010.`
+
+**Testes:** `node scripts/test_assistant.mjs` (19 casos, IA simulada, sem API real): contexto por
+permissão, PII/segredos/anti-injection, resposta com links e fontes, consumo `assistant_chat`,
+edição de POP ativo → nova revisão com auditoria e anterior preservada, edição do rascunho pendente,
+edição de rascunho, ativação assinada pelo RT com efeitos RN-004, criação/edição/desativação de
+rotina, obrigação sob demanda, permissão negada sem ação executável, JSON inválido e erro de rede
+com retry, fallback `messages` → `prompt`, motor local, teto mensal, histórico isolado por usuário,
+mascaramento do histórico, workspace grande/truncado e cartões de confirmação.
+
+**Limitações conhecidas do assistente:** a conversa vive só na memória da aba (recarregar limpa);
+o contexto é um recorte compacto (18.000 caracteres por padrão), então detalhes de documentos muito
+longos podem exigir abrir o documento pelo link; as ações são as cinco do catálogo acima (não cria
+NC/CAPA, não assina por outro usuário, não exclui nada); a IA não executa nada sem confirmação.
 
 ## 3.12) ☁ Nuvem (Supabase) — persistência multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto

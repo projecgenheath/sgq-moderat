@@ -70,20 +70,43 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   const system = typeof payload.system === 'string' ? payload.system : '';
   const prompt = typeof payload.prompt === 'string' ? payload.prompt : '';
-  if (!prompt.trim()) return json(400, { error: 'Prompt vazio.' });
-  if (prompt.length + system.length > MAX_PROMPT_CHARS) {
-    return json(413, { error: 'Documento muito grande para uma única chamada de IA. Divida o arquivo em partes e envie novamente.' });
+  if (payload.messages !== undefined && !Array.isArray(payload.messages)) {
+    return json(400, { error: 'Campo "messages" deve ser uma lista de mensagens {role, content}.' });
+  }
+  const incoming = Array.isArray(payload.messages) ? (payload.messages as unknown[]) : [];
+  const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  const systemParts: string[] = system.trim() ? [system] : [];
+  let incomingChars = 0;
+  for (let i = 0; i < incoming.length; i++) {
+    const m = incoming[i] as Record<string, unknown> | null;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return json(400, { error: `Mensagem ${i + 1} inválida.` });
+    const role = m.role;
+    const content = m.content;
+    if (role !== 'system' && role !== 'user' && role !== 'assistant') return json(400, { error: `Mensagem ${i + 1}: role inválido (use system, user ou assistant).` });
+    if (typeof content !== 'string') return json(400, { error: `Mensagem ${i + 1}: content deve ser texto.` });
+    if (content.length > MAX_PROMPT_CHARS) return json(413, { error: 'Conteúdo muito grande para uma única chamada de IA. Divida o arquivo ou reduza o histórico e tente novamente.' });
+    incomingChars += content.length;
+    if (!content.trim()) continue;
+    if (role === 'system') systemParts.push(content);
+    else history.push({ role, content });
+  }
+  if (!prompt.trim() && !history.length) return json(400, { error: 'Prompt vazio.' });
+  if (prompt.length + system.length + incomingChars > MAX_PROMPT_CHARS) {
+    return json(413, { error: 'Conteúdo muito grande para uma única chamada de IA. Divida o arquivo ou reduza o histórico e tente novamente.' });
   }
   const temperature = Number.isFinite(Number(payload.temperature)) ? Math.max(0, Math.min(1, Number(payload.temperature))) : 0;
+  const systemCombined = systemParts.join('\n\n');
+  const outgoing: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+    ...(systemCombined ? [{ role: 'system' as const, content: systemCombined }] : []),
+    ...history
+  ];
+  if (prompt.trim()) outgoing.push({ role: 'user', content: prompt });
 
   const body = {
     model,
     temperature,
     max_tokens: maxTokens,
-    messages: [
-      ...(system ? [{ role: 'system', content: system }] : []),
-      { role: 'user', content: prompt }
-    ],
+    messages: outgoing,
     response_format: { type: 'json_object' }
   };
 

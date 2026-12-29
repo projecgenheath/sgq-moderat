@@ -78,6 +78,7 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
   const jobRowStatus = (j) => j.status === 'processing' ? `<div class="progress"><span style="width:${j.progress_pct}%"></span></div><div class="hint" data-step>${esc(j.step || '')}</div>` : badge(STATUS_LABEL[j.status] || j.status, STATUS_COLOR[j.status] || 'gray');
   main.innerHTML = `${crumbs([{ label: 'Ingestão IA' }])}
     ${pageHead('Ingestão Inteligente de Documentos (POPs e RQs)', `<span class="badge teal">Motor: ${esc(providerLabel(S().ai))}</span>${lim ? `<span class="badge ${usage.tokens >= lim ? 'red' : usage.tokens >= lim * 0.8 ? 'amber' : 'blue'}">Consumo ${fmtNum(usage.tokens)} / ${fmtNum(lim)} tokens</span>` : ''}`, 'Motor de Ingestão por IA · Human-in-the-loop: nada é ativado sem revisão e assinatura do RT')}
+    <div id="assistant-bar"></div>
     ${!readOnly ? `<div class="drop" id="drop"><div style="font-size:30px">📤</div><b>Arraste aqui seus POPs, MAN e RQs</b><br><small>.docx · .pdf (digital ou escaneado) · .xlsx · .jpg/.png — até ${S().upload.max_batch} arquivos por vez, ${S().upload.max_mb} MB cada, PDF até ${S().upload.max_pages} páginas</small><div class="mt12"><button class="btn primary" id="pick">Selecionar arquivos</button><input type="file" id="files" multiple accept=".docx,.pdf,.xlsx,.jpg,.jpeg,.png" hidden></div></div>` : ''}
     ${unresolved.length ? `<div class="card tight mt16" style="border-color:#fde68a;background:#fffbeb"><b>⚠️ Pendências de Referências Cruzadas (${unresolved.length}):</b> ${unresolved.length === 1 ? 'documento citado ainda não foi enviado' : 'documentos citados ainda não foram enviados'}<ul style="margin:8px 0 0 18px">${unresolved.map((r) => { const src = docById(r.source_document_id); return `<li>${src ? `<a href="#/documentos/${src.id}">${esc(src.code)}</a>` : 'Documento'} cita <b>${esc(r.referenced_code)}</b> (${esc(REL_LABEL[r.relation_type] || r.relation_type)}) — ainda não enviado ${!readOnly ? `<button class="btn xs" data-send="${escAttr(r.referenced_code)}">Enviar ${esc(r.referenced_code)}</button>` : ''}</li>`; }).join('')}</ul><p class="hint mt8">O vínculo é resolvido automaticamente quando o documento citado for enviado e aprovado pelo RT.</p></div>` : ''}
     <h3 class="section-title">Fila de Processamento e Revisão</h3>
@@ -107,6 +108,7 @@ Routes.ingestao = { module: 'ingestao', render: async (p, q, main) => {
   };
   if (canCancel) bindCancel(main);
   main.querySelectorAll('[data-hist]').forEach((b) => (b.onclick = () => toggleJobHistory(b, canCancel, bindCancel)));
+  if (typeof AssistantUI !== 'undefined') AssistantUI.mount(main);
 } };
 
 /* ---------- Resumo amigável de cada tipo de item ---------- */

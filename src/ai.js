@@ -69,7 +69,7 @@ function maskPII(text) {
 function providerLabel(cfg) { if (cfg.provider === 'local') return 'Motor local de regras (sem envio externo)'; if (cfg.provider === 'cloud') return `IA SGQ (nuvem) · ${cfg.model || 'deepseek-v4.1-flash-1214'}`; return `${cfg.provider} / ${cfg.model}`; }
 function providerShortLabel(id) { return id === 'cloud' ? 'IA SGQ (nuvem)' : id === 'local' ? 'local' : (id || '—'); }
 function monthKey(d = new Date()) { if (typeof d === 'string') return d.slice(0, 7); const p = spParts(d); return `${p.y}-${pad2(p.m)}`; }
-function monthlyUsage() { const k = monthKey(); const list = DB.state.ai_usage.filter((u) => u.month === k); return { tokens: sum(list, (u) => (u.input_tokens || 0) + (u.output_tokens || 0)), docs: list.length, input: sum(list, (u) => u.input_tokens || 0), output: sum(list, (u) => u.output_tokens || 0) }; }
+function monthlyUsage() { const k = monthKey(); const list = DB.state.ai_usage.filter((u) => u.month === k); const docs = list.filter((u) => !u.feature || u.feature === 'ingestion').length; const chatCalls = list.filter((u) => u.feature === 'assistant_chat').length; return { tokens: sum(list, (u) => (u.input_tokens || 0) + (u.output_tokens || 0)), docs, chatCalls, input: sum(list, (u) => u.input_tokens || 0), output: sum(list, (u) => u.output_tokens || 0) }; }
 
 /* ---------- Motor local de regras (provedor "local"): extrai apenas o que consta no texto ---------- */
 const KNOWN_AREAS = ['Qualidade', 'Diretoria', 'Produção', 'Pós-Venda', 'Pós-venda', 'Corte', 'Costura', 'Pré-moldagem', 'Almoxarifado', 'Compras', 'Recursos Humanos', 'Expedição', 'Limpeza', 'Manutenção'];

@@ -34,7 +34,7 @@ async function completeExecution(exec, payload) {
 const versionsOf = (doc) => DB.state.document_versions.filter((v) => v.document_id === doc.id).sort((a, b) => b.revision_code.localeCompare(a.revision_code));
 const daysToExpire = (v) => (v.expiry_date ? daysBetween(todayISO(), v.expiry_date) : null);
 function documentStatus(doc) { if (doc.status === 'archived') return 'archived'; const v = activeVersionOf(doc); if (!v) return 'draft'; const d = daysToExpire(v); if (d != null && d < 0) return 'overdue'; return 'active'; }
-function documentAlerts() { const out = []; const days = S().doc_alert_days || [60, 30, 15]; DB.state.documents.filter((d) => d.status === 'active').forEach((d) => { const v = activeVersionOf(d); if (!v || !v.expiry_date) return; const left = daysToExpire(v); if (left != null && left <= 0) out.push({ doc, v, left, level: 'expired' }); else if (left != null && days.includes(left)) out.push({ doc, v, left, level: 'alert' }); }); return out; }
+function documentAlerts() { const out = []; const days = S().doc_alert_days || [60, 30, 15]; DB.state.documents.filter((d) => d.status === 'active').forEach((d) => { const v = activeVersionOf(d); if (!v || !v.expiry_date) return; const left = daysToExpire(v); if (left != null && left <= 0) out.push({ doc: d, v, left, level: 'expired' }); else if (left != null && days.includes(left)) out.push({ doc: d, v, left, level: 'alert' }); }); return out; }
 const docOfVersion = (v) => by(DB.state.documents, v.document_id);
 function activeTemplateOfDoc(doc) { return DB.state.form_templates.find((t) => t.document_id === doc.id && t.is_active) || null; }
 function archiveDocument(docId, reason) {

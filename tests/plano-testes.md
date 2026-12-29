@@ -220,7 +220,31 @@ certificado opcional; a calibração continua exigindo certificado RBC/INMETRO p
 | CT-046 acesso temporário expirado | `test_smoke.py` |
 | Console | `test_smoke.py` e `test_flows.py` "sem erros de console/pageerror" |
 
+## Assistente IA do SGQ (v2.2) — `node scripts/test_assistant.mjs` (19/19, IA simulada)
+
+| Caso | O que verifica | Evidência |
+|------|----------------|-----------|
+| CT-047 Contexto compacto e RBAC | Contexto com seções permitidas por perfil, totais, usuários sem hash/salt/PIN, chaves de API fora, PII mascarada, tag `</dados_do_workspace>` maliciosa escapada; Operador não vê fornecedores/KPIs/ingestão | `test_assistant.mjs` "contexto compacto respeita permissoes..." |
+| CT-048 Pergunta com fontes e links | Resposta validada em JSON, links `#/documentos/:id` e `#/agenda`, contrato do system prompt, `ai_usage` com `feature/kind assistant_chat` e tokens somados; chat não conta em `monthlyUsage().docs` | "pergunta com links e fontes..." |
+| CT-049 Editar POP ativo → nova revisão | Proposta mostra diff antes/depois e diff textual; confirmar cria R03 `draft` (`origin: 'assistant'`, `based_on_version_id`), mantém `current_version_id` em R02, R02 intacta, rotinas antigas ativas até a assinatura, auditoria `create document_versions` + `update documents`; reaplicar a mesma proposta é bloqueado (409) | "editar POP ativo cria nova revisao R03..." |
+| CT-050 Rascunho pendente / rascunho direto | Com rascunho pendente, nova edição altera o mesmo rascunho (não cria R04); documento em rascunho é editado direto com auditoria | "ja existindo rascunho pendente..." e "rascunho sem versao vigente..." |
+| CT-051 Ativação assinada pelo RT | `activateRevision` chama `requestSignature` (crítica, `sign_doc`), R03 vira ativa com assinatura, R02 vira `obsolete` preservada; rotinas antigas desativadas; ocorrência futura antiga `skipped` e passada `done` preservada; 2 rotinas novas com ocorrências futuras; obrigação antiga desativada e nova criada; plano de limpeza semanal em OV.001; KPI atualizado; ciência pendente da nova revisão; referência RQ-010 resolvida; auditoria `approve` | "RT aprova e assina a nova revisao..." |
+| CT-052 Criar rotina | Valida periodicidade (lista `FREQ_LABEL`), deriva formulário ativo do RQ-010, gera ~13 ocorrências semanais futuras, audita `create routines`; data no passado recusada com RN-004; periodicidade inválida recusada | "criar rotina valida campos..." |
+| CT-053 Editar/desativar/reativar rotina manual | Alterar intervalo recalcula futuras (antigas `skipped`), audita; desativar ignora futuras e preserva histórico; reativar restaura as ocorrências ignoradas por essa desativação; rotina vinculada a POP é recusada | "editar e desativar rotina manual..." |
+| CT-054 Obrigação sob demanda | `create_event_trigger` valida evento, vincula template ativo, salva, audita; evento inválido recusado | "criar obrigacao sob demanda..." |
+| CT-055 Permissão negada | Operador não prepara edição (403 Documentos) nem desativa rotina; Diretoria não cria rotina (403 Agenda); GQ edita mas não ativa (403, sem assinatura); auditor temporário é somente leitura; nada muda na base | "sem permissao a proposta e recusada..." |
+| CT-056 JSON inválido e erro de rede | 3 tentativas para JSON inválido com mensagem amigável e sem consumo; contrato inválido (sem `reply`, `actions` não-lista, ação sem `params`) rejeitado (422); erro de rede na 1ª tentativa recupera na 2ª; 401 não repete; provedor externo sem ZDR é bloqueado | "JSON invalido e erro de rede..." |
+| CT-057 Fallback do proxy | Proxy responde 400 a `messages`; cliente reenvia em `prompt` único e obtém resposta | "fallback de compatibilidade..." |
+| CT-058 LGPD no histórico | Pergunta e histórico com e-mail/CPF são mascarados antes do provedor e tipos ficam em `masked_types` | "historico da conversa tambem e mascarado..." |
+| CT-059 Workspace grande/truncado | 70+ documentos com orçamento de 6.000 chars: alvo `POP-077` lidera o ranking, `truncated`, `omitted.documents > 0`, totais preservados, aviso no contexto e no retorno | "workspace grande: ranking local..." |
+| CT-060 Motor local e teto mensal | Motor `local` não chama a nuvem, não consome tokens, explica e devolve busca local com link; teto mensal bloqueia antes de chamar a IA (429); abaixo do teto volta a responder | "motor local explica..." e "limite mensal de tokens..." |
+| CT-061 Histórico por usuário e XSS | Sessões separadas por usuário (`user:<id>`/`temp:<id>`), GQ não vê conversa do RT; HTML malicioso em resposta é escapado (`<img>`, `<script>`), negrito/lista seguros | "historico fica isolado por usuario..." |
+| CT-062 Cartões de confirmação | Cartão pendente tem diff Antes/Depois, diff textual, avisos, "Confirmar e aplicar" e "Cancelar"; cancelada não tem botão; rejeitada mostra "Não executável" e motivo; "Aprovar e assinar" só para RT; GQ vê orientação de pendência do RT | "cartoes de confirmacao..." |
+| CT-063 Contrato do ai-proxy | Fonte do `ai-proxy` aceita `messages` com validação de roles/tamanho, mantém `prompt`/`system` e resposta JSON | "ai-proxy aceita messages..." |
+
+**Verificação manual no navegador (29/12/2026, build local servido em HTTP):** login RT, barra visível acima do upload com placeholder e 4 sugestões; busca local de "POP-000 revisão" retornou documento, rotinas e ingestões com links; pergunta real "Resuma o POP-000..." respondeu com fontes e consumo; pedido real "Crie uma rotina semanal..." gerou cartão com diff e botões (proposta **cancelada**, nenhuma rotina criada, `routines.length` 2 → 2); "Limpar conversa" ocultou o painel. Depois do deploy do `ai-proxy` v2, nova pergunta real respondeu sem erros de rede (caminho `messages`). O `ai-proxy` versão 2 está ACTIVE e sem JWT devolve 401 com a mensagem orientando login na nuvem.
+
 ## Limitações dos testes (honestidade)
-- Provedores externos de IA **não** foram chamados (sem credenciais): testou-se contrato, mascaramento, bloqueio e motor local.
+- Provedores externos de IA **não** foram chamados (sem credenciais): testou-se contrato, mascaramento, bloqueio e motor local. A **IA SGQ (nuvem)** foi validada com a chave real da empresa em 29/12/2026 (respostas de leitura e proposta de rotina cancelada).
 - OCR foi testado com uma foto de documento sintético (qualidade 0,94); fotos muito ruins ficam em confiança baixa por design.
 - `test_sql.py` usa PostgreSQL 16 embutido (sem pgcrypto/pgmq), simulando `authenticated` com `request.jwt.claim.sub`; no Supabase a sessão vem do JWT real.

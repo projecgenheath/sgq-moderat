@@ -192,7 +192,7 @@ const Cloud = {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       const msg = r.status === 401 ? 'IA SGQ: sua sessão na nuvem expirou ou o usuário não está provisionado. Entre novamente para usar a IA.' : (j.error || ('IA SGQ respondeu com erro HTTP ' + r.status + '.'));
-      const err = new AppError(msg, r.status === 401 ? 401 : 502); err.retry = r.status !== 401 && (j.retry === true || r.status === 429 || r.status >= 500); throw err;
+      const err = new AppError(msg, r.status === 401 ? 401 : 502); err.httpStatus = r.status; err.providerStatus = r.status; err.retry = r.status !== 401 && (j.retry === true || r.status === 429 || r.status >= 500); throw err;
     }
     return j;
   },
