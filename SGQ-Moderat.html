@@ -3206,6 +3206,31 @@ const Cloud = {
   },
   /* Envio automático com atraso (a cada alteração salva) */
   _timer: null,
+  _lastPullCheck: 0,
+  async pullIfNewer(force = false) {
+    if (!this.connected() || this._pushing || this._booting || this._pulling) return false;
+    const now = Date.now();
+    if (!force && now - this._lastPullCheck < 4000) return false;
+    this._lastPullCheck = now;
+    this._pulling = true;
+    try {
+      const r = await this._fetch('/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + '&select=updated_at');
+      if (!r.ok) return false;
+      const rows = await r.json();
+      const srvTs = Array.isArray(rows) && rows.length ? rows[0].updated_at : null;
+      const meta = this.syncMeta();
+      if (srvTs && srvTs !== meta.base_ts) {
+        const full = await this.pull();
+        if (full && full.data && Array.isArray(full.data.users) && full.data.users.length) {
+          await this.adopt(full);
+          toast('☁ Dados atualizados da nuvem.', 'ok', 3000);
+          return true;
+        }
+      }
+      return false;
+    } catch (e) { console.warn('Cloud pullIfNewer:', e); return false; }
+    finally { this._pulling = false; }
+  },
   schedulePush(delay = 5000) {
     if (!this.connected()) return;
     clearTimeout(this._timer);
@@ -5499,7 +5524,7 @@ function registerMaintenanceUI(eq, type) {
   } });
 }
 Routes.equipamentos = { module: 'equipamentos', render: async (p, q, main) => {
-  require('equipamentos', 'V'); const s = DB.state; const readOnly = !can('equipamentos', 'C'); const types = allMaintenanceTypes();
+  require('equipamentos', 'V'); if (typeof Cloud !== 'undefined') Cloud.pullIfNewer(); const s = DB.state; const readOnly = !can('equipamentos', 'C'); const types = allMaintenanceTypes();
   const filt = { dept: q.dept || '', status: q.status || 'Ativo' }; let rows = s.equipment.filter((e) => e.is_active !== false && (!filt.dept || e.department === filt.dept) && (!filt.status || e.status === filt.status)); const depts = [...new Set(s.equipment.map((e) => e.department).filter(Boolean))];
   const cellHTML = (eq, type) => { const c = equipmentCell(eq, type[0]); return `<span class="cell ${c.st}" title="Última: ${c.last} · Próxima: ${c.next}" data-eq="${eq.id}" data-t="${type[0]}"><span class="st">${STATUS_LABEL[c.st] || '—'}</span><small>${c.st === 'na' ? '' : c.next !== '—' ? c.next.slice(0, 5) : ''}</small></span>`; };
   const counts = { warn: 0, late: 0 }; rows.forEach((e) => types.forEach((t) => { const st = equipmentCell(e, t[0]).st; if (st === 'warn') counts.warn++; if (st === 'late') counts.late++; }));
@@ -5529,7 +5554,7 @@ function importEquipmentUI() {
   } });
 }
 Routes.equipamento_detalhe = { module: 'equipamentos', render: async (p, q, main) => {
-  require('equipamentos', 'V'); const s = DB.state; const eq = by(s.equipment, p[0]); if (!eq) throw new AppError('Equipamento não encontrado.'); const readOnly = !can('equipamentos', 'C'); const plans = s.equipment_maintenance_plans.filter((x) => x.equipment_id === eq.id); const logs = equipmentLogs(eq.id); const cp = eq.critical_params_json || {}; const subs = s.form_submissions.filter((x) => x.equipment_id === eq.id).sort((a, b) => ((b.sp_submitted_at || '')).localeCompare((a.sp_submitted_at || ''))).slice(0, 8);
+  require('equipamentos', 'V'); if (typeof Cloud !== 'undefined') Cloud.pullIfNewer(); const s = DB.state; const eq = by(s.equipment, p[0]); if (!eq) throw new AppError('Equipamento não encontrado.'); const readOnly = !can('equipamentos', 'C'); const plans = s.equipment_maintenance_plans.filter((x) => x.equipment_id === eq.id); const logs = equipmentLogs(eq.id); const cp = eq.critical_params_json || {}; const subs = s.form_submissions.filter((x) => x.equipment_id === eq.id).sort((a, b) => ((b.sp_submitted_at || '')).localeCompare((a.sp_submitted_at || ''))).slice(0, 8);
   main.innerHTML = `${crumbs([{ label: 'Equipamentos', href: '#/equipamentos' }, { label: eq.tag_code }, { label: 'Histórico de Manutenção' }])}
     ${pageHead(`${esc(eq.tag_code)} — ${esc(eq.name)}`, `${!readOnly ? `<button class="btn primary" id="reg">🔧 Registrar manutenção</button>${plans.some((x) => x.maintenance_type === 'cleaning_daily') ? `<button class="btn" id="reg-clean">🧼 Registrar limpeza</button>` : ''}<button class="btn" id="reg-corr">🚑 Registrar corretiva</button><button class="btn" id="edit">Editar cadastro</button>` : ''}${can('equipamentos', 'R') ? `<button class="btn" id="label">▦ Etiqueta QR</button><button class="btn" id="pdf">⬇ Ficha (PDF)</button>` : ''}<button class="btn" id="act">Atividade</button>`, `${esc(eq.category)} · ${esc(eq.department || '—')} · Marca/Modelo: ${esc(eq.brand_model || '—')} · Série: ${esc(eq.serial_number || '—')} · ${badge(STATUS_LABEL[eq.status] || eq.status, STATUS_COLOR[eq.status] || 'gray')}`)}
     ${eq.status === 'Interditado' ? '<div class="alert err mb12">⛔ Equipamento INTERDITADO — não pode ser utilizado até reativação pelo RT.</div>' : ''}

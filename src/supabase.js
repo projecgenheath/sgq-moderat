@@ -148,6 +148,31 @@ const Cloud = {
   },
   /* Envio automático com atraso (a cada alteração salva) */
   _timer: null,
+  _lastPullCheck: 0,
+  async pullIfNewer(force = false) {
+    if (!this.connected() || this._pushing || this._booting || this._pulling) return false;
+    const now = Date.now();
+    if (!force && now - this._lastPullCheck < 4000) return false;
+    this._lastPullCheck = now;
+    this._pulling = true;
+    try {
+      const r = await this._fetch('/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + '&select=updated_at');
+      if (!r.ok) return false;
+      const rows = await r.json();
+      const srvTs = Array.isArray(rows) && rows.length ? rows[0].updated_at : null;
+      const meta = this.syncMeta();
+      if (srvTs && srvTs !== meta.base_ts) {
+        const full = await this.pull();
+        if (full && full.data && Array.isArray(full.data.users) && full.data.users.length) {
+          await this.adopt(full);
+          toast('☁ Dados atualizados da nuvem.', 'ok', 3000);
+          return true;
+        }
+      }
+      return false;
+    } catch (e) { console.warn('Cloud pullIfNewer:', e); return false; }
+    finally { this._pulling = false; }
+  },
   schedulePush(delay = 5000) {
     if (!this.connected()) return;
     clearTimeout(this._timer);
