@@ -2957,6 +2957,7 @@ const Auth = {
     const h = await hashSecret(secret, u.salt);
     if (h !== u.password_hash) { audit('login.failed', 'users', u.id, null, null, 'Senha inválida'); throw new AppError('Senha incorreta.', 401); }
     this.start({ user_id: u.id }); audit('login', 'users', u.id, null, null, 'Acesso via senha');
+    if (typeof Cloud !== "undefined" && Cloud.enabled()) Cloud.onAppLogin(u.email, secret).then((ses) => { if (ses) Cloud.bootstrap(); }).catch(() => {});
   },
   async loginTemp(code) {
     const t = DB.state.temp_access.find((x) => x.active && x.code === String(code || '').trim().toUpperCase());
@@ -2968,7 +2969,7 @@ const Auth = {
   remaining() { if (!this.session) return null; return Math.max(0, (S().session_timeout_min * 60000) - (Date.now() - (this.session.last_activity || 0))); },
   touch() { if (this.session) { this.session.last_activity = Date.now(); try { localStorage.setItem('sgq_session', JSON.stringify(this.session)); } catch (e) {} } },
   expired() { if (!this.session) return true; const min = S().session_timeout_min || 30; return Date.now() - this.session.last_activity > min * 60000; },
-  logout(reason) { if (this.session && this.session.user_id) audit('logout', 'users', this.session.user_id, null, null, reason || ''); this.session = null; try { localStorage.removeItem('sgq_session'); } catch (e) {}; }
+  logout(reason) { if (this.session && this.session.user_id) audit('logout', 'users', this.session.user_id, null, null, reason || ''); this.session = null; try { localStorage.removeItem('sgq_session'); } catch (e) {}; if (typeof Cloud !== "undefined") Cloud.signOut().catch(() => {}); }
 };
 
 /* ---------- Assinatura eletrônica ---------- */
@@ -3053,6 +3054,170 @@ const plate = (s) => String(s || '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|
 function sanitizeFileName(n) { return String(n || 'arquivo').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120); }
 function sum(arr, f) { return arr.reduce((a, x) => a + (f(x) || 0), 0); }
 const pct = (a, b) => (b ? (100 * a) / b : null);
+
+/* ===== supabase.js ===== */
+/* ============================================================
+   NUVEM (Supabase) — persistência opcional multi-dispositivo
+   do aplicativo de arquivo único. O workspace completo é
+   sincronizado com a tabela `app_state` (jsonb) do projeto
+   Supabase da empresa; cada usuário autentica com o próprio
+   e-mail/senha (Supabase Auth). Anexos (PDF/fotos) permanecem
+   locais por dispositivo — para o modelo completo multiusuário,
+   use o pacote de produção (Next.js + migrations).
+   ============================================================ */
+const Cloud = {
+  cfgKey: 'sb.cfg', sesKey: 'sb.session', syncKey: 'sb.sync', admKey: 'sb.admin',
+  workspace() { return 'moderat'; },
+  _readLS(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
+  cfg() { return this._readLS(this.cfgKey); },
+  enabled() { const c = this.cfg(); return !!(c && c.url && c.anon); },
+  session() { return this._readLS(this.sesKey); },
+  connected() { return this.enabled() && !!this.session(); },
+  adminKey() { const v = localStorage.getItem(this.admKey); return v || ''; },
+  syncMeta() { return this._readLS(this.syncKey) || { base_ts: null, last_push: null, last_pull: null }; },
+  setMeta(m) { localStorage.setItem(this.syncKey, JSON.stringify(Object.assign(this.syncMeta(), m))); },
+  saveCfg(url, anon) { localStorage.setItem(this.cfgKey, JSON.stringify({ url: String(url || '').trim().replace(/\/+$/, ''), anon: String(anon || '').trim() })); },
+
+  /* ---------- HTTP básico (REST do Supabase) ---------- */
+  async _fetch(path, opts = {}) {
+    const c = this.cfg(); if (!c) throw new AppError('Nuvem não configurada.');
+    const headers = { apikey: opts.apikey || c.anon, 'Content-Type': 'application/json' };
+    if (opts.apikey) headers.Authorization = 'Bearer ' + opts.apikey;
+    else if (!opts.noAuth && this.session()) headers.Authorization = 'Bearer ' + this.session().access_token;
+    const r = await fetch(c.url + path, Object.assign({ headers }, opts));
+    if (r.status === 401 && !opts.noAuth) { const ok = await this.refresh(); if (ok) return this._fetch(path, opts); }
+    return r;
+  },
+
+  /* ---------- Autenticação (Supabase Auth, REST) ---------- */
+  async signIn(email, password) {
+    const c = this.cfg(); if (!c) throw new AppError('Nuvem não configurada.');
+    const r = await fetch(c.url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: c.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: String(email).trim(), password: String(password) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new AppError(j.msg || j.error_description || j.error || ('Falha de autenticação na nuvem (' + r.status + ')'));
+    const ses = { access_token: j.access_token, refresh_token: j.refresh_token, user: { id: (j.user || {}).id || null, email: ((j.user || {}).email || email || '').toLowerCase() }, expires_at: Date.now() + ((j.expires_in || 3600) * 1000) };
+    try { localStorage.setItem(this.sesKey, JSON.stringify(ses)); } catch (e) {}
+    return ses;
+  },
+  async refresh() {
+    const c = this.cfg(); const ses = this.session(); if (!c || !ses || !ses.refresh_token) return false;
+    try {
+      const r = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: c.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: ses.refresh_token }) });
+      if (!r.ok) { this.signOutLocal(); return false; }
+      const j = await r.json();
+      try { localStorage.setItem(this.sesKey, JSON.stringify({ access_token: j.access_token, refresh_token: j.refresh_token, user: ses.user, expires_at: Date.now() + ((j.expires_in || 3600) * 1000) })); } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  },
+  async signOut() { try { if (this.session()) await this._fetch('/auth/v1/logout', { method: 'POST' }).catch(() => {}); } catch (e) {} this.signOutLocal(); },
+  signOutLocal() { try { localStorage.removeItem(this.sesKey); localStorage.removeItem(this.syncKey); } catch (e) {} },
+  /* Chamado pelo Auth.login com as credenciais do usuário do SGQ */
+  async onAppLogin(email, password) {
+    if (!this.enabled()) return null;
+    try { const ses = await this.signIn(email, password); toast('☁ Nuvem conectada (' + ses.user.email + ').', 'ok', 4000); return ses; }
+    catch (e) { console.warn('Cloud login:', e); toast('⚠ Nuvem: não autenticado no Supabase (usuário não provisionado ou senha divergente). Sincronização desativada — veja Configurações › ☁ Nuvem.', 'warn', 9000); return null; }
+  },
+
+  /* ---------- Dados (tabela app_state) ---------- */
+  async pull() {
+    const r = await this._fetch('/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + '&select=data,updated_at,updated_by');
+    if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 120)); }
+    const rows = await r.json();
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  },
+  async push(interactive) {
+    if (!this.connected()) { if (interactive) toast('Nuvem não conectada: configure em Configurações › ☁ Nuvem e entre com um usuário provisionado.', 'warn', 7000); return false; }
+    if (this._pushing) { this._pending = true; return true; }
+    this._pushing = true;
+    try {
+      const meta = this.syncMeta(); const ses = this.session();
+      const url = '/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + (meta.base_ts ? '&updated_at=eq.' + encodeURIComponent(meta.base_ts) : '');
+      const r = await this._fetch(url, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: DB.state, updated_at: new Date().toISOString(), updated_by: (ses.user || {}).email || 'app' }) });
+      if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 120)); }
+      const rows = await r.json();
+      if (!Array.isArray(rows) || !rows.length) { // trava otimista: outro dispositivo gravou antes
+        const row = await this.pull();
+        if (interactive) {
+          const restaurar = await confirmDlg('Conflito: outro dispositivo atualizou os dados na nuvem mais recentemente. Restaurar a versão do servidor agora?', { title: 'Conflito de sincronização', yes: 'Restaurar do servidor', no: 'Enviar a minha versão' });
+          if (restaurar && row) { await this.adopt(row); return true; }
+          this.setMeta({ base_ts: row ? row.updated_at : null });
+          return await this.push(false);
+        }
+        toast('⚠ Nuvem: conflito de sincronização (outro dispositivo gravou antes). Resolva em Configurações › ☁ Nuvem › Sincronizar agora.', 'warn', 8000);
+        return false;
+      }
+      this.setMeta({ base_ts: rows[0].updated_at, last_push: nowUTC() });
+      if (interactive) toast('☁ Enviado para a nuvem às ' + spDateTime(rows[0].updated_at) + '.', 'ok');
+      return true;
+    } finally { this._pushing = false; if (this._pending) { this._pending = false; this.schedulePush(1500); } }
+  },
+  async adopt(row) { // substitui o estado local pela versão do servidor
+    const st = row.data; if (!st || !st.meta) throw new AppError('Dados do servidor inválidos (meta ausente).');
+    DB.state = st; if (!DB.state.settings) DB.state.settings = defaultSettings();
+    await DB.persist();
+    this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() });
+    renderShell(); route();
+  },
+  /* Sincronização inicial pós-login: restaura em dispositivo novo, resolve divergência com pergunta */
+  async bootstrap() {
+    if (!this.connected() || this._booting) return;
+    this._booting = true;
+    try {
+      const row = await this.pull();
+      const meta = this.syncMeta();
+      const serverHas = !!(row && row.data && Array.isArray(row.data.users) && row.data.users.length);
+      const localFresh = isSeededEmpty(); // instalação nova (seed mínimo) — restaurar sem perguntar
+      if (serverHas && localFresh) { await this.adopt(row); toast('☁ Dados restaurados do servidor (' + row.data.users.length + ' usuários, ' + row.data.equipment.length + ' equipamentos).', 'ok', 7000); return; }
+      if (serverHas && meta.base_ts && row.updated_at !== meta.base_ts) {
+        const restaurar = await confirmDlg('A nuvem tem uma versão dos dados mais recente (atualizada por outro dispositivo). Restaurar a versão da nuvem agora? Os dados deste navegador serão substituídos.', { title: 'Sincronização — versão mais recente na nuvem', yes: 'Restaurar da nuvem', no: 'Manter e enviar a minha versão' });
+        if (restaurar) { await this.adopt(row); toast('☁ Dados restaurados da nuvem.', 'ok'); }
+        else { await this.push(false); }
+        return;
+      }
+      if (serverHas) { this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() }); return; }
+      if (!serverHas && !localFresh && DB.state.users.length) { const ok = await this.push(false); if (ok) toast('☁ Primeiro envio para a nuvem concluído — os dados agora existem em todos os dispositivos conectados.', 'ok', 7000); }
+    } catch (e) { console.warn('Cloud bootstrap:', e); if (String((e && e.message) || e).includes('Failed to fetch')) toast('⚠ Nuvem: sem conexão com o Supabase agora — o app continua funcionando e sincroniza quando voltar.', 'warn', 6000); else toast('⚠ Nuvem: ' + ((e && e.message) || e).slice(0, 120), 'warn', 6000); }
+    finally { this._booting = false; }
+  },
+  /* Envio automático com atraso (a cada alteração salva) */
+  _timer: null,
+  schedulePush(delay = 5000) {
+    if (!this.connected()) return;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this.push(false).catch((e) => console.warn('Cloud push:', e)), delay);
+  },
+  async testConnection() {
+    const c = this.cfg(); if (!c) throw new AppError('Informe o URL do projeto e a chave pública.');
+    const r = await fetch(c.url + '/rest/v1/app_state?select=workspace&limit=1', { headers: { apikey: c.anon } });
+    if (r.status === 401 || r.status === 403) throw new AppError('Chave pública (anon) recusada pelo Supabase.');
+    if (r.status === 404) throw new AppError('Tabela app_state não encontrada: execute o script sql/setup-supabase.sql no SQL Editor do projeto.');
+    if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 100)); }
+    return true; // tabela existe e responde (RLS oculta o conteúdo de quem não é autenticado)
+  },
+
+  /* ---------- Provisionamento de usuários (chave secreta, opcional) ---------- */
+  async adminCreateUser(email, password, metadata) {
+    const k = this.adminKey(); if (!k) throw new AppError('Chave de administrador não configurada (Configurações › ☁ Nuvem).');
+    const r = await this._fetch('/auth/v1/admin/users', { method: 'POST', apikey: k, body: JSON.stringify({ email: String(email).trim(), password: String(password), email_confirm: true, user_metadata: metadata || {} }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new AppError((j.msg || j.error_description || j.message || ('Supabase ' + r.status)).slice(0, 120));
+    return j;
+  },
+  async adminSetPassword(email, password) {
+    const k = this.adminKey(); if (!k) throw new AppError('Chave de administrador não configurada.');
+    const r = await this._fetch('/auth/v1/admin/users?page=1&per_page=1000', { apikey: k });
+    if (!r.ok) throw new AppError('Não foi possível listar usuários da nuvem (' + r.status + ').');
+    const users = (await r.json()).users || [];
+    const alvo = users.find((u) => String(u.email || '').toLowerCase() === String(email).trim().toLowerCase());
+    if (!alvo) throw new AppError('Usuário ' + email + ' não existe na nuvem — provisione antes (salve a senha ao criar).');
+    const r2 = await this._fetch('/auth/v1/admin/users/' + alvo.id, { method: 'PUT', apikey: k, body: JSON.stringify({ password: String(password) }) });
+    if (!r2.ok) throw new AppError('Falha ao atualizar a senha na nuvem (' + r2.status + ').');
+    return true;
+  }
+};
+/* Envio automático a cada gravação local (IndexedDB) */
+(() => { const orig = DB.persist.bind(DB); DB.persist = async function () { const r = await orig(); if (Cloud.connected()) Cloud.schedulePush(); return r; }; })();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Cloud.connected() && Cloud._timer) Cloud.push(false).catch(() => {}); });
 
 /* ===== ui.js ===== */
 /* ============================================================
@@ -5623,6 +5788,7 @@ function userForm(u) {
       let nu; if (u) { nu = { ...u }; Object.assign(nu, { full_name: v('full_name'), first_name: v('full_name').split(' ')[0], email: v('email'), role: v('role'), role_name: ROLES[v('role')].name, professional_registry: v('professional_registry'), job_title: v('job_title'), department: v('department'), is_active: b.querySelector('[name=is_active]') ? b.querySelector('[name=is_active]').checked : true }); if (v('password')) nu.password_hash = await hashSecret(v('password'), u.salt); if (v('pin')) { nu.pin_hash = await hashSecret(v('pin'), u.salt + 'pin'); nu.has_pin = true; } }
       else { nu = makeUser({ name: v('full_name'), email: v('email'), role: v('role'), registry: v('professional_registry'), job_title: v('job_title'), department: v('department') }); await hashUserSecrets(nu, v('password') || DEMO_PASSWORD, v('pin') || ''); }
       await DB.tx(() => { if (u) { Object.assign(u, nu); audit('update', 'users', u.id, null, { name: u.full_name, role: u.role }, 'Usuário editado'); } else { s.users.push(nu); audit('create', 'users', nu.id, null, { name: nu.full_name, role: nu.role }, 'Usuário criado — trilha de integração atribuída'); } materializeAcks(); const usr = u || nu; usr.onboarding_pending = s.training_acknowledgments.some((a) => a.user_id === usr.id && a.status === 'pending'); });
+      if (typeof Cloud !== "undefined" && Cloud.enabled() && Cloud.adminKey() && (!u || v('password'))) { const pw = v('password') || DEMO_PASSWORD; (u ? Cloud.adminSetPassword(v('email'), pw) : Cloud.adminCreateUser(v('email'), pw, { full_name: v('full_name'), app_role: v('role') })).then(() => toast('☁ Usuário também ' + (u ? 'teve a senha atualizada' : 'foi criado') + ' na nuvem (Supabase).', 'ok')).catch((e) => toast('⚠ Nuvem: ' + (e.message || e).slice(0, 100) + ' — usuário salvo apenas localmente.', 'warn', 8000)); }
       close(); toast(u ? 'Usuário atualizado.' : 'Usuário criado; ciências de integração atribuídas automaticamente.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } };
   } });
 }
@@ -5630,7 +5796,7 @@ Routes.admin = { module: 'admin', render: async (p, q, main) => {
   require('admin', 'V'); const s = DB.state; const u = Auth.current(); const onlySelf = !can('admin', 'E'); const tab = q.tab || (onlySelf ? 'eu' : 'usuarios'); const cfg = S();
   main.innerHTML = `${crumbs([{ label: 'Configurações' }])}${pageHead('Configurações e Administração', '', 'Perfis RBAC · Decisões pendentes (Seção 14) com opção padrão · provedor de IA e consumo · ambientes separados · backup e retenção')}
     <div id="adt"></div><div id="adb"></div>`;
-  const tabs = new Tabs('#adt', [{ id: 'usuarios', label: 'Usuários e perfis' }, { id: 'parametros', label: 'Parâmetros (Decisões 1–6)' }, { id: 'ia', label: 'IA, OCR e consumo' }, { id: 'eu', label: 'Meu acesso' }, { id: 'backup', label: 'Backup e ambientes' }].filter((t) => !onlySelf || t.id === 'eu'), (t) => render(t));
+  const tabs = new Tabs('#adt', [{ id: 'usuarios', label: 'Usuários e perfis' }, { id: 'parametros', label: 'Parâmetros (Decisões 1–6)' }, { id: 'ia', label: 'IA, OCR e consumo' }, { id: 'eu', label: 'Meu acesso' }, { id: 'backup', label: 'Backup e ambientes' }, { id: 'nuvem', label: '☁ Nuvem (Supabase)' }].filter((t) => !onlySelf || t.id === 'eu'), (t) => render(t));
   function render(t) { const b = main.querySelector('#adb'); tabs.cur = t; tabs.render();
     if (t === 'usuarios') { const permCols = ['ingestao', 'documentos', 'agenda', 'equipamentos', 'formularios'].map((m) => ({ key: m, label: moduleName(m), render: (x) => `<small>${esc(permFor(m, x.role).split('').join('·') || '—')}</small>` })); b.innerHTML = `<div class="row mb8"><button class="btn primary" id="new-u">＋ Novo usuário</button><span class="hint">Matriz de permissões completa (Seção 3.1) resumida — V Visualizar · C Criar · E Editar · A Aprovar/Assinar · X Arquivar · R Exportar</span></div><div id="ul"></div><div class="card tight mt12"><b>Matriz de Permissões por Módulo (Seção 3.1)</b><div class="tbl-wrap mt8" style="max-height:360px"><table class="tbl"><thead><tr><th>Módulo</th>${ROLE_ORDER.map((r) => `<th>${esc(r)}</th>`).join('')}</tr></thead><tbody>${Object.keys(PERM).filter((m) => m !== 'admin').map((m) => `<tr><td>${esc(moduleName(m))}</td>${ROLE_ORDER.map((r) => `<td class="mono">${esc((PERM[m][r] || '(-)').split('').join(' ') || '(-)')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`; new DataTable('#ul', { columns: [{ key: 'n', label: 'Nome', render: (x) => `<b>${esc(x.full_name)}</b>${x.onboarding_pending ? ' ' + badge('integração pendente', 'amber') : ''}` }, { key: 'e', label: 'E-mail', render: (x) => esc(x.email) }, { key: 'r', label: 'Perfil', render: (x) => badge(ROLES[x.role].name, x.role === 'RT' ? 'purple' : x.role === 'DIRETORIA' ? 'blue' : 'gray') }, { key: 'd', label: 'Setor / Cargo', render: (x) => esc(x.department) + '<br><small class="muted">' + esc(x.job_title) + '</small>' }, { key: 's', label: 'Situação', render: (x) => badge(x.is_active ? 'ativo' : 'inativo', x.is_active ? 'green' : 'gray') }, ...permCols], rows: s.users, searchPlaceholder: 'Buscar usuário…', csv: false, toggle: false, empty: 'Nenhum usuário.', onRow: (x) => userForm(x) }); const nu = b.querySelector('#new-u'); if (nu) nu.onclick = () => userForm(null); }
     else if (t === 'parametros') { const f = (label, name, value, attrs = '') => `<label class="fld">${label}<input type="text" name="${name}" value="${escAttr(value ?? '')}" ${attrs}></label>`; const chk = (label, name, on) => `<label class="chk"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}</label>`; b.innerHTML = `<div class="card"><h2>Decisões pendentes do cliente — opções padrão implementadas de forma configurável (Seção 14)</h2><div class="form-grid">${f('1 · Canais de alerta — "Sistema + E-mail" (e-mail registrado na caixa de saída local; SMTP/Resend no deploy)', 'notify_note', 'Sistema + E-mail', 'disabled')}${f('2 · Sessão: expiração por inatividade (minutos)', 'session_timeout_min', cfg.session_timeout_min, 'type=number')}${f('3 · Integração ERP SGC Litos: importação CSV/XLSX (padrão inicial)', 'erp_note', 'Importação assistida de planilha', 'disabled')}${f('4 · Ambiente (Desenvolvimento / Homologação / Produção)', 'env', cfg.env, 'list=envs')}<datalist id="envs"><option value="desenvolvimento"><option value="homologacao"><option value="producao"></datalist>${f('5 · Equipamentos: seed com 10 de exemplo + cadastro pela tela/CSV', 'seed_note', 'Seed 10 + tela/CSV', 'disabled')}${f('6 · Teto mensal de tokens (0 = sem limite)', 'ai_limit', cfg.ai.monthly_token_limit, 'type=number')}</div>
@@ -5642,6 +5808,25 @@ Routes.admin = { module: 'admin', render: async (p, q, main) => {
       b.querySelector('#save-ai').onclick = async () => { try { if (!can('admin', 'E')) throw new AppError('Acesso negado (403).'); const v = (n) => b.querySelector(`[name=${n}]`).value.trim(); if (v('provider') !== 'local' && !v('api_key')) throw new AppError('Informe a chave de API do provedor (ou selecione o motor local).'); if (v('provider') !== 'local' && !b.querySelector('[name=zdr]').checked) throw new AppError('Confirme a política de não treinamento / Zero Data Retention antes de usar um provedor externo (RNF-003).'); await DB.tx(() => { const st = S(); Object.assign(st.ai, { provider: v('provider'), model: v('model'), api_key: v('api_key'), base_url: v('base_url'), temperature: +v('temperature') || 0, mask_pii: b.querySelector('[name=mask]').checked, no_training: b.querySelector('[name=zdr]').checked }); audit('settings', 'settings', null, null, { ai: { provider: v('provider'), model: v('model') } }, 'Provedor de IA configurado'); }); toast('Provedor salvo.', 'ok'); render('ia'); } catch (e) { toast(e.message, 'err'); } };
       b.querySelector('#test-ai').onclick = async () => { try { const r = await AIProviderAdapter.run([{ id: 'p1', type: 'p', text: 'Procedimento de Teste (POP-999) Revisão R01. A limpeza das máquinas deve ser realizada semanalmente, registrada no RQ-999.' }], (m) => toast(m, 'info', 1500)); toast(`OK: ${r.provider} / ${r.model} — itens extraídos: ${r.out.routines.length} rotina(s), ${r.out.cross_references.length} vínculo(s).`, 'ok', 6000); } catch (e) { toast(e.message, 'err', 8000); } }; }
     else if (t === 'eu') { b.innerHTML = `<div class="card"><h2>Meu acesso</h2><dl class="kv"><dt>Nome</dt><dd>${esc(u.full_name)}</dd><dt>Perfil</dt><dd>${esc(u.role_name)}${u.professional_registry ? ' · ' + esc(u.professional_registry) : ''}</dd><dt>Setor / Cargo</dt><dd>${esc(u.department)} · ${esc(u.job_title || '')}</dd><dt>PIN de 6 dígitos</dt><dd>${u.has_pin ? badge('configurado', 'green') : badge('não configurado', 'gray')}</dd></dl><div class="row mt12"><button class="btn primary" id="chg">Alterar minha senha</button><button class="btn" id="chg-pin">${u.has_pin ? 'Alterar' : 'Definir'} meu PIN</button><button class="btn danger" id="logout">Sair</button></div></div>`; b.querySelector('#logout').onclick = () => { Auth.logout('Logout pelo usuário'); boot(); }; b.querySelector('#chg').onclick = () => Pages.changeOwnSecret('password'); b.querySelector('#chg-pin').onclick = () => Pages.changeOwnSecret('pin'); }
+    else if (t === 'nuvem') { const cc = Cloud.cfg() || { url: '', anon: '' }; const ses = Cloud.session(); const meta = Cloud.syncMeta(); const on = !!(ses && ses.user);
+      b.innerHTML = `<div class="card"><h2>☁ Persistência em nuvem (Supabase)</h2>
+        <p class="hint">Salva o workspace completo no projeto Supabase da empresa (tabela <code>app_state</code>): os mesmos dados passam a existir em <b>todos os dispositivos</b> e sobrevivem à limpeza do navegador. Cada usuário autentica na nuvem com o <b>mesmo e-mail/senha</b> do SGQ. Anexos (PDF/fotos) continuam locais por dispositivo — para sincronizá-los, exporte/restaure o backup.</p>
+        <div class="form-grid">${field('URL do projeto', inp('sb_url', `value="${escAttr(cc.url)}" placeholder="https://xxxxx.supabase.co"`))}${field('Chave pública (anon/publishable)', inp('sb_anon', `value="${escAttr(cc.anon)}" placeholder="eyJ… ou sb_publishable_…" autocomplete="off"`))}</div>
+        <div class="row mt12"><button class="btn primary" id="sb-save">Salvar e testar</button>${on ? '<button class="btn" id="sb-sync">↻ Sincronizar agora</button><button class="btn" id="sb-pull">⬇ Restaurar da nuvem</button><button class="btn danger" id="sb-out">Desconectar sessão</button>' : ''}</div>
+        <div class="alert ${on ? 'ok' : 'warn'} mt12">${on ? '☁ Conectado como <b>' + esc(ses.user.email) + '</b>' : 'Não conectado — a conexão acontece no próximo login de um usuário provisionado no Supabase.'} · Último envio: ${meta.last_push ? esc(fmtDateTime(meta.last_push)) : '—'} · Última restauração: ${meta.last_pull ? esc(fmtDateTime(meta.last_pull)) : '—'}</div>
+        <h2 class="mt16">Instalação (uma única vez por projeto)</h2>
+        <ol class="hint"><li>No <b>SQL Editor</b> do Supabase, execute o script <code>sql/setup-supabase.sql</code> — cria a tabela <code>app_state</code> com RLS: somente usuários autenticados leem/gravam, <code>anon</code> não acessa e <b>DELETE é negado</b> (RN-003).</li><li>Provisione os usuários do SGQ na autenticação do Supabase (mesmo e-mail/senha) — assistido abaixo ou em Authentication › Users.</li><li>Configure o URL e a chave pública <b>em cada navegador/dispositivo</b> (uma vez por dispositivo) e entre novamente.</li></ol>
+        <div class="form-grid mt8">${field('Chave secreta de administrador (opcional — só neste navegador, nunca sincronizada; usada para provisionar usuários)', `<input type="password" name="sb_admin" value="" placeholder="sb_secret_…" autocomplete="off">`)}</div>
+        <div class="alert warn mt8">A chave secreta do projeto <b>nunca</b> deve ser enviada aos dados ou exposta em outros dispositivos. Sem ela, crie os usuários direto no dashboard (Authentication › Users › Add user, marcando "auto confirm").</div>
+        <div class="row mt8"><button class="btn" id="sb-admin-save">Salvar chave de administrador</button><button class="btn" id="sb-prov">👤 Provisionar usuários (senha padrão de instalação)</button></div></div>`;
+      const q = (n) => b.querySelector(`[name=${n}]`).value.trim();
+      b.querySelector('#sb-save').onclick = async () => { try { if (!can('admin', 'E')) throw new AppError('Apenas o RT configura a nuvem.'); if (!q('sb_url') || !q('sb_anon')) throw new AppError('Informe o URL do projeto e a chave pública.'); Cloud.saveCfg(q('sb_url'), q('sb_anon')); await Cloud.testConnection(); toast('☁ Nuvem configurada e respondendo (tabela app_state OK).', 'ok', 6000); render('nuvem'); } catch (e) { toast(e.message, 'err', 8000); } };
+      const sync = b.querySelector('#sb-sync'); if (sync) sync.onclick = async () => { try { await Cloud.push(true); render('nuvem'); } catch (e) { toast(e.message, 'err', 8000); } };
+      const pull = b.querySelector('#sb-pull'); if (pull) pull.onclick = async () => { try { const row = await Cloud.pull(); if (!row || !(row.data || {}).users) throw new AppError('Nada salvo na nuvem ainda.'); if (await confirmDlg('Substituir os dados deste navegador pela versão da nuvem (' + row.data.users.length + ' usuários, atualizada em ' + fmtDateTime(row.updated_at) + ')?', { title: 'Restaurar da nuvem', yes: 'Restaurar', no: 'Cancelar' })) { await Cloud.adopt(row); toast('☁ Dados restaurados da nuvem.', 'ok'); } } catch (e) { toast(e.message, 'err', 8000); } };
+      const out = b.querySelector('#sb-out'); if (out) out.onclick = async () => { await Cloud.signOut(); toast('Sessão da nuvem encerrada neste navegador.', 'ok'); render('nuvem'); };
+      b.querySelector('#sb-admin-save').onclick = () => { const v = q('sb_admin'); if (v) { localStorage.setItem(Cloud.admKey, v); toast('Chave de administrador salva somente neste navegador.', 'ok'); } else { localStorage.removeItem(Cloud.admKey); toast('Chave de administrador removida.', 'ok'); } b.querySelector('[name=sb_admin]').value = ''; };
+      b.querySelector('#sb-prov').onclick = async () => { try { if (!Cloud.enabled()) throw new AppError('Configure o URL e a chave pública antes.'); if (!Cloud.adminKey()) throw new AppError('Salve a chave de administrador primeiro.'); const feitos = [], erros = []; for (const usr of DB.state.users.filter((x) => x.is_active && x.role !== 'AUDITOR')) { try { await Cloud.adminCreateUser(usr.email, DEMO_PASSWORD, { full_name: usr.full_name, app_role: usr.role }); feitos.push(usr.email); } catch (e) { erros.push(usr.email + ': ' + (e.message || e).slice(0, 60)); } } audit('settings', 'cloud', null, null, { provisioned: feitos.length }, 'Usuários provisionados no Supabase (senha padrão de instalação)'); toast('☁ ' + feitos.length + ' usuário(s) provisionado(s) com a senha padrão de instalação (' + DEMO_PASSWORD + ') — troque as senhas após o primeiro acesso.' + (erros.length ? ' Falhas: ' + erros.slice(0, 3).join(' | ') : ''), erros.length ? 'warn' : 'ok', 9000); } catch (e) { toast(e.message, 'err', 8000); } };
+    }
     else { b.innerHTML = `<div class="card"><h2>Ambientes e backup (RNF-007, RNF-008)</h2><p class="hint">Ambiente atual: ${badge(cfg.env, 'purple')} — o rótulo aparece no topo e não pode ser alterado sem registro na trilha. Os dados ficam no navegador (IndexedDB); exporte backups regularmente (retenção recomendada mínima: ${cfg.retention_years} anos para registros regulados).</p><div class="row mt8"><button class="btn primary" id="exp">⬇ Exportar backup completo (JSON)</button><label class="btn">📂 Restaurar de backup<input type="file" id="imp" accept=".json" hidden></label></div><div class="row mt12"><h3>Caixa de saída de e-mails (canal)</h3></div><table class="tbl"><thead><tr><th>Data</th><th>Para</th><th>Assunto</th><th>Situação</th></tr></thead><tbody>${s.email_outbox.slice(-15).reverse().map((e) => `<tr><td>${esc(fmtDateTime(e.created_at))}</td><td>${esc(e.to || '—')}</td><td>${esc(e.subject)}</td><td>${badge('registrado (SMTP no deploy)', 'gray')}</td></tr>`).join('') || '<tr><td class="empty" colspan="4">Nenhum e-mail registrado.</td></tr>'}</tbody></table></div>`;
       b.querySelector('#exp').onclick = async () => { const files = {}; for (const k of await idb.keys('files')) files[k] = await fileStore.dataURL(k); const blob = new Blob([JSON.stringify({ app: 'SGQ-Moderat', version: 2, exported_at: nowUTC(), state: s, files }, null, 2)], { type: 'application/json' }); downloadBlob(blob, 'SGQ_Moderat_backup_' + todayISO() + '.json'); audit('export', 'backup', null, null, { size: blob.size }, 'Backup exportado'); };
       b.querySelector('#imp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (!(await confirmDlg('Restaurar substitui TODOS os dados atuais pelos do backup. Continuar?', { danger: true, yes: 'Restaurar' }))) return; try { const j = JSON.parse(await f.text()); if (!j.state || !j.state.meta) throw new Error('Arquivo inválido'); await DB.tx(() => { DB.state = j.state; if (!DB.state.controlled_copies) DB.state.controlled_copies = []; audit('import', 'backup', null, null, { exported_at: j.exported_at }, 'Backup restaurado'); }); for (const [k, v] of Object.entries(j.files || {})) { const bin = atob(v.split(',')[1]); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); await idb.set('files', k, new Blob([arr])); } toast('Backup restaurado.', 'ok'); renderShell(); } catch (err) { toast('Backup inválido: ' + err.message, 'err'); } }; }
@@ -5680,7 +5865,7 @@ async function boot() {
     if (!DB.state.controlled_copies) DB.state.controlled_copies = [];
     if (!DB.state.event_occurrences) DB.state.event_occurrences = [];
     Auth.init();
-    if (Auth.session && !Auth.expired()) { renderShell(); return; }
+    if (Auth.session && !Auth.expired()) { renderShell(); if (typeof Cloud !== "undefined") Cloud.bootstrap(); return; }
     if (Auth.session) Auth.logout('Sessão expirada');
     renderLogin();
   } catch (e) {
@@ -5699,7 +5884,7 @@ function renderLogin(msg) {
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}
       <div class="mt16"><b>Acesso de auditor externo</b> <small class="muted">(somente leitura, com validade)</small><div class="row mt8"><input type="text" id="li-code" placeholder="Código (ex.: AUD-XXXXXXXX)"><button class="btn" id="li-aud">Entrar como auditor</button></div></div>
-      <p class="hint mt12">Sessão expira após ${S().session_timeout_min} min de inatividade. Dados armazenados localmente neste navegador (IndexedDB) — exporte backups em Configurações.</p></div></div><button id="li-theme" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro" style="position:fixed;top:14px;right:14px;z-index:20;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button></div>`;
+      <p class="hint mt12">Sessão expira após ${S().session_timeout_min} min de inatividade. Dados armazenados localmente neste navegador (IndexedDB) — exporte backups em Configurações.${typeof Cloud !== "undefined" && Cloud.enabled() ? '<br>☁ Persistência em nuvem configurada: os dados sincronizam com o Supabase ao entrar.' : ''}</p></div></div><button id="li-theme" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro" style="position:fixed;top:14px;right:14px;z-index:20;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button></div>`;
   const go = async () => { try { await Auth.login(main().email.value, main().pw.value); renderShell(); toast('Bem-vindo, ' + Auth.current().first_name + '!', 'ok'); } catch (e) { toast(e.message, 'err'); } };
   const main = () => ({ email: document.getElementById('li-email'), pw: document.getElementById('li-pw') });
   document.getElementById('li-go').onclick = go; document.getElementById('li-pw').addEventListener('keydown', (e) => e.key === 'Enter' && go());

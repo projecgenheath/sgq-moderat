@@ -201,6 +201,7 @@ const Auth = {
     const h = await hashSecret(secret, u.salt);
     if (h !== u.password_hash) { audit('login.failed', 'users', u.id, null, null, 'Senha inválida'); throw new AppError('Senha incorreta.', 401); }
     this.start({ user_id: u.id }); audit('login', 'users', u.id, null, null, 'Acesso via senha');
+    if (typeof Cloud !== "undefined" && Cloud.enabled()) Cloud.onAppLogin(u.email, secret).then((ses) => { if (ses) Cloud.bootstrap(); }).catch(() => {});
   },
   async loginTemp(code) {
     const t = DB.state.temp_access.find((x) => x.active && x.code === String(code || '').trim().toUpperCase());
@@ -212,7 +213,7 @@ const Auth = {
   remaining() { if (!this.session) return null; return Math.max(0, (S().session_timeout_min * 60000) - (Date.now() - (this.session.last_activity || 0))); },
   touch() { if (this.session) { this.session.last_activity = Date.now(); try { localStorage.setItem('sgq_session', JSON.stringify(this.session)); } catch (e) {} } },
   expired() { if (!this.session) return true; const min = S().session_timeout_min || 30; return Date.now() - this.session.last_activity > min * 60000; },
-  logout(reason) { if (this.session && this.session.user_id) audit('logout', 'users', this.session.user_id, null, null, reason || ''); this.session = null; try { localStorage.removeItem('sgq_session'); } catch (e) {}; }
+  logout(reason) { if (this.session && this.session.user_id) audit('logout', 'users', this.session.user_id, null, null, reason || ''); this.session = null; try { localStorage.removeItem('sgq_session'); } catch (e) {}; if (typeof Cloud !== "undefined") Cloud.signOut().catch(() => {}); }
 };
 
 /* ---------- Assinatura eletrônica ---------- */

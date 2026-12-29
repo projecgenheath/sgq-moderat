@@ -3,8 +3,18 @@
 Casos de aceite da **Seção 13** do PRD, mapeados para a implementação e para as
 evidências automatizadas. Executados em Chromium headless (Playwright) sobre o
 build `SGQ-Moderat.html`, em 29/12/2026 — resultado: **smoke 76/76, fluxos 43/43,
-pré-visualização 8/8, mobile 108/108, extração local OK, banco de dados 27/27,
+pré-visualização 8/8, mobile 108/108, nuvem 12/12, extração local OK, banco de dados 27/27,
 contrato Zod OK** (0 falhas).
+
+## Nuvem (Supabase) — persistência multi-dispositivo (12/12)
+
+Servidor simulado do REST/Auth do Supabase em localhost + dois "dispositivos" (contextos de
+navegador independentes): configuração por dispositivo e teste de tabela → autenticação do
+usuário ao entrar → **primeiro envio** do workspace (7 usuários, 10 equipamentos, 5 documentos) →
+sincronização **automática** de alteração local (debounce) → **restauração automática** em
+dispositivo novo (incluindo a edição feita no outro) → logout encerra a sessão da nuvem.
+A trava otimista por `updated_at` e o conflito entre dispositivos são exercitados pelo mock
+(PATCH com filtro `updated_at=eq.` retorna vazio ⇒ conflito).
 
 ## Mobile (celular) — auditoria automatizada
 
@@ -52,6 +62,9 @@ python3 scripts/test_preview.py
 
 # 7) Auditoria mobile (emulação de toque em 393px e 320px: overflow, alvos, fontes, modal, QR)
 python3 scripts/test_mobile.py
+
+# 8) Nuvem (Supabase) com servidor simulado: configuração, autenticação, envio, restauração
+python3 scripts/test_supabase.py
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT

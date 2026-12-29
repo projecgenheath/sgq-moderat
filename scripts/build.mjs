@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const src = join(root, 'src');
-const ORDER = ['vendor/qrcode.js', 'core.js', 'ui.js', 'pdf.js', 'parsers.js', 'ai.js', 'ingestion.js', 'seed.js', 'domain.js', 'page_meudia.js', 'page_ingestao.js', 'page_documentos.js', 'page_agenda.js', 'page_formularios.js', 'page_equip.js', 'page_producao.js', 'page_fornecedores_treinamentos.js', 'page_nc.js', 'page_reclamacoes_auditorias.js', 'page_kpis_dossie.js', 'page_admin.js', 'app.js'];
+const ORDER = ['vendor/qrcode.js', 'core.js', 'supabase.js', 'ui.js', 'pdf.js', 'parsers.js', 'ai.js', 'ingestion.js', 'seed.js', 'domain.js', 'page_meudia.js', 'page_ingestao.js', 'page_documentos.js', 'page_agenda.js', 'page_formularios.js', 'page_equip.js', 'page_producao.js', 'page_fornecedores_treinamentos.js', 'page_nc.js', 'page_reclamacoes_auditorias.js', 'page_kpis_dossie.js', 'page_admin.js', 'app.js'];
 const css = readFileSync(join(src, 'style.css'), 'utf8');
 const js = ["'use strict';", ...ORDER.map((f) => `/* ===== ${f} ===== */\n` + readFileSync(join(src, f), 'utf8'))].join('\n');
 const html = `<!DOCTYPE html>
@@ -33,7 +33,7 @@ ${js}
 </body>
 </html>
 `;
-const out = process.argv[2] || join(root, 'index.html');
+const out = process.argv[2] || join(root, 'SGQ-Moderat.html');
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, html);
 const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(0);

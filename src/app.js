@@ -11,7 +11,7 @@ async function boot() {
     if (!DB.state.controlled_copies) DB.state.controlled_copies = [];
     if (!DB.state.event_occurrences) DB.state.event_occurrences = [];
     Auth.init();
-    if (Auth.session && !Auth.expired()) { renderShell(); return; }
+    if (Auth.session && !Auth.expired()) { renderShell(); if (typeof Cloud !== "undefined") Cloud.bootstrap(); return; }
     if (Auth.session) Auth.logout('Sessão expirada');
     renderLogin();
   } catch (e) {
@@ -30,7 +30,7 @@ function renderLogin(msg) {
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}
       <div class="mt16"><b>Acesso de auditor externo</b> <small class="muted">(somente leitura, com validade)</small><div class="row mt8"><input type="text" id="li-code" placeholder="Código (ex.: AUD-XXXXXXXX)"><button class="btn" id="li-aud">Entrar como auditor</button></div></div>
-      <p class="hint mt12">Sessão expira após ${S().session_timeout_min} min de inatividade. Dados armazenados localmente neste navegador (IndexedDB) — exporte backups em Configurações.</p></div></div><button id="li-theme" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro" style="position:fixed;top:14px;right:14px;z-index:20;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button></div>`;
+      <p class="hint mt12">Sessão expira após ${S().session_timeout_min} min de inatividade. Dados armazenados localmente neste navegador (IndexedDB) — exporte backups em Configurações.${typeof Cloud !== "undefined" && Cloud.enabled() ? '<br>☁ Persistência em nuvem configurada: os dados sincronizam com o Supabase ao entrar.' : ''}</p></div></div><button id="li-theme" class="icon-btn" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro" style="position:fixed;top:14px;right:14px;z-index:20;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button></div>`;
   const go = async () => { try { await Auth.login(main().email.value, main().pw.value); renderShell(); toast('Bem-vindo, ' + Auth.current().first_name + '!', 'ok'); } catch (e) { toast(e.message, 'err'); } };
   const main = () => ({ email: document.getElementById('li-email'), pw: document.getElementById('li-pw') });
   document.getElementById('li-go').onclick = go; document.getElementById('li-pw').addEventListener('keydown', (e) => e.key === 'Enter' && go());

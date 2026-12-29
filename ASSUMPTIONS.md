@@ -94,6 +94,7 @@ decidido, **por que**, **como alterar** e se envolve alguma regra regulatória.
 | F7 | **Backup (RNF-007)**: exportação/importação JSON completa na aplicação; em produção, backups automáticos do Supabase com retenção configurável (o PRD "recomenda" ≥ 5 anos — a política final é decisão da empresa). | Supabase dashboard. |
 | F8 | **Validação de software (RNF-008)**: ambientes `desenvolvimento/homologacao/producao` em Configurações; evidências de testes em `tests/plano-testes.md` e roteiros `scripts/test_*.py|.mjs`. | — |
 | F9 | **Criptografia em repouso e TLS** são fornecidos pelo provedor de nuvem em produção; a demonstração local não criptografa o IndexedDB. | — |
+| F10 | **Nuvem opcional (Supabase) no app de arquivo único**: o workspace completo sincroniza como um documento JSON (`app_state`, RLS authenticated-only, DELETE negado) com autenticação por usuário (mesmo e-mail/senha do SGQ, provisionada via chave de administrador opcional e local). A chave pública (anon) fica na configuração por dispositivo; a chave **secreta** nunca é sincronizada nem exposta. Anexos não são sincronizados. Modelo completo multiusuário = pacote de produção (Next.js + 46 tabelas). | Configurações › ☁ Nuvem; `sql/setup-supabase.sql` |
 
 ## 7. Itens deliberadamente não feitos (e por quê)
 

@@ -115,6 +115,32 @@ anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
 - Tabelas com contagem de registros, paginação (25/página), busca, ordenação e colunas configuráveis.
 - Acessibilidade: foco visível, rótulos ARIA, alvos de toque maiores, suporte a `prefers-reduced-motion`.
 
+## 3.12) ☁ Nuvem (Supabase) — persistência multi-dispositivo
+O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
+Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
+dispositivos e sobrevivem à limpeza do navegador. Cada usuário autentica na nuvem com o
+**mesmo e-mail/senha** do SGQ (Supabase Auth); `anon` não acessa nada e **DELETE é negado** (RN-003).
+
+**Instalação (uma vez por projeto):**
+1. Execute `sql/setup-supabase.sql` no SQL Editor do Supabase;
+2. Provisione os usuários (mesmo e-mail/senha): botão "Provisionar usuários" em
+   Configurações › ☁ Nuvem (com a chave secreta de administrador, opcional e só no navegador do RT)
+   ou em Authentication › Users;
+3. Em **cada dispositivo**, informe o URL do projeto e a chave pública (anon) em
+   Configurações › ☁ Nuvem e entre novamente.
+
+**Comportamento:** ao entrar, o app conecta à nuvem e sincroniza; dispositivo novo **restaura
+automaticamente** os dados; cada alteração salva sobe para a nuvem (atraso curto); se outro
+dispositivo gravou antes, o app avisa o conflito e pergunta o que fazer (trava otimista por
+`updated_at`); logout encerra a sessão da nuvem. Sem conexão, o app continua 100% funcional
+offline (IndexedDB) e sincroniza quando voltar. **Limitações:** anexos (PDF/fotos) continuam
+locais por dispositivo (sincronize via backup exportar/restaurar); sincronização é do workspace
+completo, não registro a registro — para o modelo multiusuário completo (46 tabelas, RLS por
+linha), use o pacote de produção (Next.js + migrations).
+**Testes:** `python3 scripts/test_supabase.py` — 12 verificações com servidor simulado
+(configuração, autenticação, primeiro envio, sincronização automática, restauração em
+dispositivo novo, logout) — 12/12.
+
 ## 3.11) Mobile corrigido e auditado (393px e 320px)
 - **Zero de rolagem lateral** em todas as telas (a página inteira rolava de lado no celular por causa
   da trilha `1fr` do grid; agora `minmax(0,1fr)` + `min-width:0` — tabelas largas rolam dentro do
