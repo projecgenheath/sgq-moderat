@@ -182,7 +182,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.3 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.4 · ALCOA+</div></aside>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
       <div class="ws"><b>${esc(COMPANY.name)}</b><small>Workspace · AFE ${esc(COMPANY.afe)}</small></div>
