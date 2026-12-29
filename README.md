@@ -28,8 +28,8 @@ Trilha de auditoria ALCOA+ imutável · Tema claro/escuro · Backup/Restauraçã
 Funciona offline; os dados ficam no navegador (IndexedDB). Na tela de acesso use a senha de
 demonstração `Moderat@2026` (conta do RT) e clique em **"Carregar conjunto de demonstração"**.
 
-**Opção 2 — GitHub Pages:** Settings → Pages → Deploy from a branch → `main` / (root).
-O `index.html` na raiz publica o app em `https://<usuario>.github.io/sgq-moderat/`.
+**Opção 2 — GitHub Pages (já ativo):** o app também está publicado em
+<https://projecgenheath.github.io/sgq-moderat/> (Settings → Pages → Deploy from a branch → `main` / root).
 
 ## Estrutura
 
