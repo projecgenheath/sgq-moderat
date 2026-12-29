@@ -182,10 +182,36 @@ async function createNC({ origin_type, description, severity, equipment_id, batc
   return nc;
 }
 const capasOpen = () => DB.state.capas.filter((c) => !['closed'].includes(c.status));
-async function closeCapa(capa, evidence, signature) {
-  if (!evidence || !evidence.trim()) throw new AppError('Encerramento bloqueado (RN-011): preencha a evidência objetiva da Verificação de Eficácia antes de concluir a CAPA.');
+async function checkOverdueOrdersForNC() {
+  const s = DB.state; if (!s || !Auth.current()) return 0;
+  const today = todayISO(); let created = 0;
+  const plans = (s.equipment_maintenance_plans || []).filter((p) => p.is_applicable !== false && p.interval_days > 0 && p.next_due_at && p.next_due_at < today);
+  for (const pl of plans) {
+    const eq = by(s.equipment, pl.equipment_id);
+    if (!eq || eq.is_active === false || eq.status === 'Inativo') continue;
+    const key = `auto_overdue:${pl.id}:${pl.next_due_at}`;
+    const exists = (s.non_conformities || []).some((n) => n.notes === key);
+    if (exists) continue;
+    const sev = (pl.maintenance_type === 'calibration' || pl.maintenance_type === 'thermal_check') ? 'Crítica' : 'Alta';
+    await createNC({
+      origin_type: 'Equipamento',
+      description: `Ordem de execução vencida: ${eq.tag_code} (${eq.name}) — ${planLabel(pl)} venceu em ${fmtDate(pl.next_due_at)}.`,
+      severity: sev,
+      equipment_id: eq.id,
+      source: key
+    });
+    created++;
+  }
+  return created;
+}
+async function closeCapa(capa, evidence, signature, justification, correctionPlan) {
+  const j = String(justification || '').trim();
+  const cp = String(correctionPlan || '').trim();
+  if (!j) throw new AppError('Encerramento bloqueado: escreva a Justificativa da NC antes de fechar.');
+  if (!cp) throw new AppError('Encerramento bloqueado: escreva o Plano de correção que foi feito antes de fechar.');
+  const ev = String(evidence || '').trim() || `Justificativa: ${j} | Plano de correção: ${cp}`;
   if (!capa.efficacy_due_date || todayISO() < capa.efficacy_due_date) { /* verificação pode ser antecipada com justificativa, mas a data prevista é registrada */ }
-  await DB.tx(() => { capa.status = 'closed'; capa.efficacy_verified_at = nowUTC(); capa.efficacy_evidence = evidence.trim(); capa.closed_signature_id = signature.id; const nc = by(DB.state.non_conformities, capa.nc_id); if (nc) { nc.status = 'closed'; nc.closed_by = Auth.current().id; nc.closed_at = nowUTC(); nc.efficacy_verified_at = nowUTC(); nc.efficacy_evidence = evidence.trim(); audit('close', 'non_conformities', nc.id, { status: 'verifying' }, { status: 'closed' }, 'NC encerrada após verificação de eficácia'); } audit('esign', 'capas', capa.id, null, { hash: signature.content_sha256, evidence }, 'CAPA encerrada com eficácia verificada'); });
+  await DB.tx(() => { capa.status = 'closed'; capa.efficacy_verified_at = nowUTC(); capa.efficacy_evidence = ev; capa.closed_signature_id = signature.id; const nc = by(DB.state.non_conformities, capa.nc_id); if (nc) { nc.status = 'closed'; nc.closed_by = Auth.current().id; nc.closed_at = nowUTC(); nc.efficacy_verified_at = nowUTC(); nc.efficacy_evidence = ev; nc.justification = j; nc.correction_plan = cp; audit('close', 'non_conformities', nc.id, { status: 'verifying' }, { status: 'closed', justification: j, correction_plan: cp }, 'NC encerrada com justificativa e plano de correção'); } audit('esign', 'capas', capa.id, null, { hash: signature.content_sha256, evidence: ev, justification: j, correction_plan: cp }, 'CAPA encerrada com justificativa e plano de correção'); });
 }
 
 /* ---------- Reclamações / Tecnovigilância (RF-035 a RF-037, RN-012) ---------- */

@@ -54,7 +54,7 @@ function registerMaintenanceUI(eq, type) {
   } });
 }
 Routes.equipamentos = { module: 'equipamentos', render: async (p, q, main) => {
-  require('equipamentos', 'V'); if (typeof Cloud !== 'undefined') Cloud.pullIfNewer(); const s = DB.state; const readOnly = !can('equipamentos', 'C'); const types = allMaintenanceTypes();
+  require('equipamentos', 'V'); if (typeof Cloud !== 'undefined') Cloud.pullIfNewer(); if (typeof checkOverdueOrdersForNC === 'function') await checkOverdueOrdersForNC(); const s = DB.state; const readOnly = !can('equipamentos', 'C'); const types = allMaintenanceTypes();
   const filt = { dept: q.dept || '', status: q.status || 'Ativo' }; let rows = s.equipment.filter((e) => e.is_active !== false && (!filt.dept || e.department === filt.dept) && (!filt.status || e.status === filt.status)); const depts = [...new Set(s.equipment.map((e) => e.department).filter(Boolean))];
   const cellHTML = (eq, type) => { const c = equipmentCell(eq, type[0]); return `<span class="cell ${c.st}" title="Última: ${c.last} · Próxima: ${c.next}" data-eq="${eq.id}" data-t="${type[0]}"><span class="st">${STATUS_LABEL[c.st] || '—'}</span><small>${c.st === 'na' ? '' : c.next !== '—' ? c.next.slice(0, 5) : ''}</small></span>`; };
   const counts = { warn: 0, late: 0 }; rows.forEach((e) => types.forEach((t) => { const st = equipmentCell(e, t[0]).st; if (st === 'warn') counts.warn++; if (st === 'late') counts.late++; }));
