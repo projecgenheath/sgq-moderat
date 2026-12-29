@@ -4,7 +4,7 @@ Sistema completo de gestão da qualidade para a **Moderat Confecções Ltda.** (
 e vestimentas de compressão pós-cirúrgicas — produtos médicos, AFE 8.17664-2), construído a
 partir do PRD Técnico v2.0 e alinhado à **RDC Anvisa 665/2022**.
 
-**Demonstração online:** *(link da publicação)*
+**Demonstração online:** <https://sgq-moderat-vx4q.zai-ai.site> — senha de demonstração `Moderat@2026` (conta do RT); no "Meu Dia" clique em "Carregar conjunto de demonstração".
 
 ## O que é
 
