@@ -522,5 +522,102 @@ await check('regras de merge: job ativo, status avançado, cancelamento, upload 
   assert.equal(info2.state.settings.ai.model, 'm2');
 });
 
+await check('aba antiga com estado anterior não desfaz reparo de job/upload na nuvem nem ressuscita itens removidos', async () => {
+  const base = makeBase();
+  base.extraction_jobs = [
+    { id: 'jobFix', upload_id: 'upFix', job_version: 1, status: 'ready_review', progress_pct: 100, step: 'Aguardando revisão', diff_mode: true, items_ids: ['old-meta', 'old-rem'], item_stats: { total: 2, added: 1, removed: 1, modified: 0 }, warnings: ['Código POP-000 não aparece no documento'], structured_output_json: { document_metadata: { code: 'POP-000', title: 'Ajustes de malhas pós cirúrgicas no pós-venda', confidence: 0.7 } }, created_at: '2026-12-29T14:49:00.000Z', finished_at: '2026-12-29T14:55:00.000Z' },
+    { id: 'jobDone', upload_id: 'upDone', job_version: 1, status: 'approved', progress_pct: 100, step: 'Aprovado', diff_mode: true, items_ids: ['done-meta'], item_stats: { total: 1, added: 1, removed: 0, modified: 0 }, warnings: ['Código POP-000 não aparece no documento'], structured_output_json: { document_metadata: { code: 'POP-000', title: 'Revisão gerencial', confidence: 0.65 } }, created_at: '2026-12-29T14:49:10.000Z', finished_at: '2026-12-29T14:56:00.000Z' }
+  ];
+  base.document_uploads = [
+    { id: 'upFix', upload_status: 'ready_review', original_filename: 'POP-021 - Ajuste de Malha Pós-Cirúrgica no Pós-Venda - R02.docx', detected_doc_code: 'RQ-033', created_at: '2026-12-29T14:48:00.000Z' },
+    { id: 'upDone', upload_status: 'approved', original_filename: 'POP-001 - Revisão Gerencial - R02.docx', detected_doc_code: 'RQ-002', created_at: '2026-12-29T14:48:10.000Z' }
+  ];
+  base.extracted_items = [
+    { id: 'old-meta', job_id: 'jobFix', item_type: 'metadata', diff_type: 'new', review_status: 'approved', proposed_payload: { code: 'POP-000' } },
+    { id: 'old-rem', job_id: 'jobFix', item_type: 'routine', diff_type: 'removed', review_status: 'pending', proposed_payload: { title: 'Antigo removido' } },
+    { id: 'done-meta', job_id: 'jobDone', item_type: 'metadata', diff_type: 'new', review_status: 'approved', proposed_payload: { code: 'POP-000' } }
+  ];
+  reset([{ workspace: 'moderat', data: base, updated_at: TS0 }]);
+  ctx.DB.state = clone(base);
+  Cloud._rememberBase(TS0, base); Cloud.setMeta({ base_ts: TS0 });
+  // Aba antiga: nada mudou em jobs/uploads/itens, mas há uma alteração local pendente em outro lugar.
+  ctx.DB.state.ai_usage.push({ id: 'u-local-aba-antiga', created_at: '2026-12-29T15:00:10.000Z' });
+  Cloud._dirty = true;
+  // Reparo autorizado gravado direto na nuvem enquanto a aba antiga continua aberta.
+  const row = server.rows.get('moderat'); const srv = row.data;
+  srv.ai_usage.push({ id: 'u-srv', created_at: '2026-12-29T15:00:05.000Z' });
+  const jf = srv.extraction_jobs.find((j) => j.id === 'jobFix');
+  jf.diff_mode = false; jf.items_ids = ['new-meta', 'new-ev']; jf.item_stats = { total: 2, added: 2, removed: 0, modified: 0 };
+  jf.warnings = ['Código POP-000 não é o código próprio do documento; usado o código do arquivo (POP-021).'];
+  jf.structured_output_json = { document_metadata: { code: 'POP-021', title: 'Ajuste de Malha Pós-Cirúrgica no Pós-Venda', confidence: 0.55 } };
+  const jd = srv.extraction_jobs.find((j) => j.id === 'jobDone');
+  jd.warnings = ['Código corrigido no reparo: POP-000 → POP-001.'];
+  jd.structured_output_json = { document_metadata: { code: 'POP-001', title: 'Revisão Gerencial', confidence: 0.65 } };
+  srv.document_uploads.find((u) => u.id === 'upFix').detected_doc_code = 'POP-021';
+  srv.document_uploads.find((u) => u.id === 'upDone').detected_doc_code = 'POP-001';
+  srv.extracted_items = srv.extracted_items.filter((i) => !['old-meta', 'old-rem', 'done-meta'].includes(i.id)).concat([
+    { id: 'new-meta', job_id: 'jobFix', item_type: 'metadata', diff_type: 'new', review_status: 'pending', proposed_payload: { code: 'POP-021' } },
+    { id: 'new-ev', job_id: 'jobFix', item_type: 'event_trigger', diff_type: 'new', review_status: 'pending', proposed_payload: { title: 'Novo evento' } },
+    { id: 'done-meta', job_id: 'jobDone', item_type: 'metadata', diff_type: 'new', review_status: 'approved', proposed_payload: { code: 'POP-001' } }
+  ]);
+  const ts1 = server.nextTs(); row.updated_at = ts1;
+
+  const r = await Cloud.push(true);
+  assert.equal(r, true);
+  const pushed = server.rows.get('moderat').data;
+  const pj = pushed.extraction_jobs.find((j) => j.id === 'jobFix');
+  assert.equal(pj.structured_output_json.document_metadata.code, 'POP-021', 'job em revisão não volta para POP-000');
+  assert.equal(pj.structured_output_json.document_metadata.confidence, 0.55);
+  assert.equal(pj.diff_mode, false); assert.deepEqual(pj.items_ids, ['new-meta', 'new-ev']);
+  assert.deepEqual(pj.item_stats, { total: 2, added: 2, removed: 0, modified: 0 });
+  assert.equal(pj.warnings[0], 'Código POP-000 não é o código próprio do documento; usado o código do arquivo (POP-021).');
+  assert.equal(pushed.extraction_jobs.find((j) => j.id === 'jobDone').structured_output_json.document_metadata.code, 'POP-001');
+  assert.equal(pushed.document_uploads.find((u) => u.id === 'upFix').detected_doc_code, 'POP-021');
+  assert.equal(pushed.document_uploads.find((u) => u.id === 'upDone').detected_doc_code, 'POP-001');
+  assert.deepEqual(pushed.extracted_items.map((i) => i.id).sort(), ['done-meta', 'new-ev', 'new-meta'], 'itens antigos removidos não voltam misturados aos novos');
+  assert.ok(pushed.ai_usage.some((x) => x.id === 'u-local-aba-antiga'));
+  assert.ok(pushed.ai_usage.some((x) => x.id === 'u-srv'));
+  assert.ok(ctx.DB.state.extracted_items.every((i) => !['old-meta', 'old-rem'].includes(i.id)));
+  assert.equal(ctx.DB.state.extraction_jobs.find((j) => j.id === 'jobFix').structured_output_json.document_metadata.code, 'POP-021');
+});
+
+await check('aprovação local em aba antiga mantém metadados reparados da nuvem no mesmo job', async () => {
+  const base = makeBase();
+  base.extraction_jobs = [
+    { id: 'jobFix', upload_id: 'upFix', job_version: 1, status: 'ready_review', progress_pct: 100, step: 'Aguardando revisão', diff_mode: true, items_ids: ['old-meta'], warnings: ['Código POP-000 não aparece no documento'], structured_output_json: { document_metadata: { code: 'POP-000', confidence: 0.7 } }, created_at: '2026-12-29T14:49:00.000Z', finished_at: '2026-12-29T14:55:00.000Z' }
+  ];
+  base.document_uploads = [
+    { id: 'upFix', upload_status: 'ready_review', original_filename: 'POP-021 - Ajuste de Malha - R02.docx', detected_doc_code: 'RQ-033', created_at: '2026-12-29T14:48:00.000Z' }
+  ];
+  base.extracted_items = [{ id: 'old-meta', job_id: 'jobFix', item_type: 'metadata', diff_type: 'new', review_status: 'pending', proposed_payload: { code: 'POP-000' } }];
+  reset([{ workspace: 'moderat', data: base, updated_at: TS0 }]);
+  ctx.DB.state = clone(base);
+  Cloud._rememberBase(TS0, base); Cloud.setMeta({ base_ts: TS0 });
+  const lj = ctx.DB.state.extraction_jobs[0];
+  lj.status = 'approved'; lj.step = 'Aprovado localmente'; lj.finished_at = '2026-12-29T15:00:10.000Z';
+  ctx.DB.state.document_uploads[0].upload_status = 'approved';
+  Cloud._dirty = true;
+  const row = server.rows.get('moderat'); const srv = row.data;
+  const sj = srv.extraction_jobs[0];
+  sj.diff_mode = false; sj.items_ids = ['new-meta']; sj.warnings = ['Código do arquivo usado: POP-021.'];
+  sj.structured_output_json = { document_metadata: { code: 'POP-021', confidence: 0.55 } };
+  srv.document_uploads[0].detected_doc_code = 'POP-021';
+  srv.extracted_items = [{ id: 'new-meta', job_id: 'jobFix', item_type: 'metadata', diff_type: 'new', review_status: 'pending', proposed_payload: { code: 'POP-021' } }];
+  const ts1 = server.nextTs(); row.updated_at = ts1;
+
+  const r = await Cloud.push(true);
+  assert.equal(r, true);
+  const pushed = server.rows.get('moderat').data;
+  const pj = pushed.extraction_jobs[0];
+  assert.equal(pj.status, 'approved', 'andamento local vencedor preservado');
+  assert.equal(pj.step, 'Aprovado localmente');
+  assert.equal(pj.structured_output_json.document_metadata.code, 'POP-021', 'reparo de metadados da nuvem preservado');
+  assert.equal(pj.structured_output_json.document_metadata.confidence, 0.55);
+  assert.equal(pj.diff_mode, false); assert.deepEqual(pj.items_ids, ['new-meta']);
+  assert.equal(pushed.document_uploads[0].upload_status, 'approved');
+  assert.equal(pushed.document_uploads[0].detected_doc_code, 'POP-021');
+  assert.deepEqual(pushed.extracted_items.map((i) => i.id), ['new-meta']);
+});
+
 console.log(`${ok}/${ok} testes de conflito da nuvem OK`);
 process.exit(0);

@@ -30,6 +30,11 @@ const CLOUD_DEFAULTS = Object.freeze({
    um job em andamento ou já concluído localmente nunca regride para um snapshot antigo da nuvem. */
 const CLOUD_JOB_RANK = { queued: 1, processing: 2, failed: 3, ready_review: 4, approved: 5 };
 const CLOUD_UPLOAD_RANK = { queued: 1, failed: 2, ready_review: 3, approved: 4 };
+/* Campos de andamento do job/upload: em conflito de progresso, o lado vencedor manda nesses campos.
+   Os demais campos (metadados extraídos, avisos, vínculo com documento etc.) continuam vindo do merge de 3 vias,
+   para que um reparo feito na nuvem não seja desfeito por uma aba antiga que só mudou o andamento. */
+const CLOUD_JOB_CONTROL_FIELDS = ['status', 'progress_pct', 'step', 'started_at', 'finished_at', 'attempts', 'error_message', 'cancelled_at', 'cancelled_by', 'cancel_reason', 'input_tokens', 'output_tokens', 'ocr_used', 'ocr_quality_score', 'low_pages', 'pages', 'ai_model', 'ai_provider', 'masked_types', 'raw_blocks'];
+const CLOUD_UPLOAD_CONTROL_FIELDS = ['upload_status', 'cancelled_at', 'cancelled_by', 'cancel_reason', 'ocr_used', 'detected_kind'];
 const Cloud = {
   cfgKey: 'sb.cfg', sesKey: 'sb.session', syncKey: 'sb.sync', admKey: 'sb.admin',
   _idbBaseKey: 'cloud_base',
@@ -139,13 +144,20 @@ const Cloud = {
     } catch (e) {}
     return out;
   },
-  _pickJob(l, s, active) {
+  _pickJob(l, s, active, baseRec) {
     const lc = l.status === 'cancelled', sc = s.status === 'cancelled';
     if (lc || sc) {
       if (lc && sc) { const lt = Date.parse(l.cancelled_at || 0) || 0, st = Date.parse(s.cancelled_at || 0) || 0; return st > lt ? 'server' : 'local'; }
       return lc ? 'local' : 'server'; // exclusão da fila prevalece e interrompe o processamento
     }
     if (active && active.has(String(l.id))) return 'local'; // job rodando nesta aba: preserva objeto e progresso
+    // Se só um lado mudou desde a última base, esse lado vence. Isso impede que uma aba antiga
+    // (local igual à base) desfaça um reparo gravado na nuvem só porque o status/empate é igual.
+    if (baseRec) {
+      const lEqB = this._deepEqual(l, baseRec), sEqB = this._deepEqual(s, baseRec);
+      if (lEqB && !sEqB) return 'server';
+      if (!lEqB && sEqB) return 'local';
+    }
     const lr = CLOUD_JOB_RANK[l.status] || 0, sr = CLOUD_JOB_RANK[s.status] || 0;
     if (lr !== sr) return lr > sr ? 'local' : 'server';
     if (l.status === 'processing' && s.status === 'processing') {
@@ -156,40 +168,66 @@ const Cloud = {
     if (lt !== st) return lt > st ? 'local' : 'server';
     return 'local';
   },
-  _pickUpload(l, s, active, localState) {
+  _uploadHasActiveJob(l, active, localState) {
+    try {
+      const jobs = Array.isArray(localState && localState.extraction_jobs) ? localState.extraction_jobs : [];
+      return !!(active && active.size && jobs.some((j) => j && active.has(String(j.id)) && j.upload_id === l.id));
+    } catch (e) { return false; }
+  },
+  _pickUpload(l, s, active, localState, baseRec) {
     const lc = l.upload_status === 'cancelled', sc = s.upload_status === 'cancelled';
     if (lc || sc) {
       if (lc && sc) { const lt = Date.parse(l.cancelled_at || 0) || 0, st = Date.parse(s.cancelled_at || 0) || 0; return st > lt ? 'server' : 'local'; }
       return lc ? 'local' : 'server';
     }
-    try {
-      const jobs = Array.isArray(localState && localState.extraction_jobs) ? localState.extraction_jobs : [];
-      if (active && active.size && jobs.some((j) => j && active.has(String(j.id)) && j.upload_id === l.id)) return 'local';
-    } catch (e) {}
+    if (this._uploadHasActiveJob(l, active, localState)) return 'local';
+    if (baseRec) {
+      const lEqB = this._deepEqual(l, baseRec), sEqB = this._deepEqual(s, baseRec);
+      if (lEqB && !sEqB) return 'server';
+      if (!lEqB && sEqB) return 'local';
+    }
     const lr = CLOUD_UPLOAD_RANK[l.upload_status] || 0, sr = CLOUD_UPLOAD_RANK[s.upload_status] || 0;
     if (lr !== sr) return lr > sr ? 'local' : 'server';
     const lt = this._recTime(l), st = this._recTime(s);
     if (lt !== st) return lt > st ? 'local' : 'server';
     return 'local';
   },
-  _reconcileSyncCollections(merged, localState, remoteState, active) {
+  _reconcileSyncCollections(merged, localState, remoteState, active, baseState) {
     const local = this._outbound(localState || {});
     const remote = this._outbound(remoteState || {});
+    const base = baseState && typeof baseState === 'object' ? this._outbound(baseState) : null;
     ['extraction_jobs', 'document_uploads'].forEach((coll) => {
       const lArr = Array.isArray(local[coll]) ? local[coll] : [];
       const rArr = Array.isArray(remote[coll]) ? remote[coll] : [];
+      const bArr = base && Array.isArray(base[coll]) ? base[coll] : [];
       if (!Array.isArray(merged[coll])) {
         if (lArr.length || rArr.length) merged[coll] = this._clone(rArr); else return;
       }
       const lMap = new Map(lArr.filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
       const rMap = new Map(rArr.filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
+      const bMap = new Map(bArr.filter((x) => x && x.id != null).map((x) => [String(x.id), x]));
       const isJob = coll === 'extraction_jobs';
       merged[coll] = merged[coll].map((item) => {
         if (!item || item.id == null) return item;
-        const id = String(item.id); const l = lMap.get(id), s = rMap.get(id);
+        const id = String(item.id); const l = lMap.get(id), s = rMap.get(id), b = bMap.get(id);
         if (!l || !s) return item; // veio de um só lado
-        const choose = isJob ? this._pickJob(l, s, active) : this._pickUpload(l, s, active, local);
-        return this._clone(choose === 'local' ? l : s);
+        const choose = isJob ? this._pickJob(l, s, active, b) : this._pickUpload(l, s, active, local, b);
+        // Sem base (dispositivo novo/versão antiga) ou em cancelamento/atividade local, preserva a regra tradicional.
+        if (isJob) {
+          if (!b || l.status === 'cancelled' || s.status === 'cancelled' || (active && active.has(String(l.id)))) {
+            return this._clone(choose === 'local' ? l : s);
+          }
+        } else if (!b || l.upload_status === 'cancelled' || s.upload_status === 'cancelled' || this._uploadHasActiveJob(l, active, local)) {
+          return this._clone(choose === 'local' ? l : s);
+        }
+        // Com base nos dois lados: parte do merge de 3 vias (que preserva reparos da nuvem em campos que
+        // esta aba não tocou) e aplica os campos de andamento do lado vencedor, mantendo status/progresso coerentes.
+        const out = this._clone(item);
+        const winner = choose === 'local' ? l : s;
+        (isJob ? CLOUD_JOB_CONTROL_FIELDS : CLOUD_UPLOAD_CONTROL_FIELDS).forEach((k) => {
+          if (this._has(winner, k)) out[k] = this._clone(winner[k]); else delete out[k];
+        });
+        return out;
       });
       // Garante que nenhum job ativo desta aba fique de fora do estado combinado.
       if (isJob && active && active.size) {
@@ -243,7 +281,10 @@ const Cloud = {
     }
     for (const l of local) {
       const id = String(l.id); if (seen.has(id)) continue; seen.add(id);
-      out.push(l); // registro novo deste dispositivo (ou que a nuvem não tem)
+      // Registro que já existia na base e sumiu da nuvem foi removido lá (ex.: reparo autorizado de itens
+      // gerados). Não ressuscitar a cópia antiga desta aba. Registros realmente novos deste dispositivo entram.
+      if (bMap.has(id)) continue;
+      out.push(l);
     }
     return out;
   },
@@ -292,7 +333,7 @@ const Cloud = {
     }
     if (localState && localState.settings && localState.settings.ai_v2) merged.settings.ai_v2 = localState.settings.ai_v2;
     // Jobs/uploads recebem regras próprias (job ativo, cancelamento, avanço de status) depois do merge geral.
-    this._reconcileSyncCollections(merged, localState, remoteState, this._activeJobs());
+    this._reconcileSyncCollections(merged, localState, remoteState, this._activeJobs(), base);
     const changed = !this._deepEqual(merged, remote);
     return { state: merged, changed, conflicts: stats.conflicts };
   },
