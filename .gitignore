@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+*.pyc
+.env
+.zcode-site/
+.zcode-site.json
+tests/evidencias/
+*.log
+.DS_Store

@@ -1,0 +1,162 @@
+# Plano de Testes — SGQ Moderat (CT-001 a CT-018 e requisitos funcionais)
+
+Casos de aceite da **Seção 13** do PRD, mapeados para a implementação e para as
+evidências automatizadas. Executados em Chromium headless (Playwright) sobre o
+build `SGQ-Moderat.html`, em 29/12/2026 — resultado: **smoke 72/72, fluxos 43/43,
+pré-visualização 8/8, extração local OK, banco de dados 27/27, contrato Zod OK** (0 falhas).
+
+## Como executar
+
+```bash
+# 1) Extrator local (Node): amostras .docx/.xlsx → código, título, revisão
+node scripts/test_local.mjs
+
+# 2) Fumaça E2E (rotas, ingestão, diff, RBAC, equipamentos, RQs, FEFO, dossiê)
+python3 scripts/test_smoke.py
+
+# 3) Fluxos complementares (PDF digital, OCR, reprocesso, LGPD, CAPA, NC, auditoria, mudança, Revisão Gerencial, backup)
+python3 scripts/test_flows.py
+
+# 4) Banco de dados real (PostgreSQL embutido temporário): migrations, RLS, trilha, append-only
+python3 scripts/test_sql.py
+
+# 5) Contrato Zod contra saídas reais do extrator
+node scripts/test_zod.cjs
+
+# 6) Pré-visualização com armazenamento bloqueado (iframe/preview de apps)
+python3 scripts/test_preview.py
+```
+
+## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT
+- **Implementação:** `ingestion.js` (runJob: validação → extração → ancoragem → IA → validação/confiança → `ready_review`), `page_ingestao.js` (revisão).
+- **Evidência:** `test_smoke.py` "CT-001 upload POP novo — status ready_review, diff false, code POP-008"; "CT-005 revisão concluída — 0 pendentes"; ativação só ocorre após assinatura do RT (`activateJob` exige `signature`).
+- **Resultado:** PASS.
+
+## CT-002 — RQ em .docx e .xlsx (RQ-022) → FormTemplate JSON válido, orientação, modo rápido
+- **Implementação:** `parsers.js` (docx/xlsx XML), `ai.js` LocalExtractor (campos a partir da legenda/grade), `page_formularios.js` renderizador.
+- **Evidência:** `test_flows.py` "CT-002 RQ .xlsx extraído (modo diff, campos de grade)", "9 campos", "ativação R02→R03 e template único ativo"; `test_local.mjs` RQ-022 (grid batch, landscape); `test_smoke.py` "CT-011 lote em RQ-022" e "1 toque em RQ-033".
+- **Resultado:** PASS.
+
+## CT-003 — PDF escaneado / foto (OCR) → itens de baixa legibilidade em confiança baixa exigindo conferência
+- **Implementação:** `parsers.js` (detecta ausência de texto → `ocrPdf`/`ocrImage` com Tesseract.js, `quality_score`, `low_pages`), `ingestion.js` (confiança reduzida por OCR e marcação `checked` obrigatória).
+- **Evidência:** `test_flows.py` "CT-003 PDF digital com texto (sem OCR)" e "CT-003 foto de POP → OCR → documento reconhecido — qualidade 0,94"; `approve_all()` só aprova após marcar conferência (`[data-check]`) quando exigida.
+- **Resultado:** PASS (OCR depende de CDN — internet).
+
+## CT-004 — Revisão lado a lado, edição inline, rejeição parcial e assinatura em transação única
+- **Implementação:** `page_ingestao.js` (evidência destacada por item, aprovar/editar/rejeitar, "aprovar alta confiança"), `ingestion.js activateJob` (`DB.tx` com rollback: sem pendências, sem baixa sem conferência), `core.js requestSignature`.
+- **Evidência:** `test_smoke.py` "CT-005 ativação R04 (R03 obsoleta + ciências)", "revisão concluída — 0 pendentes"; `test_flows.py` "CT-007 reprocessar preserva versões".
+- **Resultado:** PASS.
+
+## CT-005 — Nova revisão (R04 sobre R03) → modo Diff; R03 obsoleta; histórico intacto; nova ciência
+- **Implementação:** `ingestion.js buildExtractedItems` (diff added/modified/removed via `matchPair`), `activateJob` (RN-002, cópias controladas → `collect`, `training_acknowledgments` pendentes).
+- **Evidência:** `test_smoke.py` "CT-005 upload R04 → diff {26 itens, 16 added, 1 modified}", "R03:obsolete / R04:active / 23 ciências".
+- **Resultado:** PASS.
+
+## CT-006 — Referência cruzada não resolvida e resolução posterior
+- **Implementação:** `unresolved_references` em `activateJob`; resolução automática ao ativar o documento citado; `activeTemplateFor` vincula formulários a rotinas.
+- **Evidência:** `test_smoke.py` "CT-006 referências pendentes criadas — RQ-021←POP-008, RQ-025←POP-010" e "resolução automática — 1 resolvida".
+- **Resultado:** PASS.
+
+## CT-007 — Reprocessamento e falha segura (arquivo protegido/inválido, erro de API)
+- **Implementação:** `validateUpload` (MIME real por bytes mágicos, duplicidade por hash, PDF criptografado recusado), `AIProviderAdapter` (3 tentativas, mensagem em português, nada ativado), `reprocessJob` (nova `job_version`, histórico preservado).
+- **Evidência:** `test_smoke.py` "CT-007 arquivo corrompido rejeitado", "Etapa1 duplicidade (hash) bloqueada"; `test_flows.py` "CT-007 reprocessar → nova versão de job (1→2)", "CT-008 provedor sem declaração é bloqueado".
+- **Resultado:** PASS.
+
+## CT-008 — LGPD: CPF/telefone mascarados antes do provedor; auditoria registra modelo, hash e tokens
+- **Implementação:** `ai.js maskPII` (CPF, telefone, e-mail, nome após "Paciente/Cliente/Responsável", RG), `audit('ai_call', {provider, model, hash, tokens, masked})`.
+- **Evidência:** `test_flows.py` "CT-008 mascaramento LGPD antes do provedor", "5.8 auditoria de uso de IA registra provedor/modelo/hash/tokens".
+- **Resultado:** PASS.
+
+## CT-009 — 1 linha por máquina; manutenções independentes; histórico imutável
+- **Implementação:** `equipment_maintenance_plans` (um plano por tipo, RN-005 recalcula só o plano executado), `equipment_maintenance_logs` append-only, matriz em `page_equip.js`.
+- **Evidência:** `test_smoke.py` "CT-009 planos independentes intactos" (OV.001: limpeza diária alterada, óleo anual e preventiva sem mudança); `test_sql.py` "assinaturas/manutenção append-only".
+- **Resultado:** PASS.
+
+## CT-010 — MOD.001 a 220 °C → alerta vermelho imediato; interdição e NC oferecidas
+- **Evidência:** `test_smoke.py` "CT-010 alerta térmico 220 °C — faixa 197 a 214 °C" e "interdição + NC automática — Interditado|1".
+- **Resultado:** PASS.
+
+## CT-011 — QR no celular, lote em RQ-022 e 1 toque em RQ-033 exigem PIN de 6 dígitos
+- **Implementação:** `page_equip.js` (etiquetas QR, leitura com `BarcodeDetector` + entrada manual), `page_formularios.js` (`batch_grid`, `single_tap`), teclado de PIN em `core.js`.
+- **Evidência:** `test_flows.py` "CT-011 PIN 6 dígitos (operador) lança lote", "RF-030 ciência assinada com PIN", "PIN incorreto é recusado e registrado"; `test_smoke.py` "1 toque pós-venda — 15 registros".
+- **Resultado:** PASS.
+
+## CT-012 — Bloqueio pós-assinatura e retificação (ALCOA+)
+- **Evidência:** `test_smoke.py` "CT-012 bloqueio + retificação — locked=True, 1 retificação" (registro vinculado, original visível, trilha); `test_sql.py` política de update + gatilho `form_submissions_guard`.
+- **Resultado:** PASS.
+
+## CT-013 — RBAC: Operador e Auditor recebem 403; nenhuma rota de DELETE físico
+- **Evidência:** `test_smoke.py` "CT-013 operador → 403 + trilha", "operador: editar equipamento negado, registrar limpeza permitido", "auditor externo somente leitura", "acesso temporário expirado é recusado"; `test_flows.py` "RBAC Diretoria", "RN-003 nenhuma função de exclusão física"; `test_sql.py` "DELETE físico negado mesmo ao RT", "OPERADOR não insere documento", "GQ não ativa aprovação", "Auditor externo não altera dados".
+- **Resultado:** PASS.
+
+## CT-014 — Agenda automática, vencido em vermelho, notificação no "Meu Dia" e por e-mail
+- **Evidência:** `test_smoke.py` "CT-014 agenda gerada — 10 rotinas, 232 execuções, 1 atrasada", rotas `agenda?tab=calendario|anual|eventos`; `test_flows.py` "RN-004 ocorrência vinculada ao POP de origem", `email_outbox` com 2 mensagens na escalada (canal simulado — ver ASSUMPTIONS F1).
+- **Resultado:** PASS (e-mail: caixa de saída registrada; envio SMTP é worker de produção).
+
+## CT-015 — DHR: importação CSV/XLSX cria lotes; FEFO vencido/desordenado bloqueia
+- **Evidência:** `test_smoke.py` "CT-015 pré-visualização válida", "importação de lotes — 4 lotes" (XLSX do ERP); bloqueio FEFO em `domain.js` (ASSUMPTIONS D11).
+- **Resultado:** PASS (importação); regra FEFO implementada e visível na tela de entregas.
+
+## CT-016 — NC → CAPA: impedir encerramento sem evidência de eficácia
+- **Evidência:** `test_flows.py` "RF-033 verificação agendada (RN-011)", "CT-016 encerramento bloqueado sem evidência", "CAPA encerrada com evidência e assinatura do RT"; `test_sql.py` "CAPA fechada sem evidência é recusada".
+- **Resultado:** PASS.
+
+## CT-017 — Reclamação notificável: prazo calculado, alerta fixado no "Meu Dia", RT e Diretoria notificados
+- **Evidência:** `test_smoke.py` "CT-017 regra de prazo não configurada → sem número inventado"; `test_flows.py` "CT-017 reclamação grave → prazo pela regra configurada + escalonamento (2 e-mails)", "alerta fixado na tela da reclamação".
+- **Resultado:** PASS (o número de dias é configuração da empresa — nunca inventado).
+
+## CT-018 — PDF oficial fiel (A4 retrato/paisagem, assinatura, hash) e Dossiê ZIP em 1 clique
+- **Evidência:** `test_smoke.py` "PDF Lista Mestra válido", "CT-018 Dossiê ZIP — 45 arquivos, 7 pastas", "Índice PDF válido"; `test_flows.py` "RF-017 etiquetas QR em PDF", "RF-038 relatório de auditoria (PDF)", "Revisão Gerencial (PDF)"; verificação de parse dos PDFs com pypdf/fitz.
+- **Resultado:** PASS.
+
+## Manutenção corretiva sob demanda (por evento)
+
+- Registrável **em qualquer máquina, mesmo sem plano prévio**: o modal de execução sempre oferece
+  "Manutenção Corretiva (por evento — com OS)"; ao confirmar, o sistema cria o plano "por evento"
+  (sem intervalo, sem próxima data — RN-005 intacto) e grava o registro assinado com nº de OS.
+- Disparadores: botão **"🚑 Registrar corretiva"** na ficha do equipamento, ação **"Abrir chamado
+  corretivo"** na ficha rápida do QR Code e o modal geral de execução (qualquer célula da matriz).
+- A matriz consolidada continua exibindo apenas os tipos **agendados** (corretiva é por evento).
+- Evidências: smoke "QR oferece ação", "corretiva sob demanda: plano 'por evento' criado e registro
+  assinado com OS (OS-7777)", "modal oferece 'Manutenção Corretiva (por evento)'", "ficha tem botão
+  dedicado" e "matriz segue sem coluna de corretiva".
+
+## Refinamentos verificados (tema escuro, tabelas, gráficos, sessão)
+
+| Refinamento | Evidência |
+|-------------|-----------|
+| Tema escuro alternável (topo e login), persistente e seguindo a preferência do sistema | smoke "tema escuro: paleta muda", "persiste após recarregar", "volta ao claro" |
+| Botões acessíveis (aria-label) e foco visível | smoke "botão de tema acessível", "foco visível definido" |
+| Contagem de registros e paginação nas tabelas | smoke "tabelas mostram contagem" |
+| Mini-gráficos de tendência (SVG) nos KPIs + gráfico com cores do tema | smoke "5 sparkline(s)", "cores do tema" |
+| Aviso de sessão 2 min antes de expirar com botão "Continuar sessão" | flows "aviso de sessão", "sessão estendida (≈30 min)" |
+| Falha de gravação local avisada (não silenciosa) | `core.js DB.persist` (toast) |
+| Impressão limpa (oculta navegação) | `style.css @media print` |
+
+## Cobertura adicional de requisitos funcionais (além dos CT)
+
+| Requisito | Evidência automatizada |
+|-----------|------------------------|
+| RF-006/007 assinatura eletrônica com hash | `test_flows.py` "CAPA encerrada com evidência e assinatura do RT — password", `esign.failed` na trilha |
+| RF-017 etiquetas QR | `test_flows.py` "RF-017" (3 páginas, 10 equipamentos) |
+| RF-028 inspeção de recebimento → NC | `test_flows.py` "RF-028 — Reprovado\|nc\|Alta" |
+| RF-030 ciência de documento | `test_flows.py` "RF-030" |
+| RF-032/033 NC e CAPA | `test_flows.py` "NC-001/2026", "verificação agendada" |
+| RF-034 controle de mudança RT + Diretoria | `test_flows.py` "1ª aprovação — pending", "approved\|2\|DIRETORIA+RT" |
+| RF-038/039 auditoria → NCs e relatório assinado | `test_flows.py` "Auditoria:NC-003/2026", "relatório assinado" |
+| RF-040 FMEA (RPN) | `test_flows.py` "[[84,28],[36,12]]" |
+| RF-041 métricas automáticas | `test_flows.py` "5 métricas recalculadas" |
+| RF-043 Revisão Gerencial | `test_flows.py` "compilada automaticamente", "draft\|DIRETORIA", "signed\|DIRETORIA+RT + PDF" |
+| RF-047 trilha de auditoria | `test_flows.py` "access.denied, activate, ai_call, esign, esign.failed, export…" |
+| RN-002 uma revisão vigente | `test_flows.py` "R03 … obs R02"; `test_sql.py` índice único |
+| RN-003 sem exclusão física | `test_flows.py`, `test_sql.py` |
+| RN-004 geração só p/ o futuro | `test_flows.py` "RN-004"; `test_smoke.py` "agenda gerada" |
+| RN-009 fornecedor abaixo da meta | `test_flows.py` "Reavaliação / Restrição — 56" |
+| RNF-007 backup | `test_flows.py` "backup exportado — 880 KB, 98 eventos" |
+| CT-046 acesso temporário expirado | `test_smoke.py` |
+| Console | `test_smoke.py` e `test_flows.py` "sem erros de console/pageerror" |
+
+## Limitações dos testes (honestidade)
+- Provedores externos de IA **não** foram chamados (sem credenciais): testou-se contrato, mascaramento, bloqueio e motor local.
+- OCR foi testado com uma foto de documento sintético (qualidade 0,94); fotos muito ruins ficam em confiança baixa por design.
+- `test_sql.py` usa PostgreSQL 16 embutido (sem pgcrypto/pgmq), simulando `authenticated` com `request.jwt.claim.sub`; no Supabase a sessão vem do JWT real.

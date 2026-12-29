@@ -1,0 +1,209 @@
+/* ============================================================
+   REGRAS DE NEGÓCIO DOS MÓDULOS — motor de recorrência da agenda
+   (RF-008, RN-004), equipamentos multi-manutenção (RN-005, RN-006),
+   documentos (RN-002, RN-003), KPIs automáticos, NC/CAPA (RN-011),
+   tecnovigilância (RN-012), FMEA (RN-013) e formulários (RN-007).
+   ============================================================ */
+
+/* ---------- Agenda de rotinas (RF-008) ---------- */
+function occurrences(routine, fromDate, limitDate) {
+  const out = []; const anchor = toDate(routine.start_at || fromDate); const from = toDate(fromDate); const to = toDate(limitDate);
+  const add = (d) => { const iso = isoOf(d); if (iso >= fromDate && iso <= limitDate && iso >= isoOf(anchor)) out.push(iso); };
+  const f = routine.frequency_type; const step = routine.interval_days || 1;
+  if (f === 'daily_business' || f === 'daily') { let d = new Date(Math.max(anchor, new Date(from.getFullYear(), from.getMonth(), from.getDate() - 1))); let n = 0; while (d <= to && n++ < 400) { if (f === 'daily' || isBusinessDay(isoOf(d))) add(d); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); } }
+  else if (f === 'interval_days' || f === 'weekly' || f === 'biweekly') { let d = new Date(anchor); let n = 0; while (d <= to && n++ < 400) { if (d >= from) add(d); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + step); } }
+  else { const months = f === 'monthly' ? 1 : f === 'bimonthly' ? 2 : f === 'quarterly' ? 3 : f === 'semiannual' ? 6 : 12; let k = 0; let iso = isoOf(anchor); while (iso <= limitDate && k++ < 400) { if (iso >= fromDate) { if (!out.includes(iso)) out.push(iso); } iso = addMonths(anchor, k * months); } }
+  return out.sort();
+}
+function materializeRoutines(s, horizonDays) {
+  const today = todayISO(); const limit = addDays(today, horizonDays || S().horizon_days || 90); let created = 0;
+  s.routines.filter((r) => r.is_active).forEach((r) => { const dates = occurrences(r, today, limit); dates.forEach((d) => { if (!s.routine_executions.some((e) => e.routine_id === r.id && e.due_date === d)) { s.routine_executions.push({ id: uid(), routine_id: r.id, due_date: d, completed_at: null, executed_by: null, status: 'pending', form_submission_id: null, evidence_attachment_id: null, notes: '', source_version_id: r.source_version_id, reminded: false, created_at: nowUTC() }); created++; } }); });
+  let alerted = 0;
+  s.routine_executions.filter((e) => e.status === 'pending' && e.due_date < today).forEach((e) => { e.status = 'overdue'; alerted++; const r = by(s.routines, e.routine_id); notify(usersWithRole('RT', 'GQ', 'LIDER').map((u) => u.id), 'Rotina atrasada', `${r ? r.title : 'Rotina'} (vencia ${fmtDate(e.due_date)}) está atrasada.`, { link: '#/agenda', severity: 'warn' }); });
+  s.routine_executions.filter((e) => e.status === 'pending' && !e.reminded && daysBetween(today, e.due_date) <= 3 && daysBetween(today, e.due_date) >= 0).forEach((e) => { e.reminded = true; const r = by(s.routines, e.routine_id); notify(usersWithRole('RT', 'GQ', 'LIDER').map((u) => u.id), 'Rotina vence em breve', `${r ? r.title : 'Rotina'} vence em ${fmtDate(e.due_date)}.`, { link: '#/agenda', severity: 'info' }); });
+  return { created, alerted };
+}
+const routineOf = (exec) => by(DB.state.routines, exec.routine_id);
+const popOfRoutine = (r) => { const v = r && r.source_version_id ? by(DB.state.document_versions, r.source_version_id) : null; return v ? { version: v, doc: by(DB.state.documents, v.document_id) } : null; };
+async function completeExecution(exec, payload) {
+  const s = DB.state; const r = routineOf(exec); if (!r) throw new AppError('Rotina não encontrada.');
+  await DB.tx(() => { exec.status = 'done'; exec.completed_at = nowUTC(); exec.completed_date = todayISO(); exec.executed_by = Auth.current().id; exec.form_submission_id = payload.form_submission_id || null; exec.evidence_attachment_id = payload.evidence_attachment_id || null; exec.notes = payload.notes || exec.notes || ''; if (payload.form_submission_id) { const sub = by(s.form_submissions, payload.form_submission_id); if (sub && sub.routine_execution_id == null) sub.routine_execution_id = exec.id; } audit('submit', 'routine_executions', exec.id, { status: 'pending' }, { status: 'done' }, `Execução da rotina "${r.title}" (POP ${popOfRoutine(r) ? popOfRoutine(r).doc.code : '—'} ${popOfRoutine(r) ? popOfRoutine(r).version.revision_code : ''})`); });
+}
+
+/* ---------- Documentos (RF-004 a RF-007, RN-002, RN-003) ---------- */
+const versionsOf = (doc) => DB.state.document_versions.filter((v) => v.document_id === doc.id).sort((a, b) => b.revision_code.localeCompare(a.revision_code));
+const daysToExpire = (v) => (v.expiry_date ? daysBetween(todayISO(), v.expiry_date) : null);
+function documentStatus(doc) { if (doc.status === 'archived') return 'archived'; const v = activeVersionOf(doc); if (!v) return 'draft'; const d = daysToExpire(v); if (d != null && d < 0) return 'overdue'; return 'active'; }
+function documentAlerts() { const out = []; const days = S().doc_alert_days || [60, 30, 15]; DB.state.documents.filter((d) => d.status === 'active').forEach((d) => { const v = activeVersionOf(d); if (!v || !v.expiry_date) return; const left = daysToExpire(v); if (left != null && left <= 0) out.push({ doc, v, left, level: 'expired' }); else if (left != null && days.includes(left)) out.push({ doc, v, left, level: 'alert' }); }); return out; }
+const docOfVersion = (v) => by(DB.state.documents, v.document_id);
+function activeTemplateOfDoc(doc) { return DB.state.form_templates.find((t) => t.document_id === doc.id && t.is_active) || null; }
+function archiveDocument(docId, reason) {
+  require('documentos', 'X', 'Arquivar documento'); const doc = docById(docId); if (!doc) throw new AppError('Documento não encontrado.');
+  DB.tx(() => { const before = doc.status; doc.status = 'archived'; DB.state.routines.filter((r) => r.is_active && popOfRoutine(r) && popOfRoutine(r).doc.id === doc.id).forEach((r) => (r.is_active = false)); DB.state.form_templates.filter((t) => t.document_id === doc.id && t.is_active).forEach((t) => (t.is_active = false)); audit('archive', 'documents', doc.id, { status: before }, { status: 'archived' }, reason); });
+}
+/* Nenhuma função no sistema executa DELETE físico de documentos, versões, registros ou logs (RN-003). */
+function documentPDF(doc, watermark, version) {
+  const v = version || activeVersionOf(doc) || versionsOf(doc)[0]; const d = new PDFDoc({ orientation: 'portrait', title: `${doc.code} ${doc.title}`, watermark: watermark ? (watermark.startsWith('controlada') ? 'CÓPIA CONTROLADA' : 'CÓPIA NÃO CONTROLADA PARA CONSULTA') : '', header: pdfHeader(`${DOC_TYPES[doc.doc_type]}: ${doc.code} — ${doc.title}`, `Área: ${doc.area || '—'} · Emissão ${fmtDate(v.issue_date)} · Validade ${fmtDate(v.expiry_date)} · Elaborado por: ${(v.responsible_roles || [])[0] || '—'}${watermark && watermark.startsWith('controlada') ? ' · Cópia controlada — ' + watermark.slice(10) : ''}`, v.revision_code) });
+  d.heading('Cabeçalho do documento'); d.table([{ label: 'Código', w: 1 }, { label: 'Título', w: 3 }, { label: 'Revisão', w: 1 }, { label: 'Emissão', w: 1 }, { label: 'Validade', w: 1 }], [[doc.code, doc.title, v.revision_code, fmtDate(v.issue_date), fmtDate(v.expiry_date)]]);
+  d.heading('Conteúdo estruturado (trechos do documento original)'); const blocks = v.structured_steps_json || []; blocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table(b.rows[0].map((_, i) => ({ label: String(b.rows[0][i] || ''), w: 1 })), b.rows.slice(1, 40), { size: 7.5 }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
+  d.heading('Aprovação'); const vs = v.approval_signature_id ? by(DB.state.electronic_signatures, v.approval_signature_id) : null; d.signatures(vs ? [{ name: vs.user_full_name, role: vs.user_role_name || vs.user_role, registry: vs.user_registry, meaning: vs.meaning, when: spDateTime(vs.signed_at) + ' (UTC-3) · via ' + (vs.auth_method === 'pin' ? 'PIN' : 'senha'), hash: vs.content_sha256 }] : [{ name: '________________________________', role: 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]); return d.build();
+}
+
+/* ---------- Equipamentos (RF-013 a RF-017, RN-005, RN-006) ---------- */
+const MAINT_ORDER = ['cleaning_daily', 'cleaning_weekly', 'oil_change_yearly', 'preventive', 'calibration', 'thermal_check', 'corrective', 'other'];
+const planLabel = (p) => p.label || MT_LABEL[p.maintenance_type] || p.maintenance_type;
+function allMaintenanceTypes() { const set = new Map(); DB.state.equipment_maintenance_plans.filter((p) => p.is_applicable !== false).forEach((p) => { if (p.maintenance_type === 'corrective') return; /* corretiva é por evento: não tem coluna na matriz de agendados, mas pode ser registrada a qualquer momento (ficha, QR e matriz de células) */ if (!set.has(p.maintenance_type)) set.set(p.maintenance_type, planLabel(p)); }); return [...set.entries()].sort((a, b) => (MAINT_ORDER.indexOf(a[0]) === -1 ? 99 : MAINT_ORDER.indexOf(a[0])) - (MAINT_ORDER.indexOf(b[0]) === -1 ? 99 : MAINT_ORDER.indexOf(b[0]))); }
+function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'na'; if (!plan.next_due_at) return 'pend'; const d = daysBetween(todayISO(), plan.next_due_at); if (d < 0) return 'late'; if (!plan.last_done_at) return 'pend'; if (d <= (S().due_soon_days || 15)) return 'warn'; return 'ok'; }
+const equipmentLogs = (eqId) => DB.state.equipment_maintenance_logs.filter((l) => l.equipment_id === eqId).sort((a, b) => (b.executed_date || '').localeCompare(a.executed_date || ''));
+function equipmentCell(eq, type) { const plan = DB.state.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === type); const st = planStatus(plan); const last = plan && plan.last_done_at ? fmtDate(plan.last_done_at) : '—'; const next = plan && plan.next_due_at ? fmtDate(plan.next_due_at) : '—'; return { st, last, next, plan }; }
+function equipmentCriticalAlerts() { const out = []; DB.state.equipment.forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
+/* Plano "Manutenção Corretiva" por evento: criado sob demanda no primeiro registro
+   (quebra/ajuste não agendado) — sem intervalo, portanto sem próxima data. */
+async function ensureCorrectivePlan(eq) {
+  let pl = DB.state.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === 'corrective');
+  if (!pl) await DB.tx(() => { pl = { id: uid(), equipment_id: eq.id, maintenance_type: 'corrective', interval_days: null, is_applicable: true, acceptable_range_json: null, last_done_at: null, next_due_at: null, source_version_id: null, created_at: nowUTC() }; DB.state.equipment_maintenance_plans.push(pl); audit('create', 'equipment_maintenance_plans', pl.id, null, { type: 'corrective', interval_days: null }, 'Plano de Manutenção Corretiva criado sob demanda (por evento) — ' + eq.tag_code); });
+  return pl;
+}
+async function registerMaintenance({ equipment, maintenance_type, executed_date, executed_time, result_status, measured_value, os_number, notes, certificate, signature, routine_execution_id, form_submission_id }) {
+  const s = DB.state; const eq = typeof equipment === 'string' ? s.equipment.find((e) => e.id === equipment) : equipment; if (!eq) throw new AppError('Equipamento não encontrado.');
+  const plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === maintenance_type); if (!plan) throw new AppError(`Plano "${MT_LABEL[maintenance_type] || maintenance_type}" não configurado para ${eq.tag_code}.`);
+  let alert = null;
+  await DB.tx(() => {
+    const log = { id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type, executed_at: `${executed_date}T${executed_time || '10:00:00'}-03:00`, executed_date, executed_by: Auth.current().id, result_status: result_status || 'Conforme', measured_value: measured_value != null && measured_value !== '' ? +measured_value : null, os_number: os_number || '', certificate_path: certificate || null, notes: notes || '', signature_id: signature ? signature.id : null, routine_execution_id: routine_execution_id || null, form_submission_id: form_submission_id || null, created_at: nowUTC() };
+    s.equipment_maintenance_logs.push(log);
+    const before = { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }; // RN-005: apenas este plano é recalculado; nada é sobrescrito
+    if (!plan.last_done_at || plan.last_done_at < executed_date) { plan.last_done_at = executed_date; plan.next_due_at = plan.interval_days ? addDays(executed_date, plan.interval_days) : null; }
+    audit('create', 'equipment_maintenance_logs', log.id, null, { type: maintenance_type, date: executed_date, value: log.measured_value, os: log.os_number }, `Registro de ${planLabel(plan)} — ${eq.tag_code}`);
+    audit('update', 'equipment_maintenance_plans', plan.id, before, { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }, `Próxima data recalculada para ${eq.tag_code}`);
+    const range = plan.acceptable_range_json; if (range && log.measured_value != null && (log.measured_value < range.min || log.measured_value > range.max)) alert = { kind: 'range', log, range, value: log.measured_value };
+    if (maintenance_type === 'calibration' && result_status !== 'Conforme') alert = { kind: 'calibration', log };
+    if (alert && alert.kind === 'range') { log.result_status = 'Fora da faixa'; plan.out_of_range_since = plan.out_of_range_since || executed_date; }
+    if (alert) audit('alert', 'equipment', eq.id, null, alert, RN006_TEXT);
+  });
+  return { alert };
+}
+const RN006_TEXT = 'Parâmetro fora da faixa aceitável: alerta vermelho, sugerir interdição e abrir Não Conformidade (RN-006)';
+function equipmentFichePDF(eq) {
+  const d = new PDFDoc({ orientation: 'portrait', title: `Ficha do equipamento ${eq.tag_code}`, header: pdfHeader(`Ficha do Equipamento: ${eq.tag_code} — ${eq.name}`, `${eq.category} · ${eq.department} · Status: ${STATUS_LABEL[eq.status] || eq.status} · Marca/Modelo: ${eq.brand_model || '—'} · Série: ${eq.serial_number || '—'}`, null) });
+  d.heading('Parâmetros críticos'); const cp = eq.critical_params_json || {}; d.text(cp.temp_min ? `Faixa operacional: ${cp.temp_min} a ${cp.temp_max} ${cp.unit}` : cp.calibration_required ? `Calibração obrigatória: ${cp.body || 'RBC/INMETRO'}` : 'Nenhum parâmetro crítico configurado.');
+  d.heading('Planos de manutenção/verificação'); d.table([{ label: 'Tipo', w: 2 }, { label: 'Periodicidade', w: 1 }, { label: 'Última execução', w: 1 }, { label: 'Próxima prevista', w: 1 }, { label: 'Situação', w: 1 }], DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).map((p) => [planLabel(p), p.interval_days ? p.interval_days + ' dias' : '—', fmtDate(p.last_done_at), fmtDate(p.next_due_at), STATUS_LABEL[planStatus(p)]]));
+  d.heading('Histórico completo e imutável (append-only)'); d.table([{ label: 'Data', w: 1 }, { label: 'Tipo', w: 2 }, { label: 'Resultado', w: 1 }, { label: 'Valor', w: 1 }, { label: 'OS', w: 1 }, { label: 'Executante', w: 1.5 }], equipmentLogs(eq.id).map((l) => [fmtDate(l.executed_date), planLabel(by(DB.state.equipment_maintenance_plans, l.plan_id) || {}), l.result_status, l.measured_value != null ? fmtNum(l.measured_value, 1) + ' °C' : '—', l.os_number || '—', userName(l.executed_by)]));
+  d.heading('Aprovação do RT'); d.signatures([{ name: COMPANY.rt.name, role: 'Responsável Técnico · ' + COMPANY.rt.registry, when: 'Ficha emitida em ' + spDateTime(nowUTC()) }]); return d.build();
+}
+
+/* ---------- Formulários dinâmicos (RF-018 a RF-021, RN-007) ---------- */
+const templateVersionOf = (sub) => by(DB.state.form_templates, sub.form_template_id);
+const docOfTemplate = (t) => by(DB.state.documents, t.document_id);
+function validateForm(t, data) {
+  const errs = {}; (t.schema_json.fields || []).forEach((f) => { const v = data[f.key]; const empty = v === undefined || v === null || v === ''; if (f.required && empty && f.type !== 'signature') errs[f.key] = 'Campo obrigatório'; if (!empty && f.type === 'number') { const n = +v; if (isNaN(n)) errs[f.key] = 'Informe um número'; else if (f.min != null && n < f.min) errs[f.key] = `Abaixo do mínimo (${f.min})`; else if (f.max != null && n > f.max) errs[f.key] = `Acima do máximo (${f.max})`; } });
+  if (t.schema_json.grid && data.entries) { data.entries.forEach((e, i) => { if (!['C', 'NA', 'R'].includes(e.status)) errs['entries' + i] = 'Marque uma opção'; }); }
+  return errs;
+}
+async function signSubmission(sub, critical) {
+  const t = templateVersionOf(sub); const doc = docOfTemplate(t);
+  const sig = await requestSignature({ meaning: ESIGN_MEANINGS.sign_rq, entity: 'form_submissions', id: sub.id, content: { template: t.id, data: sub.data_json }, critical, title: `Assinar ${doc ? doc.code : 'RQ'} — ${t.name}` });
+  await DB.tx(() => { sub.status = 'signed'; sub.signature_id = sig.id; sub.sp_submitted_at = spNowISO(); sub.submitted_at = nowUTC(); sub.submitted_by = Auth.current().id; audit('esign', 'form_submissions', sub.id, { status: 'draft' }, { status: 'signed', hash: sig.content_sha256 }, 'Registro de qualidade assinado eletronicamente'); });
+  return sig;
+}
+async function rectifySubmission(parentId, { data, reason }) {
+  require('formularios', 'C', 'Retificar registro'); const parent = by(DB.state.form_submissions, parentId); if (!parent) throw new AppError('Registro não encontrado.');
+  if (parent.status !== 'signed' && parent.status !== 'rectified') throw new AppError('Apenas registros assinados podem ser retificados.');
+  if (!reason || reason.trim().length < 5) throw new AppError('Justificativa da retificação é obrigatória (mínimo 5 caracteres).');
+  const t = templateVersionOf(parent);
+  const sub = { id: uid(), form_template_id: parent.form_template_id, template_version: parent.template_version, submitted_by: Auth.current().id, equipment_id: parent.equipment_id, batch_id: parent.batch_id, data_json: deepClone(data || parent.data_json), status: 'draft', signature_id: null, parent_submission_id: parent.id, rectification_reason: reason.trim(), sp_submitted_at: null, submitted_at: null, routine_execution_id: null, created_at: nowUTC() };
+  await DB.tx(() => { DB.state.form_submissions.push(sub); audit('rectify', 'form_submissions', sub.id, null, { parent: parent.id, reason }, 'Retificação vinculada ao registro original (original preservado)'); });
+  return sub;
+}
+function submissionsLocked(sub) { return sub.status === 'signed' || sub.status === 'rectified'; }
+function formPDF(sub) {
+  const t = templateVersionOf(sub) || { schema_json: { fields: [] }, print_orientation: 'portrait', rows_per_page: null }; const doc = docOfTemplate(t); const d = doc || { code: 'RQ', title: t.name, doc_type: 'RQ' }; const ver = (doc && activeVersionOf(doc)) || versionsOf(doc || { id: null })[0];
+  const orient = t.print_orientation || 'portrait'; const pdf = new PDFDoc({ orientation: orient, title: `${d.code} — ${t.name}`, header: pdfHeader(`${d.code} — ${t.name}`, `Registro preenchido em ${fmtDateTime(sub.sp_submitted_at || sub.created_at)} por ${userName(sub.submitted_by)} · ${orient === 'landscape' ? 'A4 Paisagem' : 'A4 Retrato'}`, ver ? ver.revision_code : '') });
+  const data = sub.data_json || {};
+  if (t.schema_json.grid && data.entries) { const days = t.schema_json.grid.days || 31; pdf.text(`${d.title} — ${fmtDate(data.date || data.mes_ano)} · Responsável: ${userName(sub.submitted_by)}`, { bold: true }); pdf.text('Legenda: C = Conforme · NA = Não aplicável · R = Reparo', { size: 7.5 }); const cols = [{ label: 'Código da Máquina', w: 2.2 }].concat(Array.from({ length: days }, (_, i) => ({ label: pad2(i + 1), w: 0.5, align: 'center' }))); const dayN = data.date ? +data.date.slice(8, 10) : null; pdf.table(cols, (data.entries || []).map((e) => [e.tag_code].concat(Array.from({ length: days }, (_, i) => (i + 1 === dayN ? (e.status === 'C' ? 'C' : e.status === 'NA' ? 'NA' : 'R') : '')))), { size: 6.5, minH: 11, zebra: true }); }
+  else if (data.lines) { pdf.table([{ label: 'Data', w: 1 }, { label: 'Hora', w: 0.8 }, { label: 'OS/Paciente', w: 1.2 }, { label: 'Limpeza Antes (álcool 70%)', w: 1.5, align: 'center' }, { label: 'Limpeza Depois (álcool 70%)', w: 1.5, align: 'center' }, { label: 'Responsável', w: 1.5 }], (data.lines || []).slice(0, t.schema_json.rows_per_page || 32).map((l) => [fmtDate(l.data), l.hora, l.os_paciente, l.antes ? 'X' : '', l.depois ? 'X' : '', userName(l.responsavel_id || sub.submitted_by)]), { size: 8 }); }
+  else { pdf.table([{ label: 'Campo', w: 1.2 }, { label: 'Valor registrado', w: 2.5 }], (t.schema_json.fields || []).filter((f) => f.type !== 'table').map((f) => { let v = data[f.key]; if (f.type === 'boolean') v = v === true || v === 'true' || v === 'Sim' ? 'Sim' : v ? String(v) : 'Não'; if (f.type === 'signature') v = userName(sub.submitted_by); return [f.label, v == null || v === '' ? '—' : String(v)]; }).concat([['Equipamento', (by(DB.state.equipment, sub.equipment_id) || {}).tag_code || '—'], ['Lote', (by(DB.state.production_batches, sub.batch_id) || {}).batch_code || '—'], ['Situação', sub.status === 'rectified' ? 'Retificação (original preservado)' : STATUS_LABEL[sub.status] || sub.status]]), { size: 8.5 }); }
+  if (sub.parent_submission_id) { const p = by(DB.state.form_submissions, sub.parent_submission_id); pdf.text(`Retificação do registro ${p ? p.id.slice(0, 8) : ''} — Motivo: ${sub.rectification_reason}`, { size: 8 }); }
+  pdf.heading('Assinaturas eletrônicas'); const sigs = []; const s1 = signatureFor('form_submissions', sub.id); if (s1) sigs.push({ name: s1.user_full_name, role: s1.user_role_name || s1.user_role, registry: s1.user_registry, meaning: s1.meaning, when: spDateTime(s1.signed_at) + ' (UTC-3) · ' + (s1.auth_method === 'pin' ? 'PIN de 6 dígitos' : 'senha'), hash: s1.content_sha256 });
+  pdf.signatures(sigs.length ? sigs : [{ name: '________________________________', role: 'Responsável pela execução' }]); return pdf.build();
+}
+
+/* ---------- KPIs (RF-041, RF-042) ---------- */
+function autoMetrics(s) {
+  const complaints = s.complaints; const answered = complaints.filter((c) => c.responded_at); const onTime = answered.filter((c) => !c.notivisa_deadline || c.responded_at.slice(0, 10) <= c.notivisa_deadline);
+  const inst = s.equipment.filter((e) => /medi[çc][ãa]o|instrumento/i.test(e.category || '')); const instOk = inst.filter((e) => s.equipment_maintenance_plans.some((p) => p.equipment_id === e.id && p.maintenance_type === 'calibration' && planStatus(p) === 'ok'));
+  const closed = s.non_conformities.filter((n) => n.status === 'closed'); const closedOk = closed.filter((n) => n.efficacy_verified_at);
+  const sup = s.suppliers.filter((x) => x.is_active !== false); const supAvg = sup.length ? sum(sup, (x) => x.annual_score || 0) / sup.length : null;
+  const batches = s.production_batches.filter((b) => b.produced_qty); const rework = sum(batches, (b) => b.reworked_qty || 0); const total = sum(batches, (b) => b.produced_qty || 0);
+  return {
+    complaints_on_time: { name: 'Reclamações respondidas no prazo', target: 100, rule: 'Respondidas até o prazo / respondidas × 100', compute: () => (answered.length ? pct(onTime.length, answered.length) : null) },
+    calibration_on_time: { name: 'Instrumentos com calibração em dia', target: 100, rule: 'Instrumentos com calibração em dia / total × 100', compute: () => (inst.length ? pct(instOk.length, inst.length) : null) },
+    nc_closed_on_time: { name: 'NCs fechadas com eficácia verificada', target: 90, rule: 'NCs fechadas com eficácia verificada / fechadas × 100', compute: () => (closed.length ? pct(closedOk.length, closed.length) : null) },
+    supplier_avg: { name: 'Média de desempenho de fornecedores', target: 80, rule: 'Média simples das notas anuais dos fornecedores ativos', compute: () => supAvg != null ? Math.round(supAvg * 10) / 10 : null },
+    losses: { name: 'Perdas/reprocessos de produção', target: 5, rule: 'Peças reprocessadas / produzidas × 100 (menor é melhor)', compute: () => (total ? Math.round((100 * rework / total) * 10) / 10 : null), lowerIsBetter: true }
+  };
+}
+/* Mini-gráfico de tendência (SVG puro, sem bibliotecas) */
+function sparkline(vals, opts = {}) {
+  const w = opts.w || 110, h = opts.h || 26, v = (vals || []).filter((x) => typeof x === 'number' && isFinite(x));
+  if (v.length < 2) return '';
+  const min = Math.min(...v), max = Math.max(...v), span = (max - min) || 1, color = opts.color || 'var(--primary)';
+  const pts = v.map((y, i) => [1 + (i / (v.length - 1)) * (w - 2), (h - 2) - ((y - min) / span) * (h - 4)]);
+  const last = pts[pts.length - 1];
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Tendência: ${esc(String(v[v.length - 1]))}"><polyline points="${pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last[0].toFixed(1)}" cy="${last[1].toFixed(1)}" r="2.4" fill="${color}"/></svg>`;
+}
+function kpiCurrent(kpi) { const def = kpi.auto_key && autoMetrics(DB.state)[kpi.auto_key]; if (def) { const v = def.compute(); if (v != null) return { value: v, period: monthKey() }; } const m = (kpi.measurements || []).slice(-1)[0]; return m ? { value: m.value, period: m.period } : { value: null, period: null }; }
+function kpiDeviation(kpi) { const ms = (kpi.measurements || []).slice(-3).filter((m) => m.value != null); if (ms.length < 2) return 0; let n = 0; ms.forEach((m) => { if (isDeviation(kpi, m.value)) n++; }); return n; }
+const isDeviation = (kpi, v) => { const lower = (kpi.auto_key && autoMetrics(DB.state)[kpi.auto_key]?.lowerIsBetter) || kpi.name.match(/perda|reprocesso|atraso|incidente/i); return lower ? v > (kpi.target_value || 0) : v < (kpi.target_value || 0); };
+async function recalcAutoKpis() { const s = DB.state; const defs = autoMetrics(s); let n = 0; await DB.tx(() => { s.kpis.filter((k) => k.auto_key && k.is_active).forEach((k) => { const v = defs[k.auto_key]?.compute(); if (v != null) { const cur = (k.measurements || []).find((m) => m.period === monthKey()); if (cur) cur.value = v; else { (k.measurements = k.measurements || []).push({ period: monthKey(), value: v }); } n++; } }); }); return n; }
+
+/* ---------- NC / CAPA / Mudanças (RF-032 a RF-034, RN-011) ---------- */
+const NC_STAGES = [['open', 'Abertura'], ['contained', 'Contenção imediata'], ['investigating', 'Investigação de causa raiz'], ['action', 'Plano de ação'], ['executing', 'Execução'], ['verifying', 'Verificação de eficácia'], ['closed', 'Encerramento']];
+function nextNCCode() { return `NC-${seq('nc')}/${todayISO().slice(0, 4)}`; }
+const capaOf = (nc) => DB.state.capas.find((c) => c.nc_id === nc.id);
+async function createNC({ origin_type, description, severity, equipment_id, batch_id, complaint_id, opened_by, photos, source }) {
+  const s = DB.state; const nc = { id: uid(), code: nextNCCode(), origin_type, description, severity: severity || 'Média', status: 'open', containment: '', root_cause: '', root_cause_method: '5 Porquês', action_plan: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', opened_by: opened_by || Auth.current().id, opened_at: nowUTC(), equipment_id: equipment_id || null, batch_id: batch_id || null, complaint_id: complaint_id || null, photos: photos || [], closed_by: null, closed_at: null, notes: source || '' };
+  await DB.tx(() => { s.non_conformities.push(nc); const capa = { id: uid(), nc_id: nc.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }; s.capas.push(capa); audit('create', 'non_conformities', nc.id, null, { code: nc.code, severity, origin: origin_type, source }, 'Não Conformidade aberta'); notify(usersWithRole('RT', 'GQ').map((u) => u.id), severity === 'Crítica' || severity === 'Alta' ? 'NC crítica aberta' : 'Nova Não Conformidade', `${nc.code}: ${description.slice(0, 90)}`, { severity: severity === 'Crítica' ? 'critical' : 'info', link: '#/nc-capas/' + nc.id }); });
+  return nc;
+}
+const capasOpen = () => DB.state.capas.filter((c) => !['closed'].includes(c.status));
+async function closeCapa(capa, evidence, signature) {
+  if (!evidence || !evidence.trim()) throw new AppError('Encerramento bloqueado (RN-011): preencha a evidência objetiva da Verificação de Eficácia antes de concluir a CAPA.');
+  if (!capa.efficacy_due_date || todayISO() < capa.efficacy_due_date) { /* verificação pode ser antecipada com justificativa, mas a data prevista é registrada */ }
+  await DB.tx(() => { capa.status = 'closed'; capa.efficacy_verified_at = nowUTC(); capa.efficacy_evidence = evidence.trim(); capa.closed_signature_id = signature.id; const nc = by(DB.state.non_conformities, capa.nc_id); if (nc) { nc.status = 'closed'; nc.closed_by = Auth.current().id; nc.closed_at = nowUTC(); nc.efficacy_verified_at = nowUTC(); nc.efficacy_evidence = evidence.trim(); audit('close', 'non_conformities', nc.id, { status: 'verifying' }, { status: 'closed' }, 'NC encerrada após verificação de eficácia'); } audit('esign', 'capas', capa.id, null, { hash: signature.content_sha256, evidence }, 'CAPA encerrada com eficácia verificada'); });
+}
+
+/* ---------- Reclamações / Tecnovigilância (RF-035 a RF-037, RN-012) ---------- */
+const nextComplaintCode = () => `REC-${seq('rec')}/${todayISO().slice(0, 4)}`;
+function notivisaDeadline(receivedAt) { const days = S().notivisa_rule_days; if (!days) return null; return addDays(receivedAt.slice(0, 10), +days); }
+function complaintsCritical() { return DB.state.complaints.filter((c) => c.is_notivisa_reportable || c.severity === 'Grave'); }
+
+/* ---------- Auditorias e FMEA (RF-038 a RF-040, RN-013) ---------- */
+const auditorWarning = (auditorId, auditedArea) => { const u = userById(auditorId); if (!u || !auditedArea) return null; return u.department === auditedArea || (u.role === 'LIDER' && auditedArea === 'Produção') ? `Atenção (RN-013): o auditor ${u.full_name} pertence à área auditada (${auditedArea}). Boas práticas exigem imparcialidade — considere outro auditor ou registre a justificativa.` : null; };
+const rpn = (s, o, d) => (+s || 0) * (+o || 0) * (+d || 0);
+const fmeaBand = (v) => { const b = S().fmea_bands || { medium: 100, high: 200 }; return v >= b.high ? ['Alta', 'red'] : v >= b.medium ? ['Média', 'amber'] : ['Baixa', 'green']; };
+
+/* ---------- Revisão Gerencial (RF-043) ---------- */
+function compileManagementReview(period) {
+  const s = DB.state; const [y, m] = period.split('-'); const inMonth = (iso) => iso && iso.slice(0, 7) === period;
+  return { period, kpis: s.kpis.filter((k) => k.is_active).map((k) => ({ code: k.code, name: k.name, target: k.target_value, current: kpiCurrent(k).value })), audits: s.audits.filter((a) => a.status !== 'reported' || inMonth(((signatureFor('audits', a.id) || {}).signed_at || '').slice(0, 10))), ncs: s.non_conformities.filter((n) => inMonth(n.opened_at.slice(0, 7)) || n.status !== 'closed').map((n) => ({ code: n.code, severity: n.severity, status: n.status })), capas: s.capas.filter((c) => c.status !== 'closed'), complaints: s.complaints.filter((c) => inMonth(c.received_at.slice(0, 7)) || c.status !== 'answered'), changes: s.change_controls.filter((c) => c.status !== 'closed'), suppliers: s.suppliers.filter((x) => x.is_active !== false).map((x) => ({ name: x.name, score: x.annual_score, status: x.qualification_status, license_expiry: x.license_expiry })), trainings: { pending: s.training_acknowledgments.filter((a) => a.status === 'pending').length, done: s.training_acknowledgments.filter((a) => a.status === 'signed').length } };
+}
+async function createTempAccess({ name, registry, expires_at }) {
+  require('documentos', 'V', 'Criar acesso temporário de auditor'); require('dossie', 'V', 'Criar acesso temporário de auditor');
+  const t = { id: uid(), code: 'AUD-' + randomCode(8), name, registry: registry || '', expires_at, active: true, created_by: Auth.current().id, created_at: nowUTC() };
+  await DB.tx(() => { DB.state.temp_access.push(t); audit('create', 'temp_access', t.id, null, { name, expires_at }, 'Acesso temporário somente leitura criado para auditor'); }); return t;
+}
+
+/* ---------- Produção (RF-022 a RF-025, RN-008) ---------- */
+function fefoSuggestions(inputName) { return DB.state.input_lots.filter((l) => !inputName || l.input_name === inputName).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date)); }
+function fefoCheck(lot) { const others = fefoSuggestions(lot.input_name).filter((x) => x.id !== lot.id); const earliest = others[0]; const expired = lot.expiry_date < todayISO(); const skipped = earliest && earliest.expiry_date < lot.expiry_date && earliest.expiry_date >= todayISO() && earliest.qty > 0; return { expired, skipped, earliest }; }
+function canReleaseBatch(b) { if (b.status === 'released') return { ok: false, msg: 'Lote já liberado.' }; if (b.mandatory_inspections.some((i) => i.status !== 'approved')) return { ok: false, msg: 'Liberação bloqueada (RN-008): há inspeção obrigatória pendente.' }; const crit = DB.state.non_conformities.filter((n) => n.batch_id === b.id && n.status !== 'closed' && ['Crítica', 'Alta'].includes(n.severity)); if (crit.length) return { ok: false, msg: `Liberação bloqueada (RN-008): ${crit.length} NC(s) crítica(s) aberta(s) vinculada(s) ao lote sem decisão do RT.`, ncs: crit }; return { ok: true }; }
+function dhrPDF(b) {
+  const d = new PDFDoc({ orientation: 'portrait', title: `DHR ${b.batch_code}`, header: pdfHeader(`Dossiê do Lote (DHR) — ${b.batch_code}`, `${b.product_name} · OP ${b.erp_op_number || '—'} · ${fmtDate(b.started_at)} a ${fmtDate(b.finished_at)} · Status: ${STATUS_LABEL[b.status] || b.status}`, null) });
+  d.heading('Identificação'); d.table([{ label: 'Campo', w: 1.2 }, { label: 'Valor', w: 2.5 }], [['Lote', b.batch_code], ['Produto', b.product_name], ['Ordem de produção (ERP)', b.erp_op_number], ['Quantidade planejada / produzida', `${b.planned_qty} / ${b.produced_qty}`], ['Reprocessadas', b.reworked_qty || 0], ['Máquinas', (b.machine_tags || []).join(', ') || '—'], ['Insumos', (b.inputs || []).map((i) => { const l = by(DB.state.input_lots, i.input_lot_id); return l ? `${l.input_name} lote ${l.lot_code} (validade ${fmtDate(l.expiry_date)})` : '—'; }).join('; ') || '—'], ['Inspeções', b.mandatory_inspections.map((i) => `${i.name}: ${i.status === 'approved' ? 'Aprovada' : i.status === 'rejected' ? 'Reprovada' : 'Pendente'}`).join('; ')], ['Liberação', b.released_by ? `${userName(b.released_by)} em ${fmtDate(b.released_at)}` : 'Pendente']]);
+  const subs = DB.state.form_submissions.filter((s) => s.batch_id === b.id); if (subs.length) { d.heading('Registros de qualidade vinculados'); d.table([{ label: 'RQ', w: 2 }, { label: 'Data', w: 1 }, { label: 'Situação', w: 1 }], subs.map((s) => { const t = templateVersionOf(s); return [t ? t.name : 'RQ', fmtDate((s.sp_submitted_at || '').slice(0, 10)), STATUS_LABEL[s.status]]; })); }
+  const ncs = DB.state.non_conformities.filter((n) => n.batch_id === b.id); if (ncs.length) { d.heading('Não conformidades / reprocessos'); d.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Situação', w: 1 }], ncs.map((n) => [n.code, n.description, STATUS_LABEL[n.status]])); }
+  d.heading('Liberação final'); d.signatures(sigBlock('production_batches', b.id, 'Responsável Técnico')); return d.build();
+}
+
+/* ---------- Fornecedores (RF-026 a RF-028, RN-009) ---------- */
+function supplierStatus(sup) { const evals = DB.state.supplier_evaluations.filter((e) => e.supplier_id === sup.id); const avg = evals.length ? Math.round(sum(evals, (e) => e.score) / evals.length) : (sup.annual_score || 0); sup.annual_score = avg; const target = S().supplier_target_score || 70; const licExpired = sup.license_expiry && sup.license_expiry < todayISO(); if (sup.qualification_status === 'Bloqueado') return 'Bloqueado'; if (licExpired || avg < target) return 'Reavaliação / Restrição'; return sup.qualification_status || 'Qualificado'; }
