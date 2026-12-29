@@ -130,7 +130,9 @@ const Cloud = {
         return;
       }
       if (serverHas) { this.setMeta({ base_ts: row.updated_at, last_pull: nowUTC() }); return; }
-      if (!serverHas && !localFresh && DB.state.users.length) { const ok = await this.push(false); if (ok) toast('☁ Primeiro envio para a nuvem concluído — os dados agora existem em todos os dispositivos conectados.', 'ok', 7000); }
+      // Nuvem ainda sem workspace (data='{}'): envia o estado local, inclusive a instalação inicial,
+      // para que o primeiro dispositivo já deixe os dados salvos e os próximos possam restaurá-los.
+      if (!serverHas && DB.state.users.length) { const ok = await this.push(false); if (ok) toast('☁ Primeiro envio para a nuvem concluído — os dados agora existem em todos os dispositivos conectados.', 'ok', 7000); }
     } catch (e) { console.warn('Cloud bootstrap:', e); if (String((e && e.message) || e).includes('Failed to fetch')) toast('⚠ Nuvem: sem conexão com o Supabase agora — o app continua funcionando e sincroniza quando voltar.', 'warn', 6000); else toast('⚠ Nuvem: ' + ((e && e.message) || e).slice(0, 120), 'warn', 6000); }
     finally { this._booting = false; }
   },

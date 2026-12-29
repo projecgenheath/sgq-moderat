@@ -15,6 +15,11 @@ const calls = [];
 let nextResponse = () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
 const ctx = {
   AppError: class AppError extends Error {},
+  DB: { state: { users: [{ id: 'u1', email: 'rt@teste' }], meta: { schema: 1 }, settings: {} } },
+  isSeededEmpty: () => true,
+  toast: () => {},
+  nowUTC: () => '2026-12-29T15:00:00Z',
+  confirmDlg: async () => false,
   localStorage: {
     getItem: (k) => (store.has(k) ? store.get(k) : null),
     setItem: (k, v) => store.set(k, String(v)),
@@ -68,4 +73,18 @@ await check('teste de conexão recusa chave pública inválida', async () => {
   await assert.rejects(() => Cloud.testConnection(), /recusada/);
 });
 
-console.log(`${ok}/5 testes da nuvem OK`);
+await check('primeiro acesso com nuvem vazia envia o estado local e registra o base_ts', async () => {
+  calls.length = 0;
+  store.delete('sb.sync');
+  nextResponse = (url, opts = {}) => {
+    if ((opts.method || 'GET') === 'PATCH') return new Response('[{"workspace":"moderat","updated_at":"2026-12-29T15:00:01Z"}]', { status: 200 });
+    return new Response('[{"workspace":"moderat","data":{},"updated_at":"2026-12-29T14:00:00Z","updated_by":"instalacao"}]', { status: 200 });
+  };
+  await Cloud.bootstrap();
+  const patch = calls.find((c) => c.opts.method === 'PATCH');
+  assert.ok(patch, 'deveria enviar PATCH quando a nuvem ainda está vazia');
+  assert.equal(JSON.parse(patch.opts.body).data.users.length, 1);
+  assert.equal(Cloud._readLS('sb.sync').base_ts, '2026-12-29T15:00:01Z');
+});
+
+console.log(`${ok}/6 testes da nuvem OK`);
