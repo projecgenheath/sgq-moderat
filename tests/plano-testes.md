@@ -3,7 +3,31 @@
 Casos de aceite da **Seção 13** do PRD, mapeados para a implementação e para as
 evidências automatizadas. Executados em Chromium headless (Playwright) sobre o
 build `SGQ-Moderat.html`, em 29/12/2026 — resultado: **smoke 76/76, fluxos 43/43,
-pré-visualização 8/8, extração local OK, banco de dados 27/27, contrato Zod OK** (0 falhas).
+pré-visualização 8/8, mobile 108/108, extração local OK, banco de dados 27/27,
+contrato Zod OK** (0 falhas).
+
+## Mobile (celular) — auditoria automatizada
+
+`python3 scripts/test_mobile.py` roda as telas principais em emulação de toque em duas larguras
+(**393px** — Pixel — e **320px** — iPhone SE) e verifica em cada tela: **overflow horizontal zero**
+(nenhuma tela rola de lado), nenhum card mais largo que a tela, **alvos de toque ≥ 32px**,
+**campos com fonte ≥ 16px** (o iOS não dá zoom automático ao focar), **modal cabe na tela com corpo
+rolável** e a **rota QR** (ficha rápida pelo celular) renderiza sem erros. Resultado: **108/108**.
+
+Correções que o audit mobile revelou (todas em `style.css`):
+- `#app{grid-template-columns:minmax(0,1fr)}` no mobile — a trilha `1fr` tinha mínimo automático
+  (= largura mínima das tabelas) e fazia **a página inteira rolar de lado** (448–490px numa tela de
+  393px). Era o defeito principal relatado no celular.
+- `min-width:0` nos itens de grid/flex (`.grid2>*`, `.split>*`, `.row>*`, cards, `#searchbox`) —
+  tabelas largas agora rolam **dentro** do próprio card (`.tbl-wrap`), nunca empurram o layout.
+- Calendário da agenda: `repeat(7,minmax(0,1fr))` (eventos com texto sem quebra expandiam as colunas).
+- Modal em **folha inferior** no mobile, corpo rolável e botões de ação sempre visíveis (o modal
+  nunca ultrapassa a tela).
+- Primeira coluna das tabelas **fixa ao rolar lateralmente** (TAG do equipamento sempre visível na
+  matriz).
+- Alvos de toque ampliados (botões ≥ 40px, células da matriz, checkboxes/radios 22px, links em
+  tabelas ≥ 36px) e campos com 16px no mobile.
+- Área segura (notch/barra de gestos): `env(safe-area-inset-bottom)` na barra inferior e no rodapé.
 
 ## Como executar
 
@@ -25,6 +49,9 @@ node scripts/test_zod.cjs
 
 # 6) Pré-visualização com armazenamento bloqueado (iframe/preview de apps)
 python3 scripts/test_preview.py
+
+# 7) Auditoria mobile (emulação de toque em 393px e 320px: overflow, alvos, fontes, modal, QR)
+python3 scripts/test_mobile.py
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT

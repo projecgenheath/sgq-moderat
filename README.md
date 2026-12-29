@@ -114,6 +114,17 @@ anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
 - **Aviso de expiração de sessão** 2 minutos antes, com botão "Continuar sessão".
 - Tabelas com contagem de registros, paginação (25/página), busca, ordenação e colunas configuráveis.
 - Acessibilidade: foco visível, rótulos ARIA, alvos de toque maiores, suporte a `prefers-reduced-motion`.
+
+## 3.11) Mobile corrigido e auditado (393px e 320px)
+- **Zero de rolagem lateral** em todas as telas (a página inteira rolava de lado no celular por causa
+  da trilha `1fr` do grid; agora `minmax(0,1fr)` + `min-width:0` — tabelas largas rolam dentro do
+  próprio card).
+- **Modal em folha inferior** com botões sempre visíveis e corpo rolável; **primeira coluna fixa** ao
+  rolar tabelas largas (ex.: TAG do equipamento na matriz).
+- **Alvos de toque ≥ 40px** e **campos com 16px** (sem zoom automático do iOS ao focar).
+- Calendário da agenda cabe na tela; área segura do notch respeitada.
+- Auditoria automatizada reutilizável: `python3 scripts/test_mobile.py` (108 verificações —
+  overflow, cards, alvos, fontes, modal, rota QR e console) em Pixel 393px e iPhone SE 320px.
 - **Impressão limpa** (Ctrl+P oculta menus e imprime só o conteúdo).
 - Falhas de gravação local são avisadas na tela (nunca silenciosas).
 
