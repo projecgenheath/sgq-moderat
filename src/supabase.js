@@ -87,7 +87,10 @@ const Cloud = {
     try {
       const meta = this.syncMeta(); const ses = this.session();
       const url = '/rest/v1/app_state?workspace=eq.' + encodeURIComponent(this.workspace()) + (meta.base_ts ? '&updated_at=eq.' + encodeURIComponent(meta.base_ts) : '');
-      const r = await this._fetch(url, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: DB.state, updated_at: new Date().toISOString(), updated_by: (ses.user || {}).email || 'app' }) });
+      // Chaves de API nunca vão para a tabela compartilhada: a IA SGQ usa os secrets do servidor.
+      const outbound = JSON.parse(JSON.stringify(DB.state));
+      if (outbound.settings && outbound.settings.ai) outbound.settings.ai.api_key = '';
+      const r = await this._fetch(url, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: outbound, updated_at: new Date().toISOString(), updated_by: (ses.user || {}).email || 'app' }) });
       if (!r.ok) { const t = await r.text(); throw new AppError('Supabase ' + r.status + ': ' + t.slice(0, 120)); }
       const rows = await r.json();
       if (!Array.isArray(rows) || !rows.length) { // trava otimista: outro dispositivo gravou antes
@@ -108,10 +111,11 @@ const Cloud = {
   },
   async adopt(row) { // substitui o estado local pela versão do servidor
     const st = row.data; if (!st || !st.meta) throw new AppError('Dados do servidor inválidos (meta ausente).');
+    migrateSettings(st);
     // Em dispositivo novo, o seed local gera outro id para o mesmo e-mail; preserva a sessão
     // religando-a ao usuário do workspace restaurado (senão Auth.current() fica nulo).
     const prevUser = (typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp) ? DB.state.users.find((x) => x.id === Auth.session.user_id) : null;
-    DB.state = st; if (!DB.state.settings) DB.state.settings = defaultSettings();
+    DB.state = st; migrateSettings(DB.state);
     if (prevUser && typeof Auth !== 'undefined' && Auth.session && !Auth.session.temp && !DB.state.users.some((x) => x.id === Auth.session.user_id)) {
       const match = DB.state.users.find((x) => String(x.email || '').toLowerCase() === String(prevUser.email || '').toLowerCase());
       if (match) {
@@ -172,6 +176,25 @@ const Cloud = {
       return false;
     } catch (e) { console.warn('Cloud pullIfNewer:', e); return false; }
     finally { this._pulling = false; }
+  },
+  /* ---------- IA SGQ: proxy seguro no Supabase (a chave fica nos secrets do servidor) ---------- */
+  async aiChat(payload) {
+    const c = this.cfg();
+    if (!this.enabled()) throw new AppError('IA SGQ indisponível: nuvem não configurada.');
+    if (!this.session()) throw new AppError('IA SGQ: entre com um usuário conectado à nuvem (Configurações › ☁ Nuvem) para usar a IA.', 401);
+    const call = () => fetch(c.url + '/functions/v1/ai-proxy', {
+      method: 'POST',
+      headers: { apikey: c.anon, Authorization: 'Bearer ' + this.session().access_token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    let r = await call();
+    if (r.status === 401 && await this.refresh()) r = await call();
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = r.status === 401 ? 'IA SGQ: sua sessão na nuvem expirou ou o usuário não está provisionado. Entre novamente para usar a IA.' : (j.error || ('IA SGQ respondeu com erro HTTP ' + r.status + '.'));
+      const err = new AppError(msg, r.status === 401 ? 401 : 502); err.retry = r.status !== 401 && (j.retry === true || r.status === 429 || r.status >= 500); throw err;
+    }
+    return j;
   },
   schedulePush(delay = 5000) {
     if (!this.connected()) return;

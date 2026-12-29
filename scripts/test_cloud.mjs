@@ -22,6 +22,7 @@ const ctx = {
   nowUTC: () => '2026-12-29T15:00:00Z',
   confirmDlg: async () => false,
   defaultSettings: () => ({}),
+  migrateSettings: (st) => st,
   renderShell: () => {},
   route: () => {},
   localStorage: {
@@ -106,4 +107,39 @@ await check('restauração em dispositivo novo religa a sessão ao usuário do w
   assert.equal(Cloud._readLS('sb.sync').last_pull, '2026-12-29T15:00:00Z');
 });
 
-console.log(`${ok}/7 testes da nuvem OK`);
+await check('sincronização nunca envia a chave de API de IA para a tabela compartilhada', async () => {
+  ctx.DB.state = { users: [{ id: 'u1', email: 'rt@teste' }], meta: { schema: 1 }, settings: { ai: { provider: 'openai-compatible', api_key: 'sk-segredo-teste' } } };
+  store.set('sb.session', JSON.stringify({ access_token: 'token-de-teste', user: { email: 'rt@teste' } }));
+  store.delete('sb.sync');
+  calls.length = 0;
+  nextResponse = (url, opts = {}) => {
+    if ((opts.method || 'GET') === 'PATCH') return new Response('[{"workspace":"moderat","updated_at":"2026-12-29T15:00:02Z"}]', { status: 200 });
+    return new Response('[{"workspace":"moderat","data":{},"updated_at":"2026-12-29T15:00:00Z"}]', { status: 200 });
+  };
+  await Cloud.push(false);
+  const patch = calls.find((c) => c.opts.method === 'PATCH');
+  assert.ok(patch, 'deveria enviar PATCH');
+  assert.equal(JSON.parse(patch.opts.body).data.settings.ai.api_key, '');
+  assert.equal(ctx.DB.state.settings.ai.api_key, 'sk-segredo-teste');
+});
+
+await check('IA SGQ envia a chamada ao proxy autenticado com o token da sessão', async () => {
+  store.set('sb.session', JSON.stringify({ access_token: 'token-de-teste', user: { email: 'rt@teste' } }));
+  calls.length = 0;
+  nextResponse = () => new Response('{"content":"{}","usage":{"input_tokens":10,"output_tokens":5},"model":"deepseek-v4.1-flash-1214","provider":"cloud"}', { status: 200 });
+  const r = await Cloud.aiChat({ system: 's', prompt: 'p', temperature: 0 });
+  assert.equal(r.model, 'deepseek-v4.1-flash-1214');
+  const c = calls[0];
+  assert.equal(c.url, 'https://rkqjhfskacpolymkoqme.supabase.co/functions/v1/ai-proxy');
+  assert.equal(c.opts.method, 'POST');
+  assert.equal(c.opts.headers.apikey, Cloud.cfg().anon);
+  assert.equal(c.opts.headers.Authorization, 'Bearer token-de-teste');
+  assert.deepEqual(JSON.parse(c.opts.body), { system: 's', prompt: 'p', temperature: 0 });
+});
+
+await check('IA SGQ sem sessão na nuvem orienta o login', async () => {
+  store.delete('sb.session');
+  await assert.rejects(() => Cloud.aiChat({ prompt: 'p' }), /conectado à nuvem/);
+});
+
+console.log(`${ok}/10 testes da nuvem OK`);

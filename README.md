@@ -79,18 +79,32 @@ Node 22+; `pip install pgserver` apenas para `test_sql.py`.
 
 ## 3) Configurar IA, OCR e LGPD (Decisão 6)
 
+**Padrão: IA SGQ (nuvem)** — o app usa o modelo `deepseek-v4.1-flash-1214` por meio da função
+`ai-proxy` no Supabase (`supabase/functions/ai-proxy/index.ts`). A chave da API fica somente nos
+secrets do projeto (`AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL`, `AI_MAX_TOKENS`) e nunca é enviada
+ao navegador, ao HTML publicado ou à tabela `app_state`. A função só aceita usuários autenticados
+no Supabase Auth (é preciso estar conectado à nuvem) e devolve a resposta validada pelo contrato.
+
 | Item | Onde | Padrão |
 |------|------|--------|
-| Provedor | Configurações › "IA, OCR e consumo" ou `AI_PROVIDER` | `local` (motor de regras, sem envio externo) |
-| Modelo / chave | `AI_MODEL`, `AI_API_KEY`, `AI_BASE_URL` | vazio (`local-rules`) |
+| Provedor | Configurações › "IA, OCR e consumo" | `cloud` — IA SGQ (nuvem), chave da empresa no servidor |
+| Modelo | `AI_MODEL` (secret) / Configurações | `deepseek-v4.1-flash-1214` |
+| Chave de API | secret `AI_API_KEY` no Supabase | configurada pela empresa; nunca vai ao cliente |
+| URL do provedor | secret `AI_BASE_URL` no Supabase | endpoint compatível OpenAI do workspace da empresa |
+| Limite de resposta | secret `AI_MAX_TOKENS` no Supabase | 16384 tokens |
 | Mascaramento LGPD | `AI_MASK_PII` | ligado — CPF, telefone, e-mail, RG e nomes são substituídos por marcadores antes do envio |
-| Não treinamento | checkbox "contrato garante não treinamento / ZDR" ou `AI_NO_TRAINING_CONFIRMED` | **desligado**: provedor externo fica bloqueado até a empresa confirmar |
+| Não treinamento | checkbox "contrato garante não treinamento / ZDR" | obrigatório somente para provedores externos configurados no navegador |
 | Teto mensal | `AI_MONTHLY_TOKEN_LIMIT` | 500.000 tokens, alerta aos 80% |
 | OCR | `TESSERACT_CDN`, `PDFJS_CDN`, `OCR_MAX_PAGES` | CDN jsDelivr (internet), 100 páginas |
 
-Provedores suportados pelo `AIProviderAdapter`: `openai`, `anthropic`, `gemini`, `openai-compatible`
-(endpoint empresarial). A saída é sempre validada pelo contrato (`schemas/ingestion.schema.json`);
-falha ⇒ 3 tentativas com espera exponencial e mensagem clara; **nada é ativado**.
+Outros provedores continuam disponíveis em Configurações › IA (`local`, `openai`, `anthropic`,
+`gemini`, `openai-compatible`); nesses casos a chave fica somente no navegador e não é sincronizada.
+A saída é sempre validada pelo contrato (`schemas/ingestion.schema.json`); falha ⇒ 3 tentativas com
+espera exponencial e mensagem clara; **nada é ativado**.
+
+Reimplantar a função de IA (opcional, via CLI do Supabase):
+`supabase functions deploy ai-proxy --project-ref rkqjhfskacpolymkoqme` e configurar os secrets
+`supabase secrets set AI_API_KEY=... AI_MODEL=deepseek-v4.1-flash-1214 AI_BASE_URL=...`.
 
 ## 3.05) Manutenção corretiva sob demanda
 **Corretiva não exige plano agendado**: em qualquer equipamento, o modal de execução oferece

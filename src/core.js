@@ -102,7 +102,7 @@ const DB = {
   async load() {
     const s = await idb.get('kv', 'state');
     DB.state = s && s.meta ? s : DB.empty();
-    if (!DB.state.settings) DB.state.settings = defaultSettings();
+    migrateSettings(DB.state);
   },
   _warnedAt: 0,
   async persist() { try { await idb.set('kv', 'state', DB.state); } catch (e) { console.error('Falha ao persistir estado:', e); if (Date.now() - this._warnedAt > 60000) { this._warnedAt = Date.now(); toast('Falha ao salvar os dados localmente (' + ((e && e.message) || e) + '). Verifique o espaço do navegador.', 'err', 9000); } } },
@@ -123,13 +123,29 @@ function defaultSettings() {
   return {
     env: 'desenvolvimento', session_timeout_min: 30,
     upload: { max_mb: 25, max_pages: 100, max_batch: 20 },
-    ai: { provider: 'local', model: '', api_key: '', base_url: '', mask_pii: true, monthly_token_limit: 500000, temperature: 0 },
+    ai: { provider: 'cloud', model: 'deepseek-v4.1-flash-1214', api_key: '', base_url: '', mask_pii: true, monthly_token_limit: 500000, temperature: 0, no_training: true },
     ocr: { engine: 'tesseract' },
     notify_channels: { inapp: true, email: true },
     notivisa_rule_days: '', supplier_target_score: 70, efficacy_days: 30, doc_alert_days: [60, 30, 15], due_soon_days: 15, ack_due_days: 15, horizon_days: 90,
     qr_base_url: '', company: { ...COMPANY }, fmea_bands: { medium: 100, high: 200 },
     retention_years: 5
   };
+}
+/* Ajusta configurações antigas: o padrão do app passou a ser a IA SGQ (nuvem) com o modelo
+   deepseek-v4.1-flash-1214. A chave da API fica nos secrets do Supabase, nunca no estado sincronizado. */
+function migrateSettings(st) {
+  if (!st) return st;
+  if (!st.settings) st.settings = defaultSettings();
+  const s = st.settings; const prev = s.ai || {};
+  if (!s.ai_v2) {
+    s.ai_v2 = 2;
+    if (!prev.provider || (prev.provider === 'local' && !prev.api_key)) {
+      s.ai = Object.assign({}, prev, { provider: 'cloud', model: 'deepseek-v4.1-flash-1214', base_url: '', temperature: prev.temperature || 0, mask_pii: prev.mask_pii !== false, monthly_token_limit: prev.monthly_token_limit ?? 500000, no_training: true });
+    }
+  }
+  s.ai = Object.assign(defaultSettings().ai, s.ai || {});
+  if (s.ai.provider === 'cloud') s.ai.api_key = '';
+  return st;
 }
 const S = () => DB.state.settings;
 

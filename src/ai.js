@@ -66,7 +66,8 @@ function maskPII(text) {
   rules.forEach(([name, re, rep]) => { if (re.test(out)) applied.add(name); out = out.replace(re, rep); });
   return { text: out, applied: [...applied] };
 }
-function providerLabel(cfg) { return cfg.provider === 'local' ? 'Motor local de regras (sem envio externo)' : `${cfg.provider} / ${cfg.model}`; }
+function providerLabel(cfg) { if (cfg.provider === 'local') return 'Motor local de regras (sem envio externo)'; if (cfg.provider === 'cloud') return `IA SGQ (nuvem) · ${cfg.model || 'deepseek-v4.1-flash-1214'}`; return `${cfg.provider} / ${cfg.model}`; }
+function providerShortLabel(id) { return id === 'cloud' ? 'IA SGQ (nuvem)' : id === 'local' ? 'local' : (id || '—'); }
 function monthKey(d = new Date()) { if (typeof d === 'string') return d.slice(0, 7); const p = spParts(d); return `${p.y}-${pad2(p.m)}`; }
 function monthlyUsage() { const k = monthKey(); const list = DB.state.ai_usage.filter((u) => u.month === k); return { tokens: sum(list, (u) => (u.input_tokens || 0) + (u.output_tokens || 0)), docs: list.length, input: sum(list, (u) => u.input_tokens || 0), output: sum(list, (u) => u.output_tokens || 0) }; }
 
@@ -208,8 +209,14 @@ const AIProviderAdapter = {
   async run(blocks, onProgress) {
     const cfg = this.cfg(); const started = nowUTC();
     if (!cfg.provider || cfg.provider === 'local') { onProgress && onProgress('Interpretando com o motor local de regras…'); await new Promise((r) => setTimeout(r, 250)); const out = LocalExtractor.extract(blocks); return { out, usage: { input_tokens: Math.round(blocks.map(textOfBlock).join(' ').length / 4), output_tokens: 0 }, masked: [], provider: 'local', model: 'local-rules', attempts: 1 }; }
-    if (!cfg.api_key) throw new AppError('Provedor de IA configurado sem chave de API. Preencha a chave em Configurações › IA ou selecione o motor local.');
-    if (cfg.no_training !== true) throw new AppError('Envio a provedor externo bloqueado (Decisão 6, Seção 5.8): a empresa precisa confirmar o provedor e declarar, em Configurações › IA, OCR e consumo, que o contrato garante não treinamento / Zero Data Retention antes do uso com documentos reais.');
+    const isCloud = cfg.provider === 'cloud';
+    if (isCloud) {
+      if (typeof Cloud === 'undefined' || !Cloud.connected()) throw new AppError('IA SGQ: faça login com um usuário conectado à nuvem (Configurações › ☁ Nuvem) para usar a IA.');
+      if (!cfg.model) throw new AppError('Modelo de IA não configurado. Abra Configurações › IA, OCR e consumo.');
+    } else {
+      if (!cfg.api_key) throw new AppError('Provedor de IA configurado sem chave de API. Preencha a chave em Configurações › IA ou selecione a IA SGQ (nuvem) / motor local.');
+      if (cfg.no_training !== true) throw new AppError('Envio a provedor externo bloqueado (Decisão 6, Seção 5.8): a empresa precisa confirmar o provedor e declarar, em Configurações › IA, OCR e consumo, que o contrato garante não treinamento / Zero Data Retention antes do uso com documentos reais.');
+    }
     const limit = +cfg.monthly_token_limit || 0; if (limit > 0 && monthlyUsage().tokens >= limit) throw new AppError(`Limite mensal de tokens (${fmtNum(limit)}) atingido. O administrador pode ajustar o limite em Configurações › IA.`);
     let text = blocks.map((b) => `[${b.id}|p.${b.page || 1}] ${textOfBlock(b)}`).join('\n'); let masked = [];
     if (cfg.mask_pii !== false) { const m = maskPII(text); text = m.text; masked = m.applied; }
@@ -220,8 +227,8 @@ const AIProviderAdapter = {
       try {
         const r = await this.call(cfg, prompt); const parsed = this.parseJSON(r.content); const errs = validateSchema(parsed, INGESTION_SCHEMA);
         if (errs.length) throw new AppError('Resposta fora do contrato JSON Schema: ' + errs.slice(0, 3).join('; '), 422);
-        const usage = { input_tokens: r.usage.input_tokens || Math.round(prompt.length / 4), output_tokens: r.usage.output_tokens || Math.round(r.content.length / 4) };
-        return { out: parsed, usage, masked, provider: cfg.provider, model: cfg.model, attempts: i + 1 };
+        const u = r.usage || {}; const usage = { input_tokens: u.input_tokens || Math.round(prompt.length / 4), output_tokens: u.output_tokens || Math.round(r.content.length / 4) };
+        return { out: parsed, usage, masked, provider: cfg.provider, model: r.model || cfg.model, attempts: i + 1 };
       } catch (e) {
         lastErr = e; const retryable = !(e instanceof AppError) || e.retry; if (!retryable && !(e instanceof AppError && e.code === 422)) throw e; if (i < attempts - 1) await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
       }
@@ -229,6 +236,15 @@ const AIProviderAdapter = {
     throw new AppError(lastErr && lastErr.code === 422 ? 'A IA respondeu fora do contrato (JSON Schema) após 3 tentativas. Nada foi ativado. Tente reprocessar ou use o motor local.' : (lastErr ? lastErr.message : 'Falha ao consultar o provedor de IA.'), 502);
   },
   async call(cfg, prompt) {
+    if (cfg.provider === 'cloud') {
+      try {
+        const r = await Cloud.aiChat({ system: INGESTION_SYSTEM_PROMPT, prompt, temperature: +cfg.temperature || 0 });
+        return { content: r.content, usage: r.usage || {}, model: r.model || cfg.model };
+      } catch (e) {
+        if (e instanceof AppError) throw e;
+        const err = new AppError('Falha de rede ao consultar a IA SGQ. Verifique a conexão e tente novamente.', 0); err.retry = true; throw err;
+      }
+    }
     const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 120000); const headers = { 'Content-Type': 'application/json' }; let url = '', body = null;
     try {
       if (cfg.provider === 'anthropic') { url = cfg.base_url || 'https://api.anthropic.com/v1/messages'; headers['x-api-key'] = cfg.api_key; headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true'; body = { model: cfg.model, max_tokens: 8000, temperature: 0, system: INGESTION_SYSTEM_PROMPT, messages: [{ role: 'user', content: prompt }] }; }
