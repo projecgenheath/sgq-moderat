@@ -94,6 +94,7 @@ node scripts/test_material_flow.mjs  # v2.6.0: volumes/QR, migração de input_l
 node scripts/test_responsive.mjs   # v2.6.0: responsividade global (CSS/UI/build), drawer, alvos ≥44px e regressões de loadDemo/NC sem CAPA
 node scripts/test_rotinas.mjs      # v2.6.1: execução de rotinas — resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado
 node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persistente, contraste ≥4,5:1, exceções papel branco, guarda de viewport (site para computador) e build
+node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas abertas; filtro Situação para histórico; executar remove da lista padrão; persistência
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -501,6 +502,40 @@ foram preservadas integralmente.
   `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14, `test_local` OK,
   `test_realtime` 14/14). A versão exibida passa a ser **v2.6.2**.
 
+## 3.19) 🗂️ Agenda limpa por padrão: lista só de tarefas abertas e filtro de histórico (v2.6.3)
+
+Ajuste do relato do Alisson (“as tarefas já foram concluídas e permanecem na tela, fazendo com que eu tenha
+sempre que rolar a página”). A v2.6.2 (tema e viewport) e as anteriores foram preservadas.
+
+- **Lista padrão:** a aba **Lista** abre mostrando somente ocorrências **abertas** (`pending` + `overdue`),
+  ordenadas por vencimento (mais antigas/atrasadas primeiro). Concluídas (total ou parcial), não concluídas
+  (`not_done`) e ignoradas/não aplicáveis (`skipped`) não aparecem mais ao abrir a Agenda — os 271 registros
+  antigos ignorados deixam de exigir rolagem.
+- **Filtro “Situação”:** seletor na barra de filtros com padrão **“Abertas (pendentes e atrasadas)”** e as
+  opções de histórico **“Concluídas (total/parcial)”**, **“Não concluídas”**, **“Ignoradas / não aplicáveis”**
+  e **“Todas”**. Ao escolher uma opção de histórico, a lista exibe o aviso “Histórico: exibindo …” com o botão
+  **“← Voltar às abertas”**. Setor, POP de origem e período (±30/90/365 dias ou todo o período) continuam
+  funcionando e são mantidos ao alternar a situação; URLs antigas com `status=pending/overdue` caem no padrão
+  “Abertas”. O contador da aba **Lista** e os selos de atrasadas/hoje/na semana refletem somente as abertas
+  (de rotinas ativas).
+- **Após executar:** concluir (total ou parcial), não concluir ou ignorar uma rotina remove a ocorrência da
+  lista aberta e atualiza contadores/abas na hora; o toast oferece o atalho **“Ver histórico”**, que abre a
+  aba Lista já no filtro de histórico correspondente ao resultado (e amplia o período para “todo o período”
+  quando a ocorrência executada veio de `#/agenda?exec=…` fora da janela de ±30 dias). O botão **“Ver histórico”**
+  das ocorrências registradas continua abrindo o modal somente-leitura (ALCOA+).
+- **Sem quebra:** o calendário mensal continua mostrando somente ocorrências abertas (respeitando setor, POP e
+  período, independentemente da situação escolhida para a lista), a visão anual consolidada e a aba
+  “Obrigações sob demanda” permanecem inalteradas; ocorrências de rotinas inativas continuam ocultas, exceto
+  as concluídas.
+- **Arquivos:** `src/page_agenda.js` (`AGENDA_SITUATIONS`, `agendaSituationOf`, `agendaFilterExecs`,
+  `agendaHistoryHash`, `agendaRefreshAfterExecution`, filtro `#f-status`, banner de histórico e calendário);
+  `src/ui.js`/`src/app.js` (versão v2.6.3); `scripts/test_agenda_filtros.mjs` (novo).
+- **Testes:** `node scripts/test_agenda_filtros.mjs` (domínio + estático: padrão só abertas e ordenação por
+  vencimento; alternância para Concluídas/Não concluídas/Ignoradas/Todas; executar concluída/parcial/não
+  concluída/ignorada remove da lista padrão e aparece no histórico; persistência após salvar/recarregar;
+  filtros existentes e rotina inativa; hash do atalho “Ver histórico”; UI/contadores/calendário/visão
+  anual/eventos; build e documentação). A versão exibida passa a ser **v2.6.3**.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -618,6 +653,10 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   com `screen.width = 390`, e desktop 1366 px), com 124 verificações verdes e capturas de tela. Os testes Python
   (Playwright/PostgreSQL) seguem sem execução neste ambiente; **Samsung Internet em aparelho físico não foi
   testado** (não havia dispositivo disponível), nem a leitura de QR por câmera ou a impressão física.
+- Na rodada v2.6.3 (Agenda limpa por padrão) a suíte Node inteira foi executada (13 arquivos, todos verdes,
+  incluindo o novo `scripts/test_agenda_filtros.mjs`). Os testes Python/Playwright/PostgreSQL seguem sem
+  execução neste ambiente; a verificação da Agenda combinou testes de domínio/filtro com verificações
+  estáticas da UI e do bundle.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

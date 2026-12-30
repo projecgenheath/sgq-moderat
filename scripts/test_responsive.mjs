@@ -145,9 +145,9 @@ test('UI: tabelas .tbl fora de .tbl-wrap são envolvidas automaticamente (Mutati
   has(ui, "table.tbl");
   has(ui, 'class="card tight dt-colmenu"');
 });
-test('UI/App: versão vigente (v2.6.2) no rodapé da sidebar e na barra de ambiente', () => {
-  has(ui, 'v2.6.2 · ALCOA+');
-  has(app, 'v2.6.2 · ambiente');
+test('UI/App: versão vigente (v2.6.3) no rodapé da sidebar e na barra de ambiente', () => {
+  has(ui, 'v2.6.3 · ALCOA+');
+  has(app, 'v2.6.3 · ambiente');
 });
 test('Agenda: calendário mensal dentro de .cal-wrap (rolagem horizontal em 360 px)', () => {
   has(agenda, 'class="cal-wrap"');
@@ -212,11 +212,11 @@ test('Build: ORDER inclui material_flow.js após domain.js e page_materiais.js a
   if (!(names.indexOf('material_flow.js') > names.indexOf('domain.js'))) throw new Error('material_flow.js deve vir depois de domain.js');
   if (!(names.indexOf('page_materiais.js') > names.indexOf('page_fornecedores_treinamentos.js'))) throw new Error('page_materiais.js deve vir depois de page_fornecedores_treinamentos.js');
 });
-test('Build: index.html e SGQ-Moderat.html idênticos, >1 MB e com tokens v2.6.0/v2.6.1/v2.6.2 (CSS, volumes, drawer, sticky-first, resultado de rotina, guarda de viewport)', () => {
+test('Build: index.html e SGQ-Moderat.html idênticos, >1 MB e com tokens v2.6.0/v2.6.1/v2.6.2/v2.6.3 (CSS, volumes, drawer, sticky-first, resultado de rotina, guarda de viewport, filtro de situação)', () => {
   const idx = read('index.html'); const main = read('SGQ-Moderat.html');
   if (idx !== main) throw new Error('index.html e SGQ-Moderat.html divergem — rode scripts/build.mjs e scripts/build.mjs index.html');
   if (idx.length < 1000000) throw new Error('bundle pequeno demais: ' + idx.length);
-  for (const k of ['v2.6.2 · ALCOA+', 'v2.6.2 · ambiente', 'sidebar-backdrop', '@media (max-width:1240px), (max-device-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine', 'SGQViewport', 'sgq-device-mobile']) has(idx, k, 'token ausente no bundle');
+  for (const k of ['v2.6.3 · ALCOA+', 'v2.6.3 · ambiente', 'AGENDA_SITUATIONS', 'Abertas (pendentes e atrasadas)', 'sidebar-backdrop', '@media (max-width:1240px), (max-device-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine', 'SGQViewport', 'sgq-device-mobile']) has(idx, k, 'token ausente no bundle');
   if (statSync(join(root, 'index.html')).size !== statSync(join(root, 'SGQ-Moderat.html')).size) throw new Error('tamanhos diferentes');
 });
 test('Documentação: README, ASSUMPTIONS e plano de testes registram v2.6.0, volumes/QR e responsividade', () => {

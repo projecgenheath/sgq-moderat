@@ -4857,7 +4857,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.2 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.3 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
@@ -9798,6 +9798,64 @@ function askReason(label) { return new Promise((res) => { const m = modal({ titl
    (RF-008 a RF-012, RN-004): lista filtrável, calendário mensal,
    visão anual, catálogo de eventos com "Registrar Evento".
    ============================================================ */
+/* v2.6.3: a aba "Lista" abre limpa — por padrão somente tarefas ABERTAS (pendentes + atrasadas),
+   ordenadas por vencimento. Concluídas (total/parcial), não concluídas e ignoradas/não aplicáveis
+   ficam no histórico, acessível pelo filtro "Situação" (ou pelo atalho "Ver histórico" no toast). */
+const AGENDA_SITUATIONS = {
+  open: { label: 'Abertas (pendentes e atrasadas)', statuses: ['pending', 'overdue'], empty: 'Nenhuma tarefa aberta no período selecionado.' },
+  done: { label: 'Concluídas (total/parcial)', statuses: ['done'], empty: 'Nenhuma tarefa concluída no período selecionado.' },
+  not_done: { label: 'Não concluídas', statuses: ['not_done'], empty: 'Nenhuma tarefa não concluída no período selecionado.' },
+  skipped: { label: 'Ignoradas / não aplicáveis', statuses: ['skipped'], empty: 'Nenhuma tarefa ignorada ou não aplicável no período selecionado.' },
+  all: { label: 'Todas', statuses: ['pending', 'overdue', 'done', 'not_done', 'skipped'], empty: 'Nenhuma ocorrência no período selecionado.' }
+};
+const AGENDA_HISTORY_SITUATION = { done: 'done', partial: 'done', not_done: 'not_done', skipped: 'skipped' };
+function agendaSituationOf(v) { return Object.prototype.hasOwnProperty.call(AGENDA_SITUATIONS, v) ? v : 'open'; }
+function agendaHistorySituation(result) { return AGENDA_HISTORY_SITUATION[result] || 'all'; }
+/* Base comum (setor, POP, período, rotina inativa) — usada pela lista, pelo calendário e pelos contadores. */
+function agendaBaseExecs(execs, filter = {}) {
+  const today = todayISO();
+  return (execs || []).filter((e) => e && AGENDA_SITUATIONS.all.statuses.includes(e.status)).filter((e) => {
+    const r = routineOf(e); if (!r) return false;
+    if (!r.is_active && e.status !== 'done') return false;
+    if (filter.dept && !(r.target_department === filter.dept || r.responsible_role === filter.dept)) return false;
+    if (filter.pop) { const pop = popOfRoutine(r); if (!pop || pop.doc.code !== filter.pop) return false; }
+    const period = filter.period || '30';
+    if (period !== 'all') { const days = +period || 30; const from = addDays(today, -days), to = addDays(today, days); return e.due_date >= from && e.due_date <= to; }
+    return true;
+  });
+}
+/* Lista filtrada pela situação (padrão 'open') e ordenada por vencimento (mais antigo/atrasado primeiro). */
+function agendaFilterExecs(execs, filter = {}) {
+  const sit = AGENDA_SITUATIONS[agendaSituationOf(filter.status)];
+  return agendaBaseExecs(execs, filter).filter((e) => sit.statuses.includes(e.status)).sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')));
+}
+/* Hash da Agenda já no filtro de histórico correspondente ao resultado registrado (mantém setor/POP/período). */
+function agendaHistoryHash(result, baseQ = null, exec = null) {
+  let params;
+  if (baseQ) { params = new URLSearchParams(); Object.keys(baseQ).forEach((k) => { const v = baseQ[k]; if (v != null && v !== '') params.set(k, String(v)); }); }
+  else {
+    params = new URLSearchParams();
+    try { const h = String(typeof location !== 'undefined' ? location.hash || '' : ''); const qi = h.indexOf('?'); if (h.startsWith('#/agenda') && qi >= 0) new URLSearchParams(h.slice(qi + 1)).forEach((v, k) => params.set(k, v)); } catch (e) {}
+  }
+  const hadExec = params.has('exec');
+  params.set('tab', 'lista'); params.set('status', agendaHistorySituation(result)); params.delete('exec');
+  const period = params.get('period') || '30';
+  if (hadExec && !params.has('period') && exec && exec.due_date && period !== 'all') { const today = todayISO(); const days = +period || 30; if (exec.due_date < addDays(today, -days) || exec.due_date > addDays(today, days)) params.set('period', 'all'); }
+  return '#/agenda?' + params.toString();
+}
+/* Após executar: some da lista aberta (route() recalcula), atualiza contadores/abas e oferece "Ver histórico" no toast. */
+function agendaRefreshAfterExecution(result, message, exec) {
+  // Calcula o destino ANTES de limpar o hash: preserva os filtros atuais e decide o período com base no `exec` de origem.
+  const histHash = agendaHistoryHash(result, null, exec);
+  toast(message, 'ok', 8000, { label: 'Ver histórico', fn: () => { if (typeof location !== 'undefined') location.hash = histHash; } });
+  if (typeof location === 'undefined') return;
+  const h = String(location.hash || '');
+  if (/[?&]exec=/.test(h)) {
+    const [base, qs] = h.split('?'); const params = new URLSearchParams(qs || ''); params.delete('exec');
+    const next = base + (params.toString() ? '?' + params.toString() : '');
+    if (next === h) route(); else location.hash = next;
+  } else route();
+}
 /* Modal de execução de rotina (v2.6.1): pergunta o RESULTADO (Concluída, Concluída parcialmente,
    Não concluída ou Não aplicável/ignorada) e se o responsável quer INDEXAR registro/evidência (Sim/Não,
    padrão Não). Anexo NÃO é obrigatório; "Não concluída" exige motivo; o resultado é assinado
@@ -9893,7 +9951,7 @@ function executionModal(exec) {
       notes.addEventListener('input', () => { if (errEl.textContent) errEl.textContent = ''; });
       const fi = q('#ev-file'); fi.onchange = async () => { const f = fi.files[0]; if (!f) { fileId = null; fileName = ''; q('#ev-fname').textContent = 'nenhum arquivo selecionado'; return; } if (f.size > 25 * 1024 * 1024) { toast('Arquivo acima de 25 MB: ' + f.name, 'err'); fi.value = ''; fileId = null; fileName = ''; return; } fileId = uid(); fileName = f.name; fileSize = f.size; fileType = f.type || 'file'; await fileStore.put(fileId, f); q('#ev-fname').textContent = f.name + ' (' + fmtNum(Math.max(1, Math.round(f.size / 1024))) + ' KB)'; errEl.textContent = ''; };
       b.parentElement.querySelector('[data-a=close]').onclick = close;
-      b.parentElement.querySelector('[data-a=skip]').onclick = async () => { const why = await askReason('Justificativa para ignorar esta ocorrência:'); if (!why) return; try { await skipExecution(exec, why); close(); toast('Ocorrência ignorada com justificativa registrada.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } };
+      b.parentElement.querySelector('[data-a=skip]').onclick = async () => { const why = await askReason('Justificativa para ignorar esta ocorrência:'); if (!why) return; try { await skipExecution(exec, why); close(); agendaRefreshAfterExecution('skipped', 'Ocorrência ignorada com justificativa registrada.', exec); } catch (e) { toast(e.message, 'err'); } };
       ok.onclick = async () => {
         errEl.textContent = '';
         const res = curResult();
@@ -9903,14 +9961,13 @@ function executionModal(exec) {
         if (res === 'skipped' && txt.length < 5) { errShow('Informe a justificativa para ignorar/não aplicar (mínimo 5 caracteres).', notes); return; }
         const idxSim = isIndexing();
         if (idxSim && !fileId) { errShow('Você escolheu indexar um registro/evidência: anexe o arquivo (PDF ou foto) ou marque "Não".', fi); return; }
-        if (res === 'skipped') { try { await skipExecution(exec, txt); close(); toast('Ocorrência registrada como não aplicável/ignorada.', 'ok'); route(); } catch (e) { errShow(e.message || 'Não foi possível registrar.'); } return; }
+        if (res === 'skipped') { try { await skipExecution(exec, txt); close(); agendaRefreshAfterExecution('skipped', 'Ocorrência registrada como não aplicável/ignorada.', exec); } catch (e) { errShow(e.message || 'Não foi possível registrar.'); } return; }
         ok.disabled = true;
         try {
           const sig = await requestSignature({ meaning: ESIGN_MEANINGS.sign_routine, entity: 'routine_executions', id: exec.id, content: { routine: r.id, due: exec.due_date, result: res, notes: txt.slice(0, 500), evidence: idxSim && fileId ? fileId : null, indexed: !!idxSim }, title: `Assinatura — rotina ${ROUTINE_RESULT[res].label}` });
           await completeExecution(exec, { result: res, notes: txt, reason: res === 'not_done' ? txt : '', signature_id: sig.id, index_evidence: idxSim && !!fileId, evidence: idxSim && fileId ? { file_id: fileId, name: fileName, size: fileSize, type: fileType } : null });
           close();
-          toast(res === 'done' ? ('Rotina concluída e assinada.' + (idxSim && fileId ? ' Evidência indexada e vinculada.' : ' (sem anexo — evidência dispensada).')) : res === 'partial' ? ('Conclusão parcial registrada e assinada.' + (idxSim && fileId ? ' Evidência indexada.' : '')) : 'Não conclusão registrada com motivo e assinada.', 'ok');
-          route();
+          agendaRefreshAfterExecution(res, res === 'done' ? ('Rotina concluída e assinada.' + (idxSim && fileId ? ' Evidência indexada e vinculada.' : ' (sem anexo — evidência dispensada).')) : res === 'partial' ? ('Conclusão parcial registrada e assinada.' + (idxSim && fileId ? ' Evidência indexada.' : '')) : 'Não conclusão registrada com motivo e assinada.', exec);
         } catch (e) { ok.disabled = false; if (e && e.code !== 499) errShow(e.message || 'Não foi possível registrar o resultado.'); }
       };
       sync();
@@ -9928,18 +9985,23 @@ function routineForm(routine) {
 }
 Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
   require('agenda', 'V'); const s = DB.state; const readOnly = !can('agenda', 'C'); const eng = materializeRoutines(s, S().horizon_days); if (eng.created) await DB.save();
-  const today = todayISO(); const tab = q.tab || 'lista'; const view = q.view || 'lista';
-  const filter = { dept: q.dept || '', status: q.status || '', pop: q.pop || '', period: q.period || '30' };
-  const execs = s.routine_executions.filter((e) => ['pending', 'overdue', 'done', 'not_done', 'skipped'].includes(e.status)).filter((e) => { const r = routineOf(e); if (!r) return false; if (!r.is_active && e.status !== 'done') return false; if (filter.dept && !(r.target_department === filter.dept || r.responsible_role === filter.dept)) return false; if (filter.status && e.status !== filter.status) return false; if (filter.pop) { const pop = popOfRoutine(r); if (!pop || pop.doc.code !== filter.pop) return false; } if (filter.period !== 'all') { const from = addDays(today, -(+filter.period)), to = addDays(today, +filter.period); return e.due_date >= from && e.due_date <= to; } return true; }).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const today = todayISO(); const tab = q.tab || 'lista';
+  const situation = agendaSituationOf(q.status); // v2.6.3: padrão 'open' (abertas); histórico só quando escolhido no filtro "Situação"
+  const filter = { dept: q.dept || '', status: situation, pop: q.pop || '', period: q.period || '30' };
+  const baseExecs = agendaFilterExecs(s.routine_executions, { dept: filter.dept, status: 'all', pop: filter.pop, period: filter.period });
+  const openExecs = baseExecs.filter((e) => AGENDA_SITUATIONS.open.statuses.includes(e.status));
+  const execs = agendaFilterExecs(s.routine_executions, filter);
   const departments = [...new Set(s.routines.filter((r) => r.is_active).map((r) => r.target_department).filter(Boolean))]; const popCodes = [...new Set(s.routines.filter((r) => r.is_active && r.source_version_id).map((r) => (popOfRoutine(r) || {}).doc ? popOfRoutine(r).doc.code : null).filter(Boolean))];
-  const overdue = s.routine_executions.filter((e) => e.status === 'overdue').length; const todayN = s.routine_executions.filter((e) => e.status === 'pending' && e.due_date === today).length; const weekN = s.routine_executions.filter((e) => e.status === 'pending' && e.due_date > today && e.due_date <= addDays(today, 7)).length;
-  const tabs = [{ id: 'lista', label: 'Lista', count: execs.filter((e) => ['pending', 'overdue'].includes(e.status)).length }, { id: 'calendario', label: 'Calendário mensal' }, { id: 'anual', label: 'Visão anual consolidada' }, { id: 'eventos', label: 'Obrigações sob demanda', count: s.event_triggers.filter((t) => t.is_active).length }];
-  const fStatLbl = { pending: 'Pendente', overdue: 'Atrasada', done: 'Concluída (total ou parcial)', not_done: 'Não concluída', skipped: 'Ignorada / não aplicável' };
+  const openAll = s.routine_executions.filter((e) => AGENDA_SITUATIONS.open.statuses.includes(e.status)).filter((e) => { const r = routineOf(e); return r && r.is_active; });
+  const overdue = openAll.filter((e) => e.status === 'overdue').length; const todayN = openAll.filter((e) => e.status === 'pending' && e.due_date === today).length; const weekN = openAll.filter((e) => e.status === 'pending' && e.due_date > today && e.due_date <= addDays(today, 7)).length;
+  const tabs = [{ id: 'lista', label: 'Lista', count: openExecs.length }, { id: 'calendario', label: 'Calendário mensal' }, { id: 'anual', label: 'Visão anual consolidada' }, { id: 'eventos', label: 'Obrigações sob demanda', count: s.event_triggers.filter((t) => t.is_active).length }];
   main.innerHTML = `${crumbs([{ label: 'Agenda e Rotinas' }])}
     ${pageHead('Agenda de Rotinas e Obrigações', `${!readOnly ? '<button class="btn primary" id="new-r">＋ Nova rotina</button>' : ''}`, `${overdue ? badge(overdue + ' atrasada(s)', 'red') : badge('nenhuma atrasada', 'green')} ${badge(todayN + ' hoje', 'blue')} ${badge(weekN + ' na semana', 'gray')}`)}
     <div class="row gap16 mb12">${['30', '90', '365', 'all'].map((p) => `<label class="chk"><input type="radio" name="period" value="${p}" ${filter.period === p ? 'checked' : ''}> ${p === 'all' ? 'Todo o período' : '±' + p + ' dias'}</label>`).join('')}
       <select id="f-dept" style="max-width:170px;min-height:32px;padding:4px 8px"><option value="">Todos os setores/responsáveis</option>${departments.map((d) => `<option ${filter.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
-      <select id="f-status" style="max-width:150px;min-height:32px;padding:4px 8px"><option value="">Todos os status</option>${['pending', 'overdue', 'done', 'not_done', 'skipped'].map((x) => `<option value="${x}" ${filter.status === x ? 'selected' : ''}>${fStatLbl[x]}</option>`).join('')}</select>
+      <label class="chk" for="f-status" title="Filtrar por situação das tarefas">Situação
+        <select id="f-status" aria-label="Situação das tarefas" style="max-width:240px;min-height:32px;padding:4px 8px">${Object.entries(AGENDA_SITUATIONS).map(([k, v]) => `<option value="${k}" ${situation === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+      </label>
       <select id="f-pop" style="max-width:200px;min-height:32px;padding:4px 8px"><option value="">Todos os POPs de origem</option>${popCodes.map((c) => `<option ${filter.pop === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <span class="hint">Notificações no sistema e por e-mail são enviadas quando uma rotina está próxima do vencimento ou atrasada (RF-012).</span></div>
     <div id="atabs"></div><div id="abody"></div>`;
@@ -9951,12 +10013,16 @@ Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
     const b = main.querySelector('#abody'); tabsC.cur = t; tabsC.render();
     if (t === 'lista') {
       const cols = [{ key: 'due', label: 'Vencimento', render: (e) => `<b>${fmtDate(e.due_date)}</b>${e.due_date === today ? ' <span class="badge blue">hoje</span>' : ''}`, sortVal: (e) => e.due_date }, { key: 'r', label: 'Rotina', render: (e) => esc(routineOf(e).title) }, { key: 'pop', label: 'POP de origem', render: (e) => { const pop = popOfRoutine(routineOf(e)); return pop ? `<a href="#/documentos/${pop.doc.id}">${esc(pop.doc.code)} <small>${esc(pop.version.revision_code)}</small></a>` : '—'; } }, { key: 'f', label: 'Periodicidade', render: (e) => esc(FREQ_LABEL[routineOf(e).frequency_type] || '') }, { key: 'resp', label: 'Responsável / Setor', render: (e) => esc(routineOf(e).responsible_role || routineOf(e).target_department || '—') }, { key: 'st', label: 'Situação', render: (e) => `${routineResultBadge(e)}${['pending', 'overdue'].includes(e.status) ? '' : `<div class="hint">${esc(e.executed_by ? userName(e.executed_by) : '—')}${(e.completed_at || e.recorded_at) ? ' · ' + esc(fmtDateTime(e.completed_at || e.recorded_at)) : ''}</div>`}` }, { key: 'ev', label: 'Registro / evidência', render: (e) => e.form_submission_id ? `<a href="#/registros/${e.form_submission_id}">${badge('RQ assinado', 'green')}</a>${e.evidence_attachment_id ? ' ' + badge('evidência indexada', 'blue') : ''}` : e.evidence_attachment_id ? badge('evidência indexada', 'blue', `title="${escAttr(e.evidence_name || 'evidência')}"`) : e.status === 'not_done' ? `<span class="hint" title="${escAttr(e.result_reason || e.notes || '')}">Motivo: ${esc(String(e.result_reason || e.notes || '').slice(0, 60))}</span>` : ['done', 'skipped'].includes(e.status) ? (e.notes ? `<span class="hint" title="${escAttr(e.notes)}">${esc(e.notes.slice(0, 48))}</span>` : '<span class="hint">sem anexo (opcional)</span>') : '—' }, { key: 'a', label: 'Ações', render: (e) => ['pending', 'overdue'].includes(e.status) ? (readOnly ? '' : `<button class="btn xs primary" data-exec="${e.id}">Executar</button>`) : `<button class="btn xs" data-view="${e.id}">Ver histórico</button>` }];
-      b.innerHTML = '<div id="alist"></div>'; const dt = new DataTable('#alist', { columns: cols, rows: execs, pageSize: 25, searchPlaceholder: 'Buscar rotina…', csv: can('agenda', 'R'), empty: 'Nenhuma ocorrência no período selecionado.' }); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec)))); b.querySelectorAll('[data-view]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.view))));
+      const sit = AGENDA_SITUATIONS[situation]; const isHist = situation !== 'open';
+      b.innerHTML = `${isHist ? `<div class="alert info row mb8" style="align-items:center;gap:8px;flex-wrap:wrap"><span>🗂️ Histórico: exibindo <b>${esc(sit.label)}</b>.</span><button class="btn xs" id="back-open">← Voltar às abertas</button></div>` : ''}<div id="alist"></div>`;
+      new DataTable('#alist', { columns: cols, rows: execs, pageSize: 25, searchPlaceholder: 'Buscar rotina…', csv: can('agenda', 'R'), empty: sit.empty });
+      const bo = b.querySelector('#back-open'); if (bo) bo.onclick = () => setQ('status', 'open');
+      b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec)))); b.querySelectorAll('[data-view]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.view))));
     } else if (t === 'calendario') {
       const base = (q.month || today).slice(0, 7) + '-01'; const first = toDate(base); const y = first.getFullYear(), mo = first.getMonth(); const start = new Date(y, mo, 1); const offset = (start.getDay() + 6) % 7; const gridStart = new Date(y, mo, 1 - offset); const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i); cells.push(d); }
-      const byDay = {}; execs.filter((e) => ['pending', 'overdue'].includes(e.status)).forEach((e) => (byDay[e.due_date] = byDay[e.due_date] || []).push(e));
+      const byDay = {}; openExecs.forEach((e) => (byDay[e.due_date] = byDay[e.due_date] || []).push(e));
       const prev = addMonths(base, -1), next = addMonths(base, 1);
-      b.innerHTML = `<div class="row mb8"><b>${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(first)}</b><button class="btn sm" data-m="${prev}">‹ ${monthLabel(prev.slice(0, 7))}</button><button class="btn sm" data-m="${next}">${monthLabel(next.slice(0, 7))} ›</button><button class="btn sm" data-m="${today}">Hoje</button><span class="hint">As ocorrências mostradas respeitam os filtros acima.</span></div><div class="cal-wrap"><div class="calendar">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<div class="ch">${d}</div>`).join('')}${cells.map((d) => { const iso = isoOf(d); const list = byDay[iso] || []; return `<div class="cd ${d.getMonth() !== mo ? 'other' : ''} ${iso === today ? 'today' : ''}"><div class="n">${d.getDate()}</div>${list.slice(0, 3).map((e) => `<span class="ev ${e.status === 'overdue' ? 'late' : ''}" data-exec="${e.id}" title="${escAttr(routineOf(e).title)}">${esc(routineOf(e).title).slice(0, 22)}</span>`).join('')}${list.length > 3 ? `<span class="hint">+${list.length - 3}</span>` : ''}</div>`; }).join('')}</div></div>`;
+      b.innerHTML = `<div class="row mb8"><b>${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(first)}</b><button class="btn sm" data-m="${prev}">‹ ${monthLabel(prev.slice(0, 7))}</button><button class="btn sm" data-m="${next}">${monthLabel(next.slice(0, 7))} ›</button><button class="btn sm" data-m="${today}">Hoje</button><span class="hint">As ocorrências abertas mostradas respeitam setor, POP e período selecionados.</span></div><div class="cal-wrap"><div class="calendar">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<div class="ch">${d}</div>`).join('')}${cells.map((d) => { const iso = isoOf(d); const list = byDay[iso] || []; return `<div class="cd ${d.getMonth() !== mo ? 'other' : ''} ${iso === today ? 'today' : ''}"><div class="n">${d.getDate()}</div>${list.slice(0, 3).map((e) => `<span class="ev ${e.status === 'overdue' ? 'late' : ''}" data-exec="${e.id}" title="${escAttr(routineOf(e).title)}">${esc(routineOf(e).title).slice(0, 22)}</span>`).join('')}${list.length > 3 ? `<span class="hint">+${list.length - 3}</span>` : ''}</div>`; }).join('')}</div></div>`;
       b.querySelectorAll('[data-m]').forEach((x) => (x.onclick = () => setQ('month', x.dataset.m))); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec))));
     } else if (t === 'anual') {
       const year = q.year || today.slice(0, 4); const actives = s.routines.filter((r) => r.is_active); const all = s.routine_executions.filter((e) => e.due_date.startsWith(year)); const months = Array.from({ length: 12 }, (_, i) => year + '-' + pad2(i + 1));
@@ -11170,7 +11236,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.2 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.3 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

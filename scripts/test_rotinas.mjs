@@ -301,7 +301,7 @@ staticCheck('UI (modal Executar rotina): pergunta o resultado, evidência Sim/N�
   not(agenda, 'Concluir com assinatura', 'botão antigo de concluir com assinatura reapareceu');
   has(agenda, 'Registro digital (RQ) — opcional'); has(agenda, 'Preencher o RQ não é obrigatório'); has(agenda, '?exec=${exec.id}');
   has(agenda, 'Ver histórico'); has(agenda, 'Histórico da rotina'); has(agenda, 'Resultado registrado:'); has(agenda, 'data-dl-att'); has(agenda, 'Evidência / registro'); has(agenda, 'Não indexada (evidência opcional — dispensada pelo responsável)');
-  has(agenda, "['pending', 'overdue', 'done', 'not_done', 'skipped']"); has(agenda, "not_done: 'Não concluída'"); has(agenda, 'routineResultBadge(e)');
+  has(agenda, "['pending', 'overdue', 'done', 'not_done', 'skipped']"); has(agenda, "not_done: { label: 'Não concluídas'"); has(agenda, 'routineResultBadge(e)');
   has(agenda, "const NOTE_META"); has(agenda, "skipped: { label: 'Justificativa (obrigatória — mín. 5 caracteres) *'");
 });
 staticCheck('Domínio/UI: ROUTINE_RESULT, função pura, rótulos globais e significado de assinatura da rotina', () => {

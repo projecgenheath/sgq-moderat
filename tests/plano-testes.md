@@ -488,7 +488,37 @@ rotinas), a v2.6.0 (volumes/QR e responsividade) e a v2.5.0 (RDC 665) foram pres
 `test_rdc665` 17/17 · `test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 ·
 `test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14.
 
+## Agenda limpa por padrão — lista só de abertas e filtro de histórico (v2.6.3) — 30/12/2026
+
+Ajuste do relato do Alisson (“as tarefas já foram concluídas e permanecem na tela, fazendo com que eu tenha
+sempre que rolar a página”). A v2.6.2 (tema e viewport) e as anteriores foram preservadas.
+
+### 1) Domínio e regressão — `node scripts/test_agenda_filtros.mjs` (13 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| Padrão e opções | `agendaSituationOf('')/undefined/legado` → `open`; rótulos e status de `AGENDA_SITUATIONS` (Abertas (pendentes e atrasadas), Concluídas (total/parcial), Não concluídas, Ignoradas / não aplicáveis, Todas). | PASS |
+| Lista padrão | Somente `pending` + `overdue`, ordenados por vencimento; 120 ignorados históricos, concluídas, parciais, não concluídas e legadas ficam fora. | PASS |
+| Histórico | Concluídas (total/parcial/legadas/inativa), Não concluídas, Ignoradas (sem inativas/fora do período) e Todas; período ±30/90/todo. | PASS |
+| Filtros existentes | Setor, POP, período, rotina inativa e rotina inexistente. | PASS |
+| Execução | Concluir, concluir parcialmente, não concluir e ignorar removem da lista padrão e aparecem no filtro correspondente; contador de abertas cai. | PASS |
+| Persistência | Após salvar/recarregar, lista padrão continua sem as registradas e o histórico as contém; recorrência não reverte. | PASS |
+| Atalho | `agendaHistoryHash` mapeia done/partial→done, not_done, skipped, remove `exec`, preserva filtros e amplia período quando necessário. | PASS |
+| Estático | UI do filtro/opções/banner/voltar às abertas, contador da aba, toast “Ver histórico”, botões `data-view`, calendário/visão anual/eventos, versão v2.6.3, bundle idêntico e docs. | PASS |
+
+### 2) Suíte Node completa na rodada v2.6.3 (30/12/2026)
+`test_agenda_filtros` 13/13 · `test_theme` 21/21 · `test_responsive` 24/24 · `test_rotinas` 17/17 ·
+`test_material_flow` 16/16 · `test_rdc665` 17/17 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK ·
+`test_realtime` 14/14. **13 arquivos, todos verdes.**
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.3 (30/12/2026):** a suíte Node inteira passou (13 arquivos, incluindo o novo `test_agenda_filtros.mjs`).
+  A Agenda foi coberta por testes de domínio/filtro (lista padrão só de abertas, histórico, execução,
+  persistência) e por verificações estáticas de UI, atalho “Ver histórico”, calendário/visão anual/obrigações
+  sob demanda, bundle e documentação. Os testes **Python** (`test_smoke.py`, `test_flows.py`, `test_sql.py`,
+  `test_mobile.py`, `test_preview.py`, `test_supabase.py`, `test_zod.cjs`) seguem sem execução neste ambiente
+  (sem Python/PostgreSQL/Playwright/`zod`).
 - **Rodada v2.6.2 (30/12/2026):** a suíte Node inteira passou (12 arquivos, incluindo o novo `test_theme.mjs`).
   A auditoria de tema foi feita em **Chrome real headless** (Playwright) com script temporário **não versionado**
   (não substitui `test_mobile.py`/`test_smoke.py` no CI); as capturas de tela ficaram fora do repositório.
