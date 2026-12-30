@@ -307,10 +307,10 @@ await test('UI/versão/build/documentação v2.6.8: Meu Dia e NC refletem as reg
   for (const k of ['Mostrar baixadas', 'Baixada (cancelada)', 'NC baixada (cancelamento lógico)', 'Registro preservado para auditoria', 'capasOpen()', 'ncIsOpen']) assert.ok(nc.includes(k), 'page_nc.js deve conter ' + k);
   assert.ok(ui.includes('voided: \'Baixada (cancelada)\''), 'rótulo de status voided');
   assert.ok(ui.includes('void: \'deu baixa lógica (cancelamento)\''), 'humanAction void');
-  assert.ok(ui.includes('v2.6.8 · ALCOA+') && app.includes('v2.6.8 · ambiente'), 'versão v2.6.8 nos fontes');
+  assert.ok(ui.includes('v2.6.9 · ALCOA+') && app.includes('v2.6.9 · ambiente'), 'versão v2.6.8 nos fontes');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   assert.equal(idx, bundle, 'index.html e SGQ-Moderat.html devem ser idênticos');
-  for (const k of ['v2.6.8 · ALCOA+', 'v2.6.8 · ambiente', 'reconcileAutoOverdueNCs', 'equipmentPlanSummary', 'Mostrar baixadas', 'NC_VOID_STATUS']) assert.ok(bundle.includes(k), 'bundle deve conter ' + k);
+  for (const k of ['v2.6.9 · ALCOA+', 'v2.6.9 · ambiente', 'reconcileAutoOverdueNCs', 'equipmentPlanSummary', 'Mostrar baixadas', 'NC_VOID_STATUS']) assert.ok(bundle.includes(k), 'bundle deve conter ' + k);
   const docs = read('README.md');
   assert.ok(docs.includes('2.6.8'), 'README deve registrar a v2.6.8');
 });

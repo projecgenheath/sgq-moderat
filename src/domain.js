@@ -137,6 +137,14 @@ function documentPDF(doc, watermark, version) {
       else d.text(it.text, { size: 9, gap: 3 });
     });
   } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table(pdfAutoColumns(b.rows[0] || [], b.rows.slice(1, 40)), b.rows.slice(1, 40), { size: 7.5, zebra: true }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
+  const recs = typeof rqLinkedRecords === 'function' ? rqLinkedRecords(doc) : [];
+  d.heading('Registros vinculados');
+  if (!recs.length) d.text('Nenhum registro vinculado a este documento até a emissão.', { size: 8.5 });
+  else {
+    const sigN = recs.filter((r) => r.signature === 'Eletrônica').length, voidN = recs.filter((r) => r.voided).length;
+    d.text(`${recs.length} registro(s) vinculado(s) — ${sigN} com assinatura eletrônica${voidN ? ` — ${voidN} com baixa lógica (cancelados, exibidos como histórico)` : ''}. Inclui registros do formulário, rotinas concluídas, manutenção/QR e demais módulos integrados, sem duplicar registros derivados da mesma submissão.`, { size: 8, gap: 3 });
+    d.table([{ label: 'Data', w: 0.8 }, { label: 'Origem', w: 1.25 }, { label: 'Registro / tipo', w: 2.1 }, { label: 'Equipamento / local', w: 1.5 }, { label: 'Resultado', w: 1.15 }, { label: 'Responsável', w: 1.25 }, { label: 'Assinatura', w: 0.9 }], recs.map((r) => [r.date ? fmtDate(r.date) : '—', r.sourceLabel || '—', String(r.type || '—') + (r.detail ? ' — ' + String(r.detail).slice(0, 160) : ''), r.local || '—', r.result || '—', r.responsible || '—', r.signature || '—']), { size: 7, zebra: true });
+  }
   d.heading('Aprovação'); const vs = v.approval_signature_id ? by(DB.state.electronic_signatures, v.approval_signature_id) : null; d.signatures(vs ? [{ name: vs.user_full_name, role: vs.user_role_name || vs.user_role, registry: vs.user_registry, meaning: vs.meaning, when: spDateTime(vs.signed_at) + ' (UTC-3) · via ' + (vs.auth_method === 'pin' ? 'PIN' : 'senha'), hash: vs.content_sha256 }] : [{ name: '________________________________', role: 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]); return d.build();
 }
 
@@ -283,6 +291,240 @@ function formPDF(sub) {
   if (sub.parent_submission_id) { const p = by(DB.state.form_submissions, sub.parent_submission_id); pdf.text(`Retificação do registro ${p ? p.id.slice(0, 8) : ''} — Motivo: ${sub.rectification_reason}`, { size: 8 }); }
   pdf.heading('Assinaturas eletrônicas'); const sigs = []; const s1 = signatureFor('form_submissions', sub.id); if (s1) sigs.push({ name: s1.user_full_name, role: s1.user_role_name || s1.user_role, registry: s1.user_registry, meaning: s1.meaning, when: spDateTime(s1.signed_at) + ' (UTC-3) · ' + (s1.auth_method === 'pin' ? 'PIN de 6 dígitos' : 'senha'), hash: s1.content_sha256 });
   pdf.signatures(sigs.length ? sigs : [{ name: '________________________________', role: 'Responsável pela execução' }]); return pdf.build();
+}
+
+/* ---------- Agregador central de registros vinculados por RQ/documento (v2.6.9) ----------
+   A RDC 665 exige que cada RQ reúna as evidências reais da atividade, mesmo quando o registro
+   nasce em outro módulo (limpeza via QR Code, execução de rotina, manutenção, NC/CAPA,
+   fornecedores, treinamentos, auditorias etc.). rqLinkedRecords() normaliza todas essas fontes
+   em uma única lista ordenada (mais recente primeiro) e evita duplicidade: um log de manutenção
+   ou uma execução de rotina gerados por uma submissão assinada não aparecem duas vezes. */
+const RQ_MAINT_FALLBACK = { cleaning_daily: 'Limpeza Diária', cleaning_weekly: 'Limpeza Semanal', oil_change_yearly: 'Troca de Óleo Anual', preventive: 'Manutenção Preventiva Semestral', calibration: 'Calibração', thermal_check: 'Verificação Térmica', corrective: 'Manutenção Corretiva', other: 'Outra manutenção' };
+const RQ_REC_FALLBACK = { received: 'Recebida', triage: 'Triagem tecnovigilância', answering: 'Em resposta', answered: 'Respondida', recall: 'Recolhimento em andamento', recall_done: 'Recolhimento concluído' };
+const RQ_VOLUME_FALLBACK = { quarantine: 'Aguardando aprovação', approved: 'Aprovado', rejected: 'Reprovado', consumed: 'Consumido' };
+const RQ_AUDIT_FALLBACK = { planned: 'Planejada', in_progress: 'Em execução', reported: 'Relatada', closed: 'Encerrada' };
+const RQ_CHANGE_FALLBACK = { pending_approval: 'Aguardando aprovação', approved: 'Aprovada', rejected: 'Rejeitada', closed: 'Encerrada', open: 'Aberta' };
+function rqRecordDate(v) { const s = String(v || ''); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; }
+function rqRecordAt(v) { const s = String(v || ''); if (!s) return ''; return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T23:59:59' : s; }
+function rqIsRecordedExecution(e) {
+  if (!e) return false;
+  const res = (typeof routineResultOf === 'function' && routineResultOf(e)) || e.result || (e.status === 'done' ? 'done' : '');
+  return ['done', 'partial', 'not_done'].includes(res);
+}
+function rqPersonName(id, fallback) {
+  if (id) { const n = (typeof userName === 'function') ? userName(id) : ''; if (n && n !== '-') return n; }
+  return fallback || '—';
+}
+function rqLinkedRecords(docOrCode) {
+  const s = (typeof DB !== 'undefined' && DB.state) ? DB.state : {};
+  if (!Array.isArray(s.documents)) return [];
+  const needle = typeof docOrCode === 'string' ? docOrCode : (docOrCode && docOrCode.code);
+  const doc = typeof docOrCode === 'string'
+    ? (s.documents.find((d) => d.code === docOrCode && d.doc_type === 'RQ') || s.documents.find((d) => d.code === docOrCode) || null)
+    : (docOrCode && docOrCode.id ? (by(s.documents, docOrCode.id) || docOrCode) : (s.documents.find((d) => d.code === needle && d.doc_type === 'RQ') || s.documents.find((d) => d.code === needle) || null));
+  if (!doc) return [];
+  const code = doc.code || ''; const isRQ = doc.doc_type === 'RQ';
+  const docs = s.documents || []; const eqs = s.equipment || []; const sigs = s.electronic_signatures || [];
+  const out = [];
+  const add = (r) => { if (!r) return; out.push(Object.assign({ id: r.id || '', entityId: r.entityId || '', source: 'record', sourceLabel: 'Registro', date: '', at: '', type: '', local: '', result: '', tone: 'gray', responsible: '—', signature: '', sigEntity: null, sigId: null, href: null, detail: '', voided: false, dedupe: r.id || '' }, r)); };
+
+  /* 1) Submissões do formulário do RQ (assinadas, retificadas ou rascunhos) */
+  const tpls = (s.form_templates || []).filter((t) => t.document_id === doc.id);
+  const tplIds = new Set(tpls.map((t) => t.id));
+  const versionIds = new Set((s.document_versions || []).filter((v) => v.document_id === doc.id).map((v) => v.id));
+  const subs = (s.form_submissions || []).filter((x) => tplIds.has(x.form_template_id));
+  const subIds = new Set(subs.map((x) => x.id));
+  subs.forEach((sub) => {
+    const t = by(tpls, sub.form_template_id) || {}; const data = sub.data_json || {};
+    const at = sub.sp_submitted_at || sub.submitted_at || sub.created_at || '';
+    const result = sub.status === 'draft' ? 'Rascunho' : (STATUS_LABEL[sub.status] || sub.status || 'Registrado');
+    const tone = sub.status === 'draft' ? 'amber' : sub.status === 'rectified' ? 'amber' : 'green';
+    let detail = '';
+    if (Array.isArray(data.entries) && data.entries.length) {
+      const c = data.entries.filter((e) => e.status === 'C').length, na = data.entries.filter((e) => e.status === 'NA').length, rr = data.entries.filter((e) => e.status === 'R').length;
+      detail = `${data.entries.length} máquina(s): ${c} C · ${na} NA · ${rr} Reparo`;
+    } else if (Array.isArray(data.lines) && data.lines.length) detail = `${data.lines.length} linha(s) de ajuste`;
+    const eq = by(eqs, sub.equipment_id); const bt = by(s.production_batches || [], sub.batch_id);
+    const local = eq ? `${eq.tag_code}${eq.name ? ' — ' + eq.name : ''}` : bt ? (bt.batch_code || '') : (data.codigo_maquina || data.tag_equipamento || data.equipamento || data.maquina || data.area_setor || '');
+    const typeParts = [t.name || code]; if (data.tipo_limpeza && String(data.tipo_limpeza) !== String(t.name || '')) typeParts.push(String(data.tipo_limpeza));
+    add({ id: 'sub:' + sub.id, dedupe: 'sub:' + sub.id, entityId: sub.id, source: 'submission', sourceLabel: sub.quick ? 'RQ · lançamento rápido' : 'Formulário do RQ', date: rqRecordDate(at), at: rqRecordAt(at), type: typeParts.join(' · '), local: String(local || ''), result, tone, responsible: rqPersonName(sub.submitted_by), signature: sub.signature_id ? 'Eletrônica' : '', sigEntity: 'form_submissions', sigId: sub.signature_id || null, href: '#/registros/' + sub.id, detail, voided: false });
+  });
+
+  /* 2) Execuções registradas (concluídas, parciais ou não concluídas) de rotinas vinculadas ao RQ */
+  const routines = s.routines || [];
+  const routinesLinked = routines.filter((r) => isRQ
+    ? ((Array.isArray(r.related_rq_codes) && r.related_rq_codes.includes(code)) || (r.related_form_template_id && tplIds.has(r.related_form_template_id)))
+    : (r.source_version_id && versionIds.has(r.source_version_id)));
+  const routineIds = new Set(routinesLinked.map((r) => r.id));
+  const execs = (s.routine_executions || []).filter((e) => routineIds.has(e.routine_id) && rqIsRecordedExecution(e));
+  const allExecIds = new Set(execs.map((e) => e.id));
+  execs.forEach((e) => {
+    if (e.form_submission_id && subIds.has(e.form_submission_id)) return; /* já representado pela submissão assinada */
+    const r = by(routines, e.routine_id) || {};
+    const res = (typeof routineResultOf === 'function' && routineResultOf(e)) || 'done';
+    const meta = ROUTINE_RESULT[res] || {};
+    const at = e.completed_at || e.recorded_at || e.reported_at || e.created_at || '';
+    const detail = [res === 'not_done' ? (e.result_reason || e.notes || '') : (e.notes || e.result_reason || ''), e.evidence_indexed ? ('Evidência indexada' + (e.evidence_name ? ': ' + e.evidence_name : '')) : ''].filter(Boolean).join(' · ');
+    add({ id: 'routine:' + e.id, dedupe: 'routine:' + e.id, entityId: e.id, source: 'routine', sourceLabel: 'Rotina', date: rqRecordDate(e.completed_date || e.reported_date || e.due_date || at), at: rqRecordAt(at), type: r.title || 'Rotina', local: r.target_department || r.responsible_role || '', result: meta.label || STATUS_LABEL[e.status] || e.status || 'Registrada', tone: meta.color || STATUS_COLOR[res] || 'gray', responsible: rqPersonName(e.executed_by), signature: e.signature_id ? 'Eletrônica' : '', sigEntity: 'routine_executions', sigId: e.signature_id || null, href: '#/agenda?exec=' + e.id, detail, voided: false });
+  });
+
+  /* 3) Histórico de manutenção/limpeza dos equipamentos (ficha, QR público, lançamento em lote, 1 toque) */
+  const cleanTypes = ['cleaning_daily', 'cleaning_weekly'];
+  const singleTapByEq = new Map();
+  (s.form_templates || []).forEach((t) => {
+    if (!t.is_active || t.quick_mobile_mode !== 'single_tap') return;
+    const td = by(docs, t.document_id); if (!td) return;
+    (t.linked_equipment_ids || []).forEach((id) => singleTapByEq.set(id, td.code));
+  });
+  const logs = (s.equipment_maintenance_logs || []).filter((l) => {
+    if (l.form_submission_id && subIds.has(l.form_submission_id)) return false;
+    if (l.routine_execution_id && allExecIds.has(l.routine_execution_id)) return false;
+    const isClean = cleanTypes.includes(l.maintenance_type);
+    if (!isRQ) return false;
+    if (code === 'RQ-022') return isClean && !singleTapByEq.has(l.equipment_id);
+    if (code === 'RQ-025') return !isClean;
+    if (code === 'RQ-033') return isClean && singleTapByEq.get(l.equipment_id) === 'RQ-033';
+    if (code === 'RQ-043') return l.maintenance_type === 'calibration';
+    return false;
+  });
+  logs.forEach((l) => {
+    const eq = by(eqs, l.equipment_id) || {};
+    const plan = by(s.equipment_maintenance_plans || [], l.plan_id) || {};
+    const sg = l.signature_id ? by(sigs, l.signature_id) : null;
+    const typeLabel = (plan && plan.label) || RQ_MAINT_FALLBACK[l.maintenance_type] || l.maintenance_type || 'Manutenção';
+    const rs = String(l.result_status || 'Conforme');
+    const tone = /fora|reprov|n[aã]o conforme/i.test(rs) ? 'red' : /reparo/i.test(rs) ? 'amber' : /conforme/i.test(rs) ? 'green' : 'gray';
+    const at = l.executed_at || l.created_at || '';
+    const detail = [l.os_number ? 'OS ' + l.os_number : '', l.notes || '', l.measured_value != null && l.measured_value !== '' ? 'Valor medido: ' + l.measured_value : '', l.via_qr ? 'Registrado via QR público' : ''].filter(Boolean).join(' · ');
+    add({ id: 'maint:' + l.id, dedupe: 'maint:' + l.id, entityId: l.id, source: 'maintenance', sourceLabel: l.via_qr ? 'Manutenção · QR público' : 'Histórico do equipamento', date: rqRecordDate(l.executed_date || at), at: rqRecordAt(at), type: typeLabel, local: eq.tag_code ? `${eq.tag_code}${eq.name ? ' — ' + eq.name : ''}` : '—', result: rs, tone, responsible: l.operator_name || rqPersonName(l.executed_by, sg && sg.user_full_name), signature: l.signature_id ? 'Eletrônica' : (l.via_qr ? 'QR · operador' : ''), sigEntity: 'equipment_maintenance_logs', sigId: l.signature_id || null, href: eq.id ? '#/equipamentos/' + eq.id : null, detail, voided: false });
+  });
+
+  /* 4) Demais módulos do SGQ que geram evidências para RQs específicos */
+  /* 4.1 NCs e CAPAs — RQ-038 (registro de NC) e RQ-042 (lista de NCs). Baixadas ficam como histórico. */
+  if (isRQ && (code === 'RQ-038' || code === 'RQ-042')) {
+    (s.non_conformities || []).forEach((n) => {
+      const eq = by(eqs, n.equipment_id); const bt = by(s.production_batches || [], n.batch_id);
+      const at = n.opened_at || n.created_at || '';
+      const isVoid = typeof ncIsVoid === 'function' ? ncIsVoid(n) : ['voided', 'cancelled'].includes(n.status);
+      const isClosed = typeof NC_CLOSED_STATUSES !== 'undefined' ? NC_CLOSED_STATUSES.includes(n.status) : ['closed', 'resolved'].includes(n.status);
+      const result = isVoid ? 'Baixada (cancelada)' : (STATUS_LABEL[n.status] || n.status || 'Aberta');
+      const tone = isVoid ? 'gray' : isClosed ? 'green' : (n.status === 'open' ? 'red' : (STATUS_COLOR[n.status] || 'amber'));
+      add({ id: 'nc:' + n.id, dedupe: 'nc:' + n.id, entityId: n.id, source: 'nc', sourceLabel: 'Não conformidade', date: rqRecordDate(at), at: rqRecordAt(at), type: (n.code || 'NC') + (n.origin_type ? ' · ' + n.origin_type : ''), local: eq ? `${eq.tag_code} — ${eq.name}` : (bt ? bt.batch_code : ''), result, tone, responsible: rqPersonName(n.opened_by, n.voided_by_name), signature: signatureFor('non_conformities', n.id) ? 'Eletrônica' : '', sigEntity: 'non_conformities', sigId: (signatureFor('non_conformities', n.id) || {}).id || null, href: '#/nc-capas/' + n.id, detail: [n.description || '', isVoid ? ('Baixa lógica: ' + (n.void_reason || 'registro cancelado')) : ''].filter(Boolean).join(' · '), voided: isVoid });
+    });
+    if (code === 'RQ-038') (s.capas || []).forEach((c) => {
+      const nc = by(s.non_conformities || [], c.nc_id) || {};
+      const at = c.created_at || c.voided_at || '';
+      const isVoid = typeof capaIsVoid === 'function' ? capaIsVoid(c) : ['voided', 'cancelled'].includes(c.status);
+      const isClosed = typeof NC_CLOSED_STATUSES !== 'undefined' ? NC_CLOSED_STATUSES.includes(c.status) : ['closed', 'resolved'].includes(c.status);
+      const typeL = { corrective: 'Corretiva', preventive: 'Preventiva' }[c.type] || c.type || 'Ação';
+      add({ id: 'capa:' + c.id, dedupe: 'capa:' + c.id, entityId: c.id, source: 'capa', sourceLabel: 'CAPA', date: rqRecordDate(at), at: rqRecordAt(at), type: (c.code || 'CAPA') + ' · ' + typeL + (nc.code ? ' — NC ' + nc.code : ''), local: '', result: isVoid ? 'Baixada (cancelada)' : (STATUS_LABEL[c.status] || c.status || 'Aberta'), tone: isVoid ? 'gray' : isClosed ? 'green' : (STATUS_COLOR[c.status] || 'amber'), responsible: rqPersonName(c.created_by, c.voided_by_name), signature: '', sigEntity: null, sigId: null, href: '#/nc-capas/' + (c.nc_id || ''), detail: [c.efficacy_verified_at ? 'Eficácia verificada em ' + fmtDate(String(c.efficacy_verified_at).slice(0, 10)) : '', c.void_reason || ''].filter(Boolean).join(' · '), voided: isVoid });
+    });
+  }
+  /* 4.2 Reclamações e recolhimento — RQ-034/RQ-035 (reclamações) e RQ-036/RQ-037 (recall) */
+  if (isRQ && (code === 'RQ-034' || code === 'RQ-035')) {
+    (s.complaints || []).forEach((c) => {
+      const at = c.received_at || c.created_at || '';
+      const lbl = RQ_REC_FALLBACK[c.status] || STATUS_LABEL[c.status] || c.status || 'Recebida';
+      const tone = ['answered', 'recall_done'].includes(c.status) ? 'green' : c.status === 'recall' ? 'red' : (STATUS_COLOR[c.status] || 'amber');
+      add({ id: 'complaint:' + c.id, dedupe: 'complaint:' + c.id, entityId: c.id, source: 'complaint', sourceLabel: 'Reclamação', date: rqRecordDate(at), at: rqRecordAt(at), type: (c.code || 'REC') + (c.product_name ? ' — ' + c.product_name : ''), local: c.batch_code || '', result: lbl, tone, responsible: '—', signature: signatureFor('complaints', c.id) ? 'Eletrônica' : '', sigEntity: 'complaints', sigId: (signatureFor('complaints', c.id) || {}).id || null, href: '#/reclamacoes/' + c.id, detail: [c.severity ? 'Gravidade: ' + c.severity : '', c.description || ''].filter(Boolean).join(' · '), voided: false });
+    });
+  }
+  if (isRQ && (code === 'RQ-036' || code === 'RQ-037')) {
+    (s.complaints || []).filter((c) => c.recall_triggered).forEach((c) => {
+      const at = c.recall_triggered_at || c.responded_at || c.received_at || '';
+      add({ id: 'recall:' + c.id, dedupe: 'recall:' + c.id, entityId: c.id, source: 'recall', sourceLabel: 'Recolhimento (recall)', date: rqRecordDate(at), at: rqRecordAt(at), type: `${c.code || 'REC'} — ${c.product_name || 'Produto'} · lote ${c.batch_code || '—'}`, local: '', result: RQ_REC_FALLBACK[c.status] || STATUS_LABEL[c.status] || c.status || 'Recolhimento', tone: 'red', responsible: '—', signature: '', sigEntity: null, sigId: null, href: '#/reclamacoes/' + c.id, detail: c.description || '', voided: false });
+    });
+  }
+  /* 4.3 Treinamentos (RQ-005) e ciências assinadas de revisão do documento (qualquer documento) */
+  if (isRQ && code === 'RQ-005') {
+    (s.trainings || []).forEach((t) => {
+      const parts = t.participants || []; const signed = parts.filter((p) => p.signed).length;
+      const at = t.scheduled_date || t.date || t.created_at || '';
+      const eff = String(t.efficacy_result || '');
+      add({ id: 'training:' + t.id, dedupe: 'training:' + t.id, entityId: t.id, source: 'training', sourceLabel: 'Treinamento', date: rqRecordDate(at), at: rqRecordAt(at), type: t.topic || 'Treinamento', local: '', result: eff || (parts.length ? `${signed}/${parts.length} assinaram` : 'Registrado'), tone: /eficaz|sim|aprovad|adequad/i.test(eff) ? 'green' : (eff ? 'amber' : 'blue'), responsible: t.instructor || rqPersonName(t.created_by), signature: signed ? 'Eletrônica (' + signed + ')' : '', sigEntity: null, sigId: null, href: '#/treinamentos', detail: [t.training_type, t.hours ? t.hours + ' h' : '', parts.length ? `${signed} de ${parts.length} participante(s) assinaram` : ''].filter(Boolean).join(' · '), voided: false });
+    });
+  }
+  (s.training_acknowledgments || []).filter((a) => versionIds.has(a.document_version_id) && a.status === 'signed').forEach((a) => {
+    const at = a.acknowledged_at || a.created_at || '';
+    add({ id: 'ack:' + a.id, dedupe: 'ack:' + a.id, entityId: a.id, source: 'ack', sourceLabel: 'Ciência de revisão', date: rqRecordDate(at), at: rqRecordAt(at), type: 'Ciência da revisão vigente' + (code ? ' — ' + code : ''), local: '', result: 'Assinada', tone: 'green', responsible: rqPersonName(a.user_id), signature: a.signature_id ? 'Eletrônica' : '', sigEntity: 'training_acknowledgments', sigId: a.signature_id || null, href: '#/treinamentos', detail: 'Ciência assinada eletronicamente', voided: false });
+  });
+  /* 4.4 Fornecedores, avaliações e inspeções de recebimento */
+  if (isRQ && code === 'RQ-009') (s.suppliers || []).forEach((sup) => {
+    const at = sup.updated_at || sup.created_at || '';
+    const q = String(sup.qualification_status || '');
+    add({ id: 'supplier:' + sup.id, dedupe: 'supplier:' + sup.id, entityId: sup.id, source: 'supplier', sourceLabel: 'Fornecedor', date: rqRecordDate(sup.last_evaluation_date || at), at: rqRecordAt(at), type: 'Fornecedor — ' + (sup.name || '—'), local: sup.supplied_item || '', result: q || (sup.is_active === false ? 'Inativo' : 'Qualificado'), tone: /bloquead|inativ/i.test(q) || sup.is_active === false ? 'red' : /qualificad/i.test(q) ? 'green' : 'amber', responsible: '—', signature: '', sigEntity: null, sigId: null, href: sup.id ? '#/fornecedores/' + sup.id : '#/fornecedores', detail: [sup.cnpj, sup.criticality ? 'Criticidade ' + sup.criticality : '', sup.annual_score ? 'Nota ' + sup.annual_score : ''].filter(Boolean).join(' · '), voided: false });
+  });
+  if (isRQ && (code === 'RQ-010' || code === 'RQ-045')) (s.supplier_evaluations || []).forEach((ev) => {
+    const sup = by(s.suppliers || [], ev.supplier_id) || {};
+    const target = S().supplier_target_score; const sc = ev.score != null ? +ev.score : null;
+    const at = ev.date || ev.created_at || '';
+    add({ id: 'sup-eval:' + ev.id, dedupe: 'sup-eval:' + ev.id, entityId: ev.id, source: 'supplier_eval', sourceLabel: 'Avaliação de fornecedor', date: rqRecordDate(at), at: rqRecordAt(at), type: 'Avaliação — ' + (sup.name || 'Fornecedor'), local: sup.supplied_item || '', result: sc != null ? (fmtNum(sc, 1) + ' / 100' + (target != null ? (sc >= target ? ' · Aprovado' : ' · Abaixo da meta') : '')) : 'Avaliado', tone: sc != null && target != null ? (sc >= target ? 'green' : 'red') : 'blue', responsible: '—', signature: '', sigEntity: null, sigId: null, href: ev.supplier_id ? '#/fornecedores/' + ev.supplier_id : '#/fornecedores', detail: ev.notes || '', voided: false });
+  });
+  if (isRQ && (code === 'RQ-026' || code === 'RQ-045')) (s.receiving_inspections || []).forEach((r) => {
+    const sup = by(s.suppliers || [], r.supplier_id) || {}; const lot = by(s.input_lots || [], r.input_lot_id) || {};
+    const at = r.date || r.created_at || ''; const ok = /aprovad/i.test(String(r.result || ''));
+    add({ id: 'recv-insp:' + r.id, dedupe: 'recv-insp:' + r.id, entityId: r.id, source: 'receiving', sourceLabel: 'Inspeção de recebimento', date: rqRecordDate(at), at: rqRecordAt(at), type: 'Inspeção — ' + (lot.input_name || lot.lot_code || sup.name || 'Recebimento'), local: [sup.name, lot.lot_code].filter(Boolean).join(' · '), result: r.result || 'Registrada', tone: ok ? 'green' : 'red', responsible: '—', signature: '', sigEntity: null, sigId: null, href: r.nc_id ? '#/nc-capas/' + r.nc_id : '#/fornecedores', detail: r.notes || '', voided: false });
+  });
+  /* 4.5 Recebimentos e volumes individuais (RQ-045 e RQ-026) */
+  if (isRQ && code === 'RQ-045') (s.material_receipts || []).forEach((r) => {
+    const at = r.received_at || r.created_at || '';
+    const volTxt = `${r.volumes_count || 0} volume(s)` + (r.qty_per_volume ? ` · ${fmtNum(r.qty_per_volume, 2)} ${r.unit || 'un'}/volume` : '');
+    add({ id: 'receipt:' + r.id, dedupe: 'receipt:' + r.id, entityId: r.id, source: 'receipt', sourceLabel: 'Recebimento de matéria-prima', date: rqRecordDate(at), at: rqRecordAt(at), type: 'Recebimento ' + (r.code || '') + ' — ' + (r.material_name || 'Insumo'), local: [r.supplier_name, r.supplier_lot ? 'Lote ' + r.supplier_lot : '', r.nf_number ? 'NF ' + r.nf_number : ''].filter(Boolean).join(' · '), result: volTxt, tone: 'blue', responsible: r.received_by_name || rqPersonName(r.received_by), signature: '', sigEntity: null, sigId: null, href: '#/fornecedores?tab=recebimentos', detail: r.notes || '', voided: false });
+  });
+  if (isRQ && code === 'RQ-026') (s.material_volumes || []).forEach((v) => {
+    const mfSt = (typeof MaterialFlow !== 'undefined' && MaterialFlow && typeof MaterialFlow.statusOf === 'function') ? MaterialFlow.statusOf(v) : null;
+    const stKey = (mfSt && mfSt.key) || v.status || 'quarantine';
+    const lbl = (mfSt && mfSt.label) || RQ_VOLUME_FALLBACK[stKey] || stKey;
+    const tone = stKey === 'approved' ? 'green' : stKey === 'rejected' ? 'red' : stKey === 'consumed' ? 'blue' : 'amber';
+    const at = v.approved_at || v.rejected_at || v.received_at || v.created_at || '';
+    add({ id: 'volume:' + v.id, dedupe: 'volume:' + v.id, entityId: v.id, source: 'volume', sourceLabel: 'Volume recebido', date: rqRecordDate(at), at: rqRecordAt(at), type: 'Volume ' + (v.code || '') + ' — ' + (v.material_name || 'Insumo'), local: [v.supplier_name, v.supplier_lot ? 'Lote ' + v.supplier_lot : ''].filter(Boolean).join(' · '), result: lbl, tone, responsible: v.approved_by_name || v.rejected_by_name || '—', signature: '', sigEntity: null, sigId: null, href: v.id ? '#/volumes/' + v.id : null, detail: [v.receipt_code ? 'Recibo ' + v.receipt_code : '', v.expiry_date ? 'Validade ' + fmtDate(v.expiry_date) : '', v.rejection_note || ''].filter(Boolean).join(' · '), voided: false });
+  });
+  /* 4.6 Produção — RQ-020 (ordem de produção) e RQ-044 (monitoramento de produção) */
+  if (isRQ && (code === 'RQ-020' || code === 'RQ-044')) (s.production_batches || []).forEach((b) => {
+    const at = b.finished_at || b.started_at || b.created_at || '';
+    const result = STATUS_LABEL[b.status] || b.status || 'Registrado';
+    const tone = STATUS_COLOR[b.status] || 'blue';
+    const produced = +b.produced_qty || 0, reworked = +b.reworked_qty || 0, planned = +b.planned_qty || 0;
+    add({ id: 'batch:' + b.id, dedupe: 'batch:' + b.id, entityId: b.id, source: 'batch', sourceLabel: 'Lote de produção', date: rqRecordDate(at), at: rqRecordAt(at), type: (b.batch_code || 'Lote') + (b.erp_op_number ? ' · ' + b.erp_op_number : '') + (b.product_name ? ' — ' + b.product_name : ''), local: b.product_name || '', result, tone, responsible: rqPersonName(b.released_by || b.created_by), signature: '', sigEntity: null, sigId: null, href: '#/producao/' + b.id, detail: `Produzidas ${fmtNum(produced, 0)}${planned ? ' de ' + fmtNum(planned, 0) + ' previstas' : ''} · Perdas/reprocessos ${fmtNum(reworked, 0)}`, voided: false });
+  });
+  /* 4.7 Controle de mudanças — RQ-031 e RQ-032 */
+  if (isRQ && (code === 'RQ-031' || code === 'RQ-032')) (s.change_controls || []).forEach((c) => {
+    const at = c.created_at || c.request_date || '';
+    const lbl = RQ_CHANGE_FALLBACK[c.status] || STATUS_LABEL[c.status] || c.status || 'Registrada';
+    const tone = ['closed', 'approved'].includes(c.status) ? 'green' : c.status === 'rejected' ? 'red' : 'amber';
+    add({ id: 'change:' + c.id, dedupe: 'change:' + c.id, entityId: c.id, source: 'change', sourceLabel: 'Controle de mudança', date: rqRecordDate(c.request_date || at), at: rqRecordAt(at), type: (c.code || 'CM') + ' — ' + (c.title || ''), local: c.area || '', result: lbl + (c.change_type ? ' · ' + c.change_type : ''), tone, responsible: rqPersonName(c.created_by, c.requester), signature: signatureFor('change_controls', c.id) ? 'Eletrônica' : '', sigEntity: 'change_controls', sigId: (signatureFor('change_controls', c.id) || {}).id || null, href: '#/nc-capas?tab=mudancas', detail: [c.description || '', (c.approvals || []).length ? `${c.approvals.length} aprovação(ões) registrada(s)` : ''].filter(Boolean).join(' · '), voided: false });
+  });
+  /* 4.8 Auditorias da qualidade — RQ-039 (plano), RQ-040 (checklist), RQ-041 (relatório) */
+  if (isRQ && ['RQ-039', 'RQ-040', 'RQ-041'].includes(code)) (s.audits || []).forEach((a) => {
+    const at = a.planned_start || a.created_at || '';
+    const checks = Array.isArray(a.checklist) ? a.checklist : [];
+    const ncN = checks.filter((x) => x && /n[aã]o\s*conform|^nc$|^r$/i.test(String(x.result || x.status || '').trim())).length;
+    add({ id: 'audit:' + a.id, dedupe: 'audit:' + a.id, entityId: a.id, source: 'audit', sourceLabel: 'Auditoria', date: rqRecordDate(at), at: rqRecordAt(at), type: (a.code || 'AUD') + ' — ' + (a.title || ''), local: a.audited_area || '', result: RQ_AUDIT_FALLBACK[a.status] || STATUS_LABEL[a.status] || a.status || 'Registrada', tone: STATUS_COLOR[a.status] || 'blue', responsible: rqPersonName(a.auditor_id), signature: signatureFor('audits', a.id) ? 'Eletrônica' : '', sigEntity: 'audits', sigId: (signatureFor('audits', a.id) || {}).id || null, href: '#/auditorias/' + a.id, detail: [a.scope || '', checks.length ? `${checks.length} item(ns) verificados` : '', ncN ? `${ncN} apontamento(s)` : ''].filter(Boolean).join(' · '), voided: false });
+  });
+  /* 4.9 Gerenciamento de riscos / FMEA — RQ-006, RQ-007 e RQ-008 */
+  if (isRQ && ['RQ-006', 'RQ-007', 'RQ-008'].includes(code)) (s.risk_assessments || []).forEach((r) => {
+    const at = r.updated_at || r.created_at || '';
+    const rows = Array.isArray(r.matrix_json) ? r.matrix_json : [];
+    add({ id: 'risk:' + r.id, dedupe: 'risk:' + r.id, entityId: r.id, source: 'risk', sourceLabel: 'Análise de riscos (FMEA)', date: rqRecordDate(at), at: rqRecordAt(at), type: (r.code || 'FMEA') + ' — ' + (r.title || ''), local: r.process || '', result: r.status === 'active' ? 'Vigente' : (STATUS_LABEL[r.status] || r.status || 'Registrada'), tone: r.status === 'active' ? 'green' : 'gray', responsible: '—', signature: '', sigEntity: null, sigId: null, href: '#/auditorias/fmea/' + r.id, detail: rows.length ? `${rows.length} linha(s) na matriz de risco` : '', voided: false });
+  });
+  /* 4.10 Cópias controladas — RQ-012 (controle de distribuição) */
+  if (isRQ && code === 'RQ-012') (s.controlled_copies || []).forEach((c) => {
+    const d = by(docs, c.document_id) || {}; const vv = by(s.document_versions || [], c.version_id) || {};
+    add({ id: 'copy:' + c.id, dedupe: 'copy:' + c.id, entityId: c.id, source: 'copy', sourceLabel: 'Cópia controlada', date: rqRecordDate(c.issued_at), at: rqRecordAt(c.issued_at), type: `${c.number || 'CC'} — ${d.code || ''} ${d.title || ''}${vv.revision_code ? ' (' + vv.revision_code + ')' : ''}`.trim(), local: [c.place, c.dest].filter(Boolean).join(' → '), result: c.status === 'collect' ? 'A recolher (revisão obsoleta)' : 'Emitida', tone: c.status === 'collect' ? 'red' : 'green', responsible: '—', signature: '', sigEntity: null, sigId: null, href: d.id ? '#/documentos/' + d.id : null, detail: '', voided: false });
+  });
+  /* 4.11 Revisões gerenciais — RQ-002 */
+  if (isRQ && code === 'RQ-002') (s.management_reviews || []).forEach((r) => {
+    const at = r.date || r.review_date || r.created_at || '';
+    const items = Array.isArray(r.items) ? r.items : (Array.isArray(r.entries) ? r.entries : []);
+    add({ id: 'mgmt:' + r.id, dedupe: 'mgmt:' + r.id, entityId: r.id, source: 'management_review', sourceLabel: 'Revisão gerencial', date: rqRecordDate(at), at: rqRecordAt(at), type: r.title || r.period || ('Revisão gerencial ' + (r.code || '')).trim(), local: '', result: STATUS_LABEL[r.status] || r.status || 'Registrada', tone: 'blue', responsible: rqPersonName(r.responsible_user_id || r.created_by, r.responsible), signature: '', sigEntity: null, sigId: null, href: null, detail: [r.summary || r.notes || r.conclusion || '', items.length ? `${items.length} item(ns) avaliados` : ''].filter(Boolean).join(' · '), voided: false });
+  });
+
+  /* Ordenação: mais recente primeiro; deduplicação por chave estável */
+  const seen = new Set(); const uniq = [];
+  out.forEach((r) => { const k = r.dedupe || r.id; if (!k || seen.has(k)) return; seen.add(k); uniq.push(r); });
+  const ts = (v) => { const n = Date.parse(v || ''); return isNaN(n) ? 0 : n; };
+  uniq.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || ts(b.at) - ts(a.at) || String(a.type || '').localeCompare(String(b.type || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  return uniq;
 }
 
 /* ---------- KPIs (RF-041, RF-042) ---------- */

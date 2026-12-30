@@ -699,7 +699,33 @@ equipamentos inativados receberam baixa lógica (`status: "voided"` + metadados 
 TAG do equipamento e a RN-003. Nenhum registro foi excluído fisicamente; demais coleções preservadas (Documentos 0,
 Reclamações 0, Treinamentos 7, Rotinas 54/54, 22 uploads vivos, 58 jobs, 28 equipamentos, 85 planos).
 
+## Registros vinculados nas RQs/documentos (v2.6.9) — 30/12/2026
+
+| Caso | Verificação | Resultado |
+|------|-------------|-----------|
+| RQ-022 (limpeza das máquinas) | `rqLinkedRecords('RQ-022')` reúne os logs de limpeza do histórico dos equipamentos (QR público + manual assinado) e as execuções de rotina concluídas; a submissão assinada do RQ não é duplicada por log/rotina com `form_submission_id`; execuções pendentes/ignoradas não contam; OV.003 (`single_tap` da RQ-033) não entra na RQ-022. No snapshot real: 22 registros (19 logs + 3 rotinas). | PASS |
+| RQ-025 / RQ-033 / RQ-021 | RQ-025 recebe logs não-limpeza (corretiva etc.) + rotinas ligadas por código/ID (a rotina antiga de limpeza com título igual não migra para RQ-022); RQ-033 recebe só a limpeza dos equipamentos vinculados ao seu template; RQ-021 só suas execuções. | PASS |
+| NCs/CAPAs baixadas | RQ-038 e RQ-042 listam NCs/CAPAs `voided` com resultado “Baixada (cancelada)”, tom neutro, `voided: true` e motivo da baixa — histórico, sem contar como pendência ativa; NC/CAPA abertas mantêm tom de alerta. | PASS |
+| Demais fontes | Cópias controladas (RQ-012), treinamentos (RQ-005), ciências assinadas da versão (POP/MAN), fornecedores/avaliações/inspeções/recebimentos/volumes (RQ-009/010/045/026), produção (RQ-020/044), mudanças (RQ-031/032), reclamações/recall (RQ-034..037), auditorias (RQ-039..041), FMEA (RQ-006..008) e revisões gerenciais (RQ-002) recebem apenas os registros do seu escopo. | PASS |
+| PDF do documento | `documentPDF(RQ-022)` gera a seção “Registros vinculados” com contagem, assinaturas, baixadas e tabela paginada contendo as máquinas e responsáveis dos logs. | PASS |
+| UI/versão/build/docs | Aba “Registros” em `documento_detalhe` (com `?tab=records`), contador real nos cartões de formulários e histórico no modo rápido em lote/1 toque; v2.6.9 nos fontes; `index.html` e `SGQ-Moderat.html` idênticos; README/ASSUMPTIONS/plano de testes atualizados. | PASS |
+
+### 2) Suíte Node completa na rodada v2.6.9 (30/12/2026)
+`test_rq_records` 10/10 (novo) · `test_agenda_filtros` 13/13 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_equipment_intervals` 10/10 · `test_ingest_cancel` 14/14 ·
+`test_local` OK · `test_material_flow` 16/16 · `test_meudia_consistencia` 9/9 · `test_pdf_layout` 7/7 · `test_pop_reader` 10/10 ·
+`test_public_qr_scroll` 10/10 · `test_rdc665` 17/17 · `test_realtime` 14/14 · `test_responsive` 24/24 ·
+`test_rotinas` 17/17 · `test_rq_catalog` 9/9 · `test_theme` 21/21. **20 arquivos, todos verdes.**
+
+### 3) Estado real da nuvem (snapshot de 30/12/2026, workspace `moderat`)
+O agregador foi conferido contra o snapshot real (`form_submissions: []`): RQ-022 = 22 (18 logs via QR + 1 manual assinado + 3 rotinas),
+RQ-021 = 16, RQ-025 = 4, RQ-038 = 72, RQ-042 = 36, RQ-012 = 2, RQ-033 = 0, RQ-005 = 0; POP-008 = 19 execuções de rotina;
+MAN-001 = 1 ciência assinada + 1 rotina. Nenhuma alteração de dados foi necessária no servidor (o agregador apenas lê o estado existente).
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.9 (30/12/2026):** a suíte Node inteira passou (20 arquivos, incluindo o novo `test_rq_records.mjs` com 10 blocos).
+  A aba “Registros” e o PDF da RQ-022 foram verificados em Chrome real headless sobre o estado real; testes
+  Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
 - **Rodada v2.6.8 (30/12/2026):** a suíte Node inteira passou (19 arquivos, incluindo o novo `test_meudia_consistencia.mjs`
   com 9 blocos). A baixa lógica no estado real foi conferida pela API administrativa do Supabase; testes
   Python/Playwright/PostgreSQL seguem sem execução neste ambiente.

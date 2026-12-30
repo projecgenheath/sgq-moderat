@@ -100,6 +100,7 @@ node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validaçã
 node scripts/test_equipment_intervals.mjs  # v2.6.5: periodicidade padrão dos planos de equipamento, reparo de planos sem intervalo (MAQ3P4), próxima data/status e fallback no SQL público do QR
 node scripts/test_rq_catalog.mjs   # v2.6.7: catálogo das 45 RQs (códigos/chaves/tipos/opções), ensure idempotente, preservação de RQ existente, vínculos/referências, correção conservadora do typo da RQ-038, baseline RDC 665 e bundle
 node scripts/test_meudia_consistencia.mjs  # v2.6.8: Meu Dia sem fantasmas (fila de ingestão), equipamentos ativos distintos, alertas críticos/KPI sem inativos e baixa lógica idempotente de NC/CAPA auto_overdue com auditoria
+node scripts/test_rq_records.mjs   # v2.6.9: aba Registros das RQs/documentos — agregador central (formulário, rotinas, manutenção/limpeza via QR, NC/CAPA, treinamentos, fornecedores, produção, auditorias etc.), dedupe, baixadas como histórico e PDF
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -689,6 +690,51 @@ Correção de consistência do painel **Meu Dia** com as telas de origem (o trab
   idempotente, auditoria, alertas críticos, KPI, ficha/QR e reativação/inativação; suíte Node inteira verde.
 - **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.8**; `index.html` e `SGQ-Moderat.html` idênticos.
 
+## 3.25) 📋 Registros vinculados nas RQs e documentos: a RQ-022 passa a mostrar a limpeza real das máquinas (v2.6.9)
+
+Correção do problema relatado: **os registros de limpeza das máquinas não apareciam na RQ-022 — Registro de limpeza das máquinas**
+(nem na tela nem no PDF). A causa era estrutural: a tela da RQ só consultava `form_submissions` do próprio formulário, enquanto a
+limpeza das máquinas é gravada no histórico do equipamento (`equipment_maintenance_logs` — ficha, QR Code público, lançamento manual)
+e as rotinas concluídas ficam em `routine_executions`. O mesmo problema afetava as demais RQs.
+
+- **Agregador central `rqLinkedRecords(docOrCode)` em `src/domain.js`:** reúne numa única lista ordenada (mais recente primeiro) os
+  registros reais de todos os módulos para um documento/RQ, com vínculo reverso e sem duplicidade:
+  - submissões do formulário do RQ (assinadas, retificadas ou rascunhos);
+  - execuções de rotinas vinculadas (`related_rq_codes` ou `related_form_template_id`; para POP/MAN, `source_version_id` das versões
+    do documento), somente registradas (`done`, `partial`, `not_done`; pendentes/atrasadas/ignoradas não contam);
+  - histórico de manutenção/limpeza dos equipamentos — **RQ-022** recebe `cleaning_daily`/`cleaning_weekly` das máquinas (exceto
+    equipamentos de template `single_tap` de outra RQ), **RQ-033** recebe a limpeza dos equipamentos ligados ao seu `single_tap`
+    (OV.003), **RQ-025** recebe os demais tipos (corretiva, preventiva, óleo, calibração, térmica) e **RQ-043** também a calibração;
+  - **RQ-038** NCs + CAPAs; **RQ-042** NCs; **RQ-034/035** reclamações; **RQ-036/037** recolhimentos (recall); **RQ-005** treinamentos;
+    **RQ-009** fornecedores; **RQ-010/045** avaliações de fornecedor; **RQ-045** recebimentos de matéria-prima; **RQ-026** inspeções de
+    recebimento + volumes individuais; **RQ-020/044** lotes de produção; **RQ-031/032** controles de mudança; **RQ-039/040/041**
+    auditorias; **RQ-006/007/008** análises de risco (FMEA); **RQ-012** cópias controladas; **RQ-002** revisões gerenciais; e, para
+    qualquer documento, as ciências assinadas da versão (`training_acknowledgments`).
+  - **Deduplicação:** log de manutenção com `form_submission_id` de submissão do documento, execução de rotina ligada à submissão
+    (`form_submission_id`/`routine_execution_id`) e chaves repetidas não aparecem duas vezes. O vínculo é pelo código/ID do
+    documento — nunca pelo título (a rotina antiga de limpeza ligada à RQ-025 não entra na RQ-022).
+  - **NCs/CAPAs baixadas** (`voided`, baixa lógica conservadora da v2.6.8) entram como histórico: resultado “Baixada (cancelada)”,
+    tom neutro, marca `voided` e aviso de que não contam como pendência ativa.
+  - Registro normalizado: data, origem, tipo, equipamento/local, resultado + tom, responsável, assinatura (eletrônica com hash ou
+    “QR · operador”), link para a ficha de origem, detalhe, `voided` e chave de deduplicação.
+- **Tela do documento/RQ (`src/page_documentos.js`):** nova aba **“Registros”** com o contador (`count: linkedRecords.length`) ao lado
+  de Conteúdo/Revisões/Vínculos/Rotinas/Treinamentos; resumo (total, origens, assinaturas eletrônicas, período), aviso de baixadas e
+  tabela pesquisável/exportável em CSV (Data, Origem, Registro/tipo, Equipamento/local, Resultado, Responsável, Assinatura, Ações).
+  A aba pode ser aberta direto por `#/documentos/<id>?tab=records`.
+- **Lista de formulários (RQs) e modo rápido (`src/page_formularios.js`):** cada cartão mostra “N assinado(s)” + “N registro(s)
+  vinculado(s)” (total real do agregador, com destaque para os que vêm de outros módulos); o **modo rápido em lote** (RQ-022) mostra
+  o histórico vinculado (total + 5 mais recentes, incluindo QR) e o **1 toque** (RQ-033) conta os registros reais de hoje.
+- **PDF do documento (`documentPDF` em `src/domain.js`):** nova seção **“Registros vinculados”** antes da aprovação, com a contagem,
+  assinaturas, aviso de baixadas e tabela paginada (Data, Origem, Registro/tipo, Equipamento/local, Resultado, Responsável,
+  Assinatura). Assim a cópia impressa/PDF da RQ-022 lista a limpeza real das máquinas.
+- **Estado real (snapshot de 30/12/2026, `form_submissions: []`):** RQ-022 = **22 registros** (19 logs de limpeza — 18 via QR +
+  1 manual assinado — e 3 execuções de rotina concluídas), RQ-021 = 16, RQ-025 = 4 (3 corretivas via QR + 1 rotina), RQ-038 = 72
+  (35 NCs + 35 CAPAs baixadas + 2 rotinas), RQ-042 = 36 (35 NCs baixadas + 1 rotina), RQ-012 = 2 cópias controladas; RQ-033 = 0 e
+  RQ-005 = 0. POP-008 reúne as 19 execuções de sua rotina; MAN-001 reúne 1 ciência assinada + 1 rotina.
+- **Testes:** novo `scripts/test_rq_records.mjs` (10 blocos) cobre agregação e ordenação, dedupe submissão/log/rotina, execuções não
+  registradas, RQ-022/021/025/033/038/042/012/005/026/045/auditorias/FMEA/POP-008, NCs/CAPAs baixadas como histórico, PDF e UI/build/docs.
+- **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.9**; `index.html` e `SGQ-Moderat.html` idênticos.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -821,6 +867,10 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
   (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
   pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
+- Na rodada v2.6.9 (registros vinculados nas RQs/documentos — aba “Registros”, contadores e PDF) a suíte Node inteira foi
+  executada (20 arquivos, todos verdes, incluindo o novo `scripts/test_rq_records.mjs` com 10 blocos). O agregador foi
+  conferido contra o snapshot real da nuvem e a tela/PDF em Chrome real headless; os testes Python/Playwright/PostgreSQL
+  seguem sem execução neste ambiente.
 - Na rodada v2.6.8 (Meu Dia sem números fantasmas + baixa lógica de NC/CAPA automáticas) a suíte Node inteira foi
   executada (19 arquivos, todos verdes, incluindo o novo `scripts/test_meudia_consistencia.mjs` com 9 blocos). O estado
   real foi conferido pela API administrativa e as 35 NCs + 35 CAPAs automáticas de equipamentos inativados receberam

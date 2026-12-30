@@ -418,7 +418,7 @@ await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui
   assert.ok(/const tpls = s\.form_templates\.filter\(\(t\) => t\.is_active\)\.sort\(/.test(form), 'Registros (RQs) deve ordenar por código do documento');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   assert.equal(idx, bundle, 'index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.8 · ALCOA+', 'v2.6.8 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
+  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.9 · ALCOA+', 'v2.6.9 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');
   for (const [n, txt] of [['README.md', readme], ['ASSUMPTIONS.md', assump], ['tests/plano-testes.md', plano]]) {
     assert.ok(txt.includes('2.6.8'), n + ': versão 2.6.8 ausente');
