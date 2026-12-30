@@ -967,6 +967,20 @@ html.sgq-desktop-warn-on #login{padding-top:calc(16px + var(--sgq-warn-h,0px));m
 /* drawer/backdrop começam abaixo do aviso para o botão de fechar ficar acessível */
 html.sgq-desktop-warn-on #sidebar,html.sgq-desktop-warn-on #sidebar-backdrop{top:var(--sgq-warn-h,0px)}
 
+/* ============================================================
+   v2.6.4 — Página pública de validação via QR Code rolável
+   O app usa body{overflow:hidden} porque a rolagem fica em #main;
+   a página pública substitui o body e deve rolar o documento.
+   ============================================================ */
+html.sgq-public-root,html.sgq-public-root body{height:auto!important;min-height:100%}
+html.sgq-public-root body{overflow-y:visible!important;overflow-x:clip!important;-webkit-overflow-scrolling:touch}
+html.sgq-desktop-warn-on body.sgq-public{padding-top:var(--sgq-warn-h,0px)}
+/* a tela de login também pode ser mais alta que a viewport em celulares baixos:
+   rola dentro de #login (o body continua com overflow:hidden para o app).
+   place-items:start + margin-block:auto centraliza quando cabe e não corta o topo quando transborda. */
+#login{height:100vh;overflow-y:auto;-webkit-overflow-scrolling:touch;place-items:start center}
+#login>*{margin-block:auto}
+
 /* impressão: sempre "papel branco", mesmo que o tema ativo seja o escuro */
 @media print{
   :root,[data-theme=dark]{color-scheme:light;--primary:#0f766e;--primary-d:#0b5f59;--primary-l:#e6f4f2;--primary-ll:#f0f9f8;--ink:#1f2937;--ink-2:#374151;--ink-3:#4b5563;--ink-4:#5b6472;--bg:#ffffff;--card:#ffffff;--line:#e5e7eb;--line-2:#d1d5db;--gray-l:#f3f4f6;--green:#15803d;--green-l:#dcfce7;--amber:#b45309;--amber-l:#fef3c7;--red:#b91c1c;--red-l:#fee2e2;--blue:#1d4ed8;--blue-l:#dbeafe;--purple:#6d28d9;--purple-l:#ede9fe;--on-solid:#ffffff;--hover:#ffffff;--locked-bg:#ffffff;--warn-bg:#fffbeb;--warn-ink:#92400e;--warn-line:#f59e0b}
@@ -4651,6 +4665,18 @@ if (typeof window !== 'undefined') {
    busca global, shell (sidebar/topbar), roteador.
    ============================================================ */
 
+/* v2.6.4: a página pública de validação via QR Code substitui o body e
+   precisa rolar o documento; o CSS do app mantém body{overflow:hidden}
+   porque a rolagem do sistema fica em #main. */
+function enterPublicQRMode() {
+  document.documentElement.classList.add('sgq-public-root');
+  document.body.classList.add('sgq-public');
+}
+function exitPublicQRMode() {
+  document.documentElement.classList.remove('sgq-public-root');
+  document.body.classList.remove('sgq-public');
+}
+
 /* ---------- toast / modal / confirm ---------- */
 function toast(msg, type = 'info', ms = 4200, action = null) {
   const box = document.getElementById('toasts'); if (!box) return;
@@ -4850,6 +4876,7 @@ function ensureTableWrapObserver() {
   __tblWrapObs.observe(document.body, { childList: true, subtree: true });
 }
 function renderShell() {
+  exitPublicQRMode();
   const u = Auth.display(); const mods = visibleModules(); const env = S().env;
   if (idb.mem) setTimeout(() => toast('Armazenamento local bloqueado neste modo de exibição: os dados desta sessão NÃO serão salvos. Baixe o arquivo e abra direto no navegador.', 'warn', 9000), 600);
   const nav = mods.map(([k, label, ico]) => `<a href="#/${k.replace(/_/g, '-')}" data-m="${k}" title="${escAttr(label)}"><span class="ico">${ico}</span><span>${esc(label)}</span></a>`).join('');
@@ -4857,7 +4884,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.3 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.4 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
@@ -8908,6 +8935,9 @@ async function submitPublicQRValidation(payload) {
   return { source: 'local', ok: true, next_due_at: plan.next_due_at };
 }
 async function renderPublicQR(token) {
+  /* v2.6.4: libera a rolagem do documento nesta página (celular) e mantém o tema salvo */
+  if (typeof enterPublicQRMode === 'function') enterPublicQRMode();
+  else { document.documentElement.classList.add('sgq-public-root'); document.body.classList.add('sgq-public'); }
   document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>Validar Equipamento</h2><p class="hint">Carregando dados do QR Code…</p></div></div>`;
   const data = await fetchPublicQRData(token);
   if (!data || !data.equipment) {
@@ -11211,6 +11241,7 @@ Pages.changeOwnSecret = function (kind) {
    acesso temporário de auditor), expiração por inatividade e atalhos.
    ============================================================ */
 async function boot() {
+  exitPublicQRMode();
   THEME.apply();
   if (window.SGQViewport && window.SGQViewport.ensureNotice) { try { window.SGQViewport.ensureNotice(); } catch (e) {} }
   document.body.innerHTML = '<div id="login"><div class="card">Carregando SGQ Moderat…</div></div>';
@@ -11231,12 +11262,13 @@ async function boot() {
   }
 }
 function renderLogin(msg) {
+  exitPublicQRMode();
   const demoUsers = DB.state.users.filter((u) => u.is_active && u.role !== 'RT');
   document.body.innerHTML = `<div id="login"><div class="login-card">
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.3 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.4 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

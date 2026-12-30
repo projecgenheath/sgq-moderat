@@ -512,7 +512,54 @@ sempre que rolar a página”). A v2.6.2 (tema e viewport) e as anteriores foram
 `test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK ·
 `test_realtime` 14/14. **13 arquivos, todos verdes.**
 
+## Página pública de validação via QR Code rolável no celular (v2.6.4) — 30/12/2026
+
+Correção do relato do Alisson (“Não consigo rolar a página pra concluir a leitura”): a tela pública
+**SGQ Moderat · Validação via QR Code** (`#/qr/<token>`) substitui o `body`, mas o CSS global mantinha
+`body{overflow:hidden}` (a rolagem do app fica em `#main`), cortando o formulário antes do botão
+**✓ Validar e registrar**. A página pública passa a usar documento rolável com `sgq-public-root`/`sgq-public`,
+e `boot`/`renderLogin`/`renderShell` removem essas classes ao sair do modo público.
+
+### 1) Regressão automatizada — `node scripts/test_public_qr_scroll.mjs` (10 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| App preservado | `body{overflow:hidden}` continua no CSS e `#main` segue com `overflow:auto`. | PASS |
+| Regra pública | Bloco v2.6.4 vem depois da regra global, `height:auto!important;min-height:100%`, `overflow-y:visible!important;overflow-x:clip!important`, especificidade `html.sgq-public-root body`; sem `overflow:hidden` vertical. | PASS |
+| Aviso de viewport | `html.sgq-desktop-warn-on body.sgq-public{padding-top:var(--sgq-warn-h,0px)}` evita sobreposição do aviso de “Site para computador”. | PASS |
+| Login em tela baixa | Regras `#login{height:100vh;overflow-y:auto;-webkit-overflow-scrolling:touch;place-items:start center}` e `#login>*{margin-block:auto}` adicionadas sem alterar a regra base. | PASS |
+| Funções de classe | `enterPublicQRMode()`/`exitPublicQRMode()` adicionam/removem `sgq-public-root` e `sgq-public` (DOM simulado). | PASS |
+| Ciclo de vida | `renderShell`, `boot` e `renderLogin` chamam `exitPublicQRMode()`; `renderPublicQR` chama `enterPublicQRMode()` antes de substituir o `body`. | PASS |
+| Bundle e docs | `index.html` e `SGQ-Moderat.html` idênticos com as regras/funções e versão v2.6.4; README (3.20), ASSUMPTIONS (G24/G25) e este plano atualizados. | PASS |
+
+### 2) Verificação em Chrome real headless (390×740, 360×640 e 980×800)
+
+Além dos testes estáticos, a página pública foi aberta em Chrome headless com viewport de celular
+(390×740, equivalente à altura útil com a barra do Chrome) e mediu-se `scrollHeight = 1335 px`,
+`body` com altura 1335 px (não preso em 100%), `overflow-y: visible` e `window.scrollTo` deslocando a
+janela até o botão **✓ Validar e registrar** (que começa em `top = 787`, abaixo da dobra) e até o fim
+dos cartões; o toque no botão responde com a validação inline e foco no nome, sem gravar nada na nuvem.
+Repetiu-se com `sgq_theme=dark` manual: continua rolável, sem rolagem lateral. A tela de login em
+360×640 tinha `scrollHeight = 885 px` para 640 px de viewport — agora rola dentro de `#login` até a
+última dica. Ao clicar em “Entrar no sistema completo”, as classes públicas são removidas e o body volta a
+`overflow:hidden`; após login, `#app` ocupa a viewport e `#main` fica com `overflow:auto`. O aviso de
+“site para computador” também foi conferido com `screen.width = 390` e viewport largo (980×800): o body
+recebe `padding-top` igual à altura do aviso (496 px), o conteúdo começa abaixo dele e a página pública
+rola até o botão. Resultado do harness temporário (não versionado): **20/20 verificações OK**.
+
+### 3) Suíte Node completa na rodada v2.6.4 (30/12/2026)
+`test_public_qr_scroll` 10/10 · `test_agenda_filtros` 13/13 · `test_theme` 21/21 · `test_responsive` 24/24 ·
+`test_rotinas` 17/17 · `test_material_flow` 16/16 · `test_rdc665` 17/17 · `test_assistant` 20/20 ·
+`test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 ·
+`test_local` OK · `test_realtime` 14/14. **14 arquivos, todos verdes.**
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.4 (30/12/2026):** a suíte Node inteira passou (14 arquivos, incluindo o novo
+  `test_public_qr_scroll.mjs`). A rolagem da página pública foi confirmada em **Chrome real headless**
+  (390×844) por medição de `scrollHeight`/`scrollY` e pelo botão de salvar visível; **Samsung Internet em
+  aparelho físico não foi testado**. Os testes **Python** (`test_smoke.py`, `test_flows.py`, `test_sql.py`,
+  `test_mobile.py`, `test_preview.py`, `test_supabase.py`, `test_zod.cjs`) seguem sem execução neste ambiente
+  (sem Python/PostgreSQL/Playwright/`zod`).
 - **Rodada v2.6.3 (30/12/2026):** a suíte Node inteira passou (13 arquivos, incluindo o novo `test_agenda_filtros.mjs`).
   A Agenda foi coberta por testes de domínio/filtro (lista padrão só de abertas, histórico, execução,
   persistência) e por verificações estáticas de UI, atalho “Ver histórico”, calendário/visão anual/obrigações

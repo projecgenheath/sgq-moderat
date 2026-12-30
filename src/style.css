@@ -833,6 +833,20 @@ html.sgq-desktop-warn-on #login{padding-top:calc(16px + var(--sgq-warn-h,0px));m
 /* drawer/backdrop começam abaixo do aviso para o botão de fechar ficar acessível */
 html.sgq-desktop-warn-on #sidebar,html.sgq-desktop-warn-on #sidebar-backdrop{top:var(--sgq-warn-h,0px)}
 
+/* ============================================================
+   v2.6.4 — Página pública de validação via QR Code rolável
+   O app usa body{overflow:hidden} porque a rolagem fica em #main;
+   a página pública substitui o body e deve rolar o documento.
+   ============================================================ */
+html.sgq-public-root,html.sgq-public-root body{height:auto!important;min-height:100%}
+html.sgq-public-root body{overflow-y:visible!important;overflow-x:clip!important;-webkit-overflow-scrolling:touch}
+html.sgq-desktop-warn-on body.sgq-public{padding-top:var(--sgq-warn-h,0px)}
+/* a tela de login também pode ser mais alta que a viewport em celulares baixos:
+   rola dentro de #login (o body continua com overflow:hidden para o app).
+   place-items:start + margin-block:auto centraliza quando cabe e não corta o topo quando transborda. */
+#login{height:100vh;overflow-y:auto;-webkit-overflow-scrolling:touch;place-items:start center}
+#login>*{margin-block:auto}
+
 /* impressão: sempre "papel branco", mesmo que o tema ativo seja o escuro */
 @media print{
   :root,[data-theme=dark]{color-scheme:light;--primary:#0f766e;--primary-d:#0b5f59;--primary-l:#e6f4f2;--primary-ll:#f0f9f8;--ink:#1f2937;--ink-2:#374151;--ink-3:#4b5563;--ink-4:#5b6472;--bg:#ffffff;--card:#ffffff;--line:#e5e7eb;--line-2:#d1d5db;--gray-l:#f3f4f6;--green:#15803d;--green-l:#dcfce7;--amber:#b45309;--amber-l:#fef3c7;--red:#b91c1c;--red-l:#fee2e2;--blue:#1d4ed8;--blue-l:#dbeafe;--purple:#6d28d9;--purple-l:#ede9fe;--on-solid:#ffffff;--hover:#ffffff;--locked-bg:#ffffff;--warn-bg:#fffbeb;--warn-ink:#92400e;--warn-line:#f59e0b}

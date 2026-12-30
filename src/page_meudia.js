@@ -186,6 +186,9 @@ async function submitPublicQRValidation(payload) {
   return { source: 'local', ok: true, next_due_at: plan.next_due_at };
 }
 async function renderPublicQR(token) {
+  /* v2.6.4: libera a rolagem do documento nesta página (celular) e mantém o tema salvo */
+  if (typeof enterPublicQRMode === 'function') enterPublicQRMode();
+  else { document.documentElement.classList.add('sgq-public-root'); document.body.classList.add('sgq-public'); }
   document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>Validar Equipamento</h2><p class="hint">Carregando dados do QR Code…</p></div></div>`;
   const data = await fetchPublicQRData(token);
   if (!data || !data.equipment) {

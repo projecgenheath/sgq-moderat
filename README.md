@@ -95,6 +95,7 @@ node scripts/test_responsive.mjs   # v2.6.0: responsividade global (CSS/UI/build
 node scripts/test_rotinas.mjs      # v2.6.1: execução de rotinas — resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado
 node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persistente, contraste ≥4,5:1, exceções papel branco, guarda de viewport (site para computador) e build
 node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas abertas; filtro Situação para histórico; executar remove da lista padrão; persistência
+node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validação via QR Code rolável no celular (body público, classes e saída no boot/login/shell)
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -536,6 +537,40 @@ sempre que rolar a página”). A v2.6.2 (tema e viewport) e as anteriores foram
   filtros existentes e rotina inativa; hash do atalho “Ver histórico”; UI/contadores/calendário/visão
   anual/eventos; build e documentação). A versão exibida passa a ser **v2.6.3**.
 
+## 3.20) 📱 Página pública de validação via QR Code rolável no celular (v2.6.4)
+
+Correção do relato do Alisson (“Não consigo rolar a página pra concluir a leitura”), com a tela
+**SGQ Moderat · Validação via QR Code** (`#/qr/<token>`) exibindo o formulário **Registrar validação /
+manutenção**, mas sem rolar até o botão **✓ Validar e registrar** e os cartões de situação/últimos registros.
+A v2.6.3 (Agenda limpa) e as anteriores foram preservadas.
+
+- **Causa:** o CSS global mantém `body{overflow:hidden}` porque no app a rolagem fica em `#main`; a página
+  pública (`renderPublicQR`) substitui o `body` inteiro e não tem `#main`, então o conteúdo era cortado na
+  altura da tela e não rolava — no celular o botão de salvar ficava inacessível.
+- **Correção:** a página pública entra em modo rolável (`enterPublicQRMode()`): adiciona `sgq-public-root` no
+  `<html>` e `sgq-public` no `<body>`; o CSS `html.sgq-public-root,html.sgq-public-root body{height:auto!important;min-height:100%}`
+  e `html.sgq-public-root body{overflow-y:visible!important;overflow-x:clip!important}` vence a regra global,
+  permitindo rolar o documento (scroll normal do navegador/celular) sem rolagem lateral. O aviso de “Site para
+  computador” (`html.sgq-desktop-warn-on body.sgq-public`) ganha `padding-top` da altura do aviso para não cobrir
+  o cabeçalho da validação.
+- **Sem efeitos colaterais no app:** `exitPublicQRMode()` remove as classes em `boot()`, `renderLogin()` e
+  `renderShell()`, portanto voltar ao login/sistema restaura o layout com `body{overflow:hidden}` e rolagem em
+  `#main`. A página pública mantém o tema salvo do aparelho (claro por padrão, escuro manual legível).
+- **Tela de login em celulares baixos:** pelo mesmo motivo estrutural (`body{overflow:hidden}`), o login ganhou
+  rolagem interna (`#login{height:100vh;overflow-y:auto;-webkit-overflow-scrolling:touch;place-items:start center}`
+  e `#login>*{margin-block:auto}`), pois o cartão empilhado (herói + formulário + perfis) pode passar de
+  640–740 px de altura; o `place-items:start` + `margin-block:auto` mantém o cartão centralizado quando cabe
+  (desktop) e garante que o topo não seja cortado quando transborda. O body continua com `overflow:hidden` e o
+  app segue rolando em `#main`.
+- **Arquivos:** `src/style.css` (bloco v2.6.4), `src/ui.js` (`enterPublicQRMode`/`exitPublicQRMode` e versão
+  v2.6.4), `src/page_meudia.js` (`renderPublicQR`), `src/app.js` (`boot`/`renderLogin` e versão v2.6.4);
+  `scripts/test_public_qr_scroll.mjs` (novo, 10 testes).
+- **Testes:** `node scripts/test_public_qr_scroll.mjs` cobre a regra global do app preservada, a regra pública
+  com especificidade/`!important` e ordem correta, o `padding` do aviso de site para computador, a rolagem do
+  login, as funções de classe (com DOM simulado), a saída do modo em `boot`/`renderLogin`/`renderShell`, a
+  entrada em `renderPublicQR` antes de montar o conteúdo, o bundle idêntico e a documentação. A versão exibida
+  passa a ser **v2.6.4**.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -657,6 +692,11 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   incluindo o novo `scripts/test_agenda_filtros.mjs`). Os testes Python/Playwright/PostgreSQL seguem sem
   execução neste ambiente; a verificação da Agenda combinou testes de domínio/filtro com verificações
   estáticas da UI e do bundle.
+- Na rodada v2.6.4 (página pública de validação via QR Code rolável no celular) a suíte Node inteira foi
+  executada (14 arquivos, todos verdes, incluindo o novo `scripts/test_public_qr_scroll.mjs`). A rolagem foi
+  conferida ainda em **Chrome real headless** em viewport de celular (390×844), medindo `scrollHeight` e o
+  deslocamento da janela até o botão **Validar e registrar**; os testes Python/Playwright/PostgreSQL seguem
+  sem execução neste ambiente, e **Samsung Internet em aparelho físico não foi testado**.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

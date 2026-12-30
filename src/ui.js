@@ -3,6 +3,18 @@
    busca global, shell (sidebar/topbar), roteador.
    ============================================================ */
 
+/* v2.6.4: a página pública de validação via QR Code substitui o body e
+   precisa rolar o documento; o CSS do app mantém body{overflow:hidden}
+   porque a rolagem do sistema fica em #main. */
+function enterPublicQRMode() {
+  document.documentElement.classList.add('sgq-public-root');
+  document.body.classList.add('sgq-public');
+}
+function exitPublicQRMode() {
+  document.documentElement.classList.remove('sgq-public-root');
+  document.body.classList.remove('sgq-public');
+}
+
 /* ---------- toast / modal / confirm ---------- */
 function toast(msg, type = 'info', ms = 4200, action = null) {
   const box = document.getElementById('toasts'); if (!box) return;
@@ -202,6 +214,7 @@ function ensureTableWrapObserver() {
   __tblWrapObs.observe(document.body, { childList: true, subtree: true });
 }
 function renderShell() {
+  exitPublicQRMode();
   const u = Auth.display(); const mods = visibleModules(); const env = S().env;
   if (idb.mem) setTimeout(() => toast('Armazenamento local bloqueado neste modo de exibição: os dados desta sessão NÃO serão salvos. Baixe o arquivo e abra direto no navegador.', 'warn', 9000), 600);
   const nav = mods.map(([k, label, ico]) => `<a href="#/${k.replace(/_/g, '-')}" data-m="${k}" title="${escAttr(label)}"><span class="ico">${ico}</span><span>${esc(label)}</span></a>`).join('');
@@ -209,7 +222,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.3 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.4 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
