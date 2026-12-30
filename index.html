@@ -5192,6 +5192,13 @@ for (let i = 48; i <= 57; i++) HW[i] = 556;
 Object.assign(HW, { 65:667,66:667,67:722,68:722,69:667,70:611,71:778,72:722,73:278,74:500,75:667,76:556,77:833,78:722,79:778,80:667,81:778,82:722,83:667,84:611,85:722,86:667,87:944,88:667,89:667,90:611,97:556,98:556,99:500,100:556,101:556,102:278,103:556,104:556,105:222,106:222,107:500,108:222,109:833,110:556,111:556,112:556,113:556,114:333,115:500,116:278,117:556,118:500,119:722,120:500,121:500,122:500 });
 const charW = (ch, size) => { let c = ch.charCodeAt(0); if (c > 126) { const b = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '')[0]; c = b ? b.charCodeAt(0) : 110; } return (HW[c] || 556) * size / 1000; };
 const strW = (s, size) => [...String(s)].reduce((a, c) => a + charW(c, size), 0);
+/* Encurta um texto com reticências para caber numa largura (evita cortes e sobreposição em cabeçalhos/rodapés). */
+const fitStr = (text, size, maxW) => {
+  let s = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (strW(s, size) <= maxW) return s;
+  while (s.length > 1 && strW(s + '…', size) > maxW) s = s.slice(0, -1);
+  return s.replace(/[\s,;:·—–-]+$/, '') + '…';
+};
 const PDF_SPECIAL = { '\u2013': '\\226', '\u2014': '\\227', '\u2018': '\\221', '\u2019': '\\222', '\u201c': '\\223', '\u201d': '\\224', '\u2026': '\\205', '\u2022': '\\225', '\u00a0': ' ' };
 const pdfStr = (s) => { let out = ''; for (const ch of String(s ?? '')) { const c = ch.codePointAt(0); if (ch === '\\' || ch === '(' || ch === ')') out += '\\' + ch; else if (PDF_SPECIAL[ch] !== undefined) out += PDF_SPECIAL[ch]; else if (c > 126 && c < 256) out += '\\' + c.toString(8).padStart(3, '0'); else if (c > 255) { const m = { '\u2265': '>=', '\u2264': '<=', '\u2192': '->', '\u00d7': 'x', '\u2010': '-', '\u2011': '-' }[ch]; out += m !== undefined ? m : '?'; } else out += ch; } return '(' + out + ')'; };
 const byteLen = (s) => { let n = 0; for (let i = 0; i < s.length; i++) n += s.charCodeAt(i) < 256 ? 1 : 2; return n; };
@@ -5212,37 +5219,113 @@ class PDFDoc {
     const t = `Página ${this.pageNo} de ${this.pages.length}`; this.raw(t, this.W - this.margin - strW(t, 6.5), y, 6.5, 'F1', [0.35, 0.35, 0.4]);
     const now = spDateTime(nowUTC()).replace(' de ', ' ');
     this.raw('Emitido em ' + now, this.W / 2 - strW('Emitido em ' + now, 6.5) / 2, y, 6.5, 'F1', [0.35, 0.35, 0.4]);
-    if (this.watermarkText) { const size = 44; const wdt = strW(this.watermarkText, size); const a = 0.819, b = 0.574; s.push(`q 0.06 rg BT /F2 ${size} Tf ${a} ${b} ${-b} ${a} ${(this.W / 2 - wdt / 2).toFixed(1)} ${(this.H / 2 - wdt * b / 2).toFixed(1)} Tm ${pdfStr(this.watermarkText)} Tj ET Q`); }
+    if (this.watermarkText) {
+      // Marca d'água clara e dimensionada para caber na diagonal da página; fica no início do stream (atrás do conteúdo).
+      const a = 0.819, b = 0.574, w100 = strW(this.watermarkText, 100);
+      const size = Math.max(18, Math.min(38, (this.W - 24) * 100 / (w100 * a))), wdt = w100 * size / 100;
+      // Origem do texto rotacionado: centraliza a projeção horizontal (wdt*a) e vertical (wdt*b) na página.
+      s.unshift(`q 0.9 g BT /F2 ${size} Tf ${a} ${b} ${-b} ${a} ${(this.W / 2 - wdt * a / 2).toFixed(1)} ${(this.H / 2 - wdt * b / 2).toFixed(1)} Tm ${pdfStr(this.watermarkText)} Tj ET Q`);
+    }
   }
   raw(text, x, y, size, font, color) { this.cur.push(`BT /${font || 'F1'} ${size} Tf ${col(color)} rg 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm ${pdfStr(text)} Tj ET`); }
-  wrap(text, size, width) { const out = []; String(text ?? '').split(/\r?\n/).forEach((para) => { let line = ''; for (const word of para.split(/\s+/)) { if (!word) continue; const t = line ? line + ' ' + word : word; if (strW(t, size) > width && line) { out.push(line); line = word; } else line = t; } out.push(line); }); return out; }
+  wrap(text, size, width) {
+    const out = [], maxW = Math.max(8, width);
+    const breakWord = (word) => { let chunk = ''; for (const ch of word) { if (strW(chunk + ch, size) > maxW && chunk) { out.push(chunk); chunk = ch; } else chunk += ch; } return chunk; };
+    String(text ?? '').replace(/\r\n?/g, '\n').split('\n').forEach((para) => {
+      const words = para.split(/\s+/).filter(Boolean); let line = '';
+      if (!words.length) { out.push(''); return; }
+      for (const word of words) {
+        const t = line ? line + ' ' + word : word;
+        if (strW(t, size) <= maxW) { line = t; continue; }
+        if (line) { out.push(line); line = ''; }
+        line = strW(word, size) <= maxW ? word : breakWord(word);
+      }
+      if (line) out.push(line);
+    });
+    return out.length ? out : [''];
+  }
   text(text, opts = {}) {
     const size = opts.size || 9.5, x = opts.x || this.margin, w = opts.width || this.W - this.margin - x, lh = opts.lh || size * 1.35;
-    const lines = opts.nowrap ? [String(text ?? '')] : this.wrap(text, size, w); const start = opts.y != null ? opts.y : this.y;
-    if (opts.y == null) this.ensure(lines.length * lh);
-    lines.forEach((ln, i) => { const cx = opts.align === 'center' ? x + (w - strW(ln, size)) / 2 : opts.align === 'right' ? this.W - this.margin - strW(ln, size) : x; this.raw(ln, cx, start - (i + 1) * lh + size * 0.25, size, opts.bold ? 'F2' : 'F1', opts.color); });
-    if (opts.y == null) this.y = start - lines.length * lh - (opts.gap || 0); return opts.y == null ? this.y : start - lines.length * lh;
+    const lines = opts.nowrap ? [String(text ?? '')] : this.wrap(text, size, w);
+    const drawLine = (ln, yy) => { const cx = opts.align === 'center' ? x + (w - strW(ln, size)) / 2 : opts.align === 'right' ? this.W - this.margin - strW(ln, size) : x; this.raw(ln, cx, yy, size, opts.bold ? 'F2' : 'F1', opts.color); };
+    if (opts.y != null) { lines.forEach((ln, i) => drawLine(ln, opts.y - (i + 1) * lh + size * 0.25)); return opts.y - lines.length * lh; }
+    // Mantém o parágrafo junto quando cabe numa página; se não couber no espaço restante, começa na página nova
+    // (antes o texto era desenhado na coordenada antiga e sumia/cortava após a quebra de página).
+    const maxContentH = this.H - 2 * this.margin - 86;
+    if (lines.length * lh <= maxContentH) this.ensure(lines.length * lh);
+    let rest = lines;
+    while (rest.length) {
+      const top = this.y, avail = Math.max(1, Math.floor((top - (this.margin + 22)) / lh));
+      const chunk = rest.slice(0, avail);
+      chunk.forEach((ln, i) => drawLine(ln, top - (i + 1) * lh + size * 0.25));
+      this.y = top - chunk.length * lh; rest = rest.slice(chunk.length);
+      if (rest.length) this.addPage();
+    }
+    this.y -= (opts.gap || 0); return this.y;
   }
-  heading(text, size = 11) { this.ensure(size * 2.5); this.y -= 4; this.text(text, { size, bold: true, gap: 3 }); return this; }
+  heading(text, size = 11) {
+    // Evita título "órfão" no rodapé da página: exige espaço para o título e ao menos duas linhas seguintes.
+    const lines = this.wrap(String(text ?? ''), size, this.W - 2 * this.margin).length;
+    this.ensure(lines * size * 1.35 + 4 + 3 + 22);
+    this.y -= 4; this.text(text, { size, bold: true, gap: 3 }); return this;
+  }
   hr() { this.ensure(12); this.y -= 4; this.cur.push(`${col([0.7, 0.7, 0.75])} RG 0.6 w ${this.margin} ${this.y} m ${this.W - this.margin} ${this.y} l S`); this.y -= 8; return this; }
   rectStroke(x, y, w, h, c) { this.cur.push(`${col(c || [0.6, 0.6, 0.65])} RG 0.5 w ${x} ${y} ${w} ${h} re S`); }
   rect(x, y, w, h, fill) { this.cur.push(`${col(fill || '#ffffff')} rg ${x} ${y} ${w} ${h} re f`); }
   table(columns, rows, opts = {}) {
-    const size = opts.size || 8.5, lh = size * 1.3, total = this.W - 2 * this.margin, widths = columns.map((c) => (c.w || 1) * total / columns.reduce((a, c) => a + (c.w || 1), 0)); const minH = opts.minH || lh + 4;
-    const drawHead = () => { this.rect(this.margin, this.y - minH, total, minH, '#e8eef1'); this.rectStroke(this.margin, this.y - minH, total, minH); let x = this.margin; columns.forEach((c, i) => { this.raw(c.label, x + 3, this.y - minH + (minH - size) / 2 + 1, size, 'F2', [0.2, 0.22, 0.26]); x += widths[i]; }); this.y -= minH; };
+    columns = (columns || []).map((c) => (c && typeof c === 'object' ? c : { label: String(c ?? '') }));
+    if (!columns.length) return this;
+    const size = opts.size || 8.5, lh = size * 1.3, total = this.W - 2 * this.margin, minH = opts.minH || lh + 4;
+    const weights = columns.map((c) => (Number(c.w) > 0 ? Number(c.w) : 1)), sumW = weights.reduce((a, b) => a + b, 0);
+    const widths = weights.map((w) => w * total / sumW);
+    const colW = (i) => Math.max(10, widths[i] - 6);
+    const cxFor = (c, x, i, textW) => c.align === 'center' ? x + (widths[i] - textW) / 2 : c.align === 'right' ? x + widths[i] - textW - 3 : x + 3;
+    // Cabeçalho com quebra de linha real: títulos longos nunca invadem a coluna vizinha.
+    const headLines = columns.map((c, i) => this.wrap(String(c.label ?? ''), size, colW(i)));
+    const headH = Math.max(minH, Math.max(1, ...headLines.map((l) => l.length)) * lh + 4);
+    const drawHead = () => {
+      this.rect(this.margin, this.y - headH, total, headH, '#e8eef1'); this.rectStroke(this.margin, this.y - headH, total, headH);
+      let x = this.margin;
+      columns.forEach((c, i) => {
+        headLines[i].forEach((ln, li) => { const wln = strW(ln, size); this.raw(ln, cxFor(c, x, i, wln), this.y - 3 - (li + 1) * lh + size * 0.25, size, 'F2', [0.2, 0.22, 0.26]); });
+        if (i > 0) this.cur.push(`${col([0.8, 0.82, 0.86])} RG 0.5 w ${x} ${this.y - headH} m ${x} ${this.y} l S`);
+        x += widths[i];
+      });
+      this.y -= headH;
+    };
+    if (this.y - headH - minH < this.margin + 22) this.addPage();
     drawHead();
-    rows.forEach((r, ri) => {
-      const cellLines = columns.map((c, i) => this.wrap(r[i], size, widths[i] - 6)); const h = Math.max(minH, Math.max(...cellLines.map((l) => l.length)) * lh + 4);
+    (rows || []).forEach((r, ri) => {
+      const cellLines = columns.map((c, i) => this.wrap(r && r[i] != null ? r[i] : '', size, colW(i)));
+      const h = Math.max(minH, Math.max(1, ...cellLines.map((l) => l.length)) * lh + 4);
       if (this.y - h < this.margin + 22) { this.addPage(); drawHead(); }
       if (opts.zebra && ri % 2) this.rect(this.margin, this.y - h, total, h, '#f7f9fa');
-      let x = this.margin; columns.forEach((c, i) => { cellLines[i].forEach((ln, li) => { const wln = strW(ln, size); const cx = c.align === 'center' ? x + (widths[i] - wln) / 2 : c.align === 'right' ? x + widths[i] - wln - 3 : x + 3; this.raw(ln, cx, this.y - 3 - (li + 1) * lh + size * 0.25, size, 'F1', null); }); this.cur.push(`${col([0.85, 0.85, 0.88])} RG 0.5 w ${x} ${this.y - h} m ${x} ${this.y} l S`); x += widths[i]; });
+      let x = this.margin;
+      columns.forEach((c, i) => {
+        cellLines[i].forEach((ln, li) => { const wln = strW(ln, size); this.raw(ln, cxFor(c, x, i, wln), this.y - 3 - (li + 1) * lh + size * 0.25, size, 'F1', null); });
+        if (i > 0) this.cur.push(`${col([0.85, 0.85, 0.88])} RG 0.5 w ${x} ${this.y - h} m ${x} ${this.y} l S`);
+        x += widths[i];
+      });
       this.rectStroke(this.margin, this.y - h, total, h); this.y -= h;
     });
     this.y -= 8; return this;
   }
   signatures(sigs, opts = {}) {
     const n = Math.max(1, sigs.length); const gap = 8; const w = (this.W - 2 * this.margin - gap * (n - 1)) / n; this.ensure(70);
-    const y0 = this.y - 38; sigs.forEach((s, i) => { const x = this.margin + i * (w + gap); this.cur.push(`${col([0.15, 0.15, 0.2])} RG 0.7 w ${x} ${y0} m ${x + w} ${y0} l S`); this.text(s.name || '', { x, y: y0 - 2, size: 8.5, bold: true, width: w, nowrap: true }); this.text(s.role ? s.role + (s.registry ? ' · ' + s.registry : '') : '', { x, y: y0 - 13, size: 7, width: w, nowrap: true, color: [0.3, 0.3, 0.35] }); if (s.meaning) this.text(s.meaning, { x, y: y0 - 22, size: 5.8, width: w, lh: 7 }); const base = s.meaning ? y0 - 22 - this.wrap(s.meaning, 5.8, w).length * 7 : y0 - 18; if (s.when) this.text(s.when, { x, y: base, size: 6.5, width: w, nowrap: true, color: [0.3, 0.3, 0.35] }); if (s.hash) this.text('Hash SHA-256: ' + s.hash.slice(0, 36) + '…', { x, y: base - 9, size: 5.8, width: w, nowrap: true, color: [0.45, 0.45, 0.5] }); this.y = Math.min(this.y, base - 9); });
+    const y0 = this.y - 38; sigs.forEach((s, i) => {
+      const x = this.margin + i * (w + gap); this.cur.push(`${col([0.15, 0.15, 0.2])} RG 0.7 w ${x} ${y0} m ${x + w} ${y0} l S`);
+      // Placeholder de linha em branco (underscores) não é impresso: a própria linha de assinatura já o representa.
+      const nm = String(s.name || '').trim(); const drawName = nm && !/^_+$/.test(nm);
+      if (drawName) this.text(fitStr(nm, 8.5, w), { x, y: y0 - 2, size: 8.5, bold: true, width: w, nowrap: true });
+      const roleTxt = s.role ? s.role + (s.registry ? ' · ' + s.registry : '') : '';
+      if (roleTxt) this.text(fitStr(roleTxt, 7, w), { x, y: y0 - 13, size: 7, width: w, nowrap: true, color: [0.3, 0.3, 0.35] });
+      let base;
+      if (s.meaning) { this.text(s.meaning, { x, y: y0 - 22, size: 5.8, width: w, lh: 7 }); base = y0 - 22 - this.wrap(s.meaning, 5.8, w).length * 7; }
+      else base = y0 - 23; // sem "meaning": mantém folga abaixo do cargo (antes "when" colidia com a linha do cargo)
+      if (s.when) this.text(fitStr(s.when, 6.5, w), { x, y: base, size: 6.5, width: w, nowrap: true, color: [0.3, 0.3, 0.35] });
+      if (s.hash) this.text(fitStr('Hash SHA-256: ' + s.hash.slice(0, 36) + '…', 5.8, w), { x, y: base - 9, size: 5.8, width: w, nowrap: true, color: [0.45, 0.45, 0.5] });
+      this.y = Math.min(this.y, base - 9);
+    });
     this.y = Math.min(this.y, y0) - 34; return this;
   }
   qr(x, y, size, text) { const q = qrcode(0, 'M'); q.addData(String(text)); q.make(); const n = q.getModuleCount(); const m = size / n; this.rect(x - 6, y - 6, size + 12, size + 12, '#ffffff'); this.cur.push('0 0 0 rg'); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) this.cur.push(`${(x + c * m).toFixed(2)} ${(y + size - (r + 1) * m).toFixed(2)} ${m.toFixed(3)} ${m.toFixed(3)} re f`); return this; }
@@ -5261,14 +5344,32 @@ class PDFDoc {
     const buf = new Uint8Array(byteLen(out)); for (let i = 0; i < out.length; i++) buf[i] = out.charCodeAt(i) & 0xff; return buf.buffer;
   }
 }
+function pdfAutoColumns(labels, rows) {
+  return (labels || []).map((label, i) => {
+    let maxLen = String(label ?? '').length;
+    (rows || []).slice(0, 80).forEach((r) => { const cell = String(Array.isArray(r) ? (r[i] ?? '') : '').split(/\s+\/\s+|\r?\n/).join(' '); if (cell.length > maxLen) maxLen = Math.min(cell.length, 90); });
+    return { label: String(label ?? '').replace(/\s+/g, ' ').trim(), w: Math.max(0.55, Math.min(3.4, Math.sqrt(maxLen / 6))) };
+  });
+}
 function pdfHeader(title, sub, revision) {
   return (d) => {
-    d.rect(d.margin, d.H - d.margin - 54, d.W - 2 * d.margin, 54, '#f1f6f7'); d.cur.push(`${col([0.1, 0.45, 0.45])} RG 1.2 w ${d.margin} ${d.H - d.margin - 54} m ${d.W - d.margin} ${d.H - d.margin - 54} l S`);
-    d.raw(COMPANY.name.toUpperCase(), d.margin + 6, d.H - d.margin - 13, 9, 'F2', [0.1, 0.25, 0.25]);
-    d.raw(`AFE ${COMPANY.afe} (Anvisa) · RDC Anvisa 665/2022 · RT: ${COMPANY.rt.name} (${COMPANY.rt.registry})`, d.margin + 6, d.H - d.margin - 23, 6.4, 'F1', [0.25, 0.25, 0.3]);
-    d.raw(title, d.margin + 6, d.H - d.margin - 37, 9.5, 'F2'); if (sub) d.raw(sub.slice(0, 140), d.margin + 6, d.H - d.margin - 47, 7.2, 'F1', [0.3, 0.3, 0.35]);
-    if (revision) { const r = 'Revisão: ' + revision; d.raw(r, d.W - d.margin - strW(r, 8), d.H - d.margin - 37, 8, 'F2'); }
-    d.y = d.H - d.margin - 64;
+    const boxX = d.margin, boxW = d.W - 2 * d.margin, top = d.H - d.margin;
+    d.rect(boxX, top - 54, boxW, 54, '#f1f6f7');
+    d.cur.push(`${col([0.1, 0.45, 0.45])} RG 1.2 w ${boxX} ${top - 54} m ${d.W - d.margin} ${top - 54} l S`);
+    d.raw(fitStr(COMPANY.name.toUpperCase(), 9, boxW - 12), boxX + 6, top - 13, 9, 'F2', [0.1, 0.25, 0.25]);
+    d.raw(fitStr(`AFE ${COMPANY.afe} (Anvisa) · RDC Anvisa 665/2022 · RT: ${COMPANY.rt.name} (${COMPANY.rt.registry})`, 6.4, boxW - 12), boxX + 6, top - 23, 6.4, 'F1', [0.25, 0.25, 0.3]);
+    const revTxt = revision ? ('Revisão: ' + revision) : '', revW = revTxt ? strW(revTxt, 8) : 0;
+    const maxTitleW = Math.max(60, boxW - 12 - (revW ? revW + 10 : 0));
+    let tSize = 9.5; const titleStr = String(title ?? '');
+    while (tSize > 7 && strW(titleStr, tSize) > maxTitleW) tSize -= 0.25;
+    d.raw(fitStr(titleStr, tSize, maxTitleW), boxX + 6, top - 37, tSize, 'F2');
+    if (revTxt) d.raw(revTxt, d.W - d.margin - revW, top - 37, 8, 'F2');
+    if (sub) {
+      const subStr = String(sub); const maxSubW = boxW - 12; let sSize = 7.2;
+      while (sSize > 6.2 && strW(subStr, sSize) > maxSubW) sSize -= 0.2;
+      d.raw(fitStr(subStr, sSize, maxSubW), boxX + 6, top - 47, sSize, 'F1', [0.3, 0.3, 0.35]);
+    }
+    d.y = top - 64;
   };
 }
 function sigBlock(entity, id, extraRole) { const s = signatureFor(entity, id); if (s) return [{ name: s.user_full_name, role: s.user_role_name || s.user_role, registry: s.user_registry, meaning: s.meaning, when: spDateTime(s.signed_at) + ' (UTC-3) · via ' + (s.auth_method === 'pin' ? 'PIN' : 'senha'), hash: s.content_sha256 }]; return [{ name: '________________________________', role: extraRole || 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]; }
@@ -6587,14 +6688,14 @@ function documentPDF(doc, watermark, version) {
       if (it.kind === 'heading') d.heading(it.text, it.level === 1 ? 10.5 : 9.5);
       else if (it.kind === 'table') {
         if (it.title) d.heading(it.title, 9.5);
-        if (it.header) d.table(it.header.map((label) => ({ label: String(label || '').replace(/\s+/g, ' '), w: 1 })), it.rows.slice(0, 60).map((r) => r.map(cellPdf)), { size: 7.5, zebra: true });
+        if (it.header) d.table(pdfAutoColumns(it.header, it.rows), it.rows.slice(0, 60).map((r) => r.map(cellPdf)), { size: 7.5, zebra: true });
         else it.rows.forEach((r) => d.text(r.filter(Boolean).join('  |  '), { size: 8.5, gap: 2 }));
       }
       else if (it.kind === 'note') d.text(it.text, { size: 8.5, gap: 4 });
       else if (it.kind === 'ref') d.text('• ' + it.text, { size: 9, gap: 1 });
       else d.text(it.text, { size: 9, gap: 3 });
     });
-  } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table((b.rows[0] || []).map((_, i) => ({ label: String(b.rows[0][i] || ''), w: 1 })), b.rows.slice(1, 40), { size: 7.5 }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
+  } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table(pdfAutoColumns(b.rows[0] || [], b.rows.slice(1, 40)), b.rows.slice(1, 40), { size: 7.5, zebra: true }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
   d.heading('Aprovação'); const vs = v.approval_signature_id ? by(DB.state.electronic_signatures, v.approval_signature_id) : null; d.signatures(vs ? [{ name: vs.user_full_name, role: vs.user_role_name || vs.user_role, registry: vs.user_registry, meaning: vs.meaning, when: spDateTime(vs.signed_at) + ' (UTC-3) · via ' + (vs.auth_method === 'pin' ? 'PIN' : 'senha'), hash: vs.content_sha256 }] : [{ name: '________________________________', role: 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]); return d.build();
 }
 

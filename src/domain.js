@@ -129,14 +129,14 @@ function documentPDF(doc, watermark, version) {
       if (it.kind === 'heading') d.heading(it.text, it.level === 1 ? 10.5 : 9.5);
       else if (it.kind === 'table') {
         if (it.title) d.heading(it.title, 9.5);
-        if (it.header) d.table(it.header.map((label) => ({ label: String(label || '').replace(/\s+/g, ' '), w: 1 })), it.rows.slice(0, 60).map((r) => r.map(cellPdf)), { size: 7.5, zebra: true });
+        if (it.header) d.table(pdfAutoColumns(it.header, it.rows), it.rows.slice(0, 60).map((r) => r.map(cellPdf)), { size: 7.5, zebra: true });
         else it.rows.forEach((r) => d.text(r.filter(Boolean).join('  |  '), { size: 8.5, gap: 2 }));
       }
       else if (it.kind === 'note') d.text(it.text, { size: 8.5, gap: 4 });
       else if (it.kind === 'ref') d.text('• ' + it.text, { size: 9, gap: 1 });
       else d.text(it.text, { size: 9, gap: 3 });
     });
-  } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table((b.rows[0] || []).map((_, i) => ({ label: String(b.rows[0][i] || ''), w: 1 })), b.rows.slice(1, 40), { size: 7.5 }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
+  } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table(pdfAutoColumns(b.rows[0] || [], b.rows.slice(1, 40)), b.rows.slice(1, 40), { size: 7.5, zebra: true }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
   d.heading('Aprovação'); const vs = v.approval_signature_id ? by(DB.state.electronic_signatures, v.approval_signature_id) : null; d.signatures(vs ? [{ name: vs.user_full_name, role: vs.user_role_name || vs.user_role, registry: vs.user_registry, meaning: vs.meaning, when: spDateTime(vs.signed_at) + ' (UTC-3) · via ' + (vs.auth_method === 'pin' ? 'PIN' : 'senha'), hash: vs.content_sha256 }] : [{ name: '________________________________', role: 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]); return d.build();
 }
 

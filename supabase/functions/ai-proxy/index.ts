@@ -17,7 +17,7 @@ const CORS: Record<string, string> = {
   'Access-Control-Max-Age': '86400'
 };
 
-const DEFAULT_BASE_URL = 'https://ws-3hv7d5looisysov1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
+const DEFAULT_BASE_URL = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
 const DEFAULT_MODEL = 'deepseek-v4.1-flash-1214';
 const MAX_PROMPT_CHARS = 400000; // ~100k tokens; documentos maiores devem ser divididos
 const UPSTREAM_TIMEOUT_MS = 115000;
