@@ -3444,6 +3444,7 @@ function migrateSettings(st) {
   if (s.ai.provider === 'cloud') s.ai.api_key = '';
   if (typeof RDC665 !== 'undefined') { try { RDC665.ensure(st); } catch (e) { console.error('Falha ao inicializar Conformidade RDC 665:', e); } }
   if (typeof MaterialFlow !== 'undefined') { try { MaterialFlow.ensure(st); } catch (e) { console.error('Falha ao inicializar recebimento de matéria-prima:', e); } }
+  if (typeof normalizeEquipmentPlans === 'function') { try { normalizeEquipmentPlans(st); } catch (e) { console.error('Falha ao normalizar planos de equipamento:', e); } }
   return st;
 }
 const S = () => DB.state.settings;
@@ -4884,7 +4885,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.4 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.5 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
@@ -6290,6 +6291,33 @@ function documentPDF(doc, watermark, version) {
 
 /* ---------- Equipamentos (RF-013 a RF-017, RN-005, RN-006) ---------- */
 const MAINT_ORDER = ['cleaning_daily', 'cleaning_weekly', 'oil_change_yearly', 'preventive', 'calibration', 'thermal_check', 'corrective', 'other'];
+/* Periodicidade padrão dos tipos conhecidos (POP-010 / RDC 665). Corretiva e tipos
+   personalizados são "por evento" (sem intervalo) por definição. */
+const MAINT_DEFAULT_INTERVAL = { cleaning_daily: 1, cleaning_weekly: 7, oil_change_yearly: 365, preventive: 180, calibration: 365, thermal_check: 30 };
+function defaultIntervalForMaintenance(type) { const n = Number(MAINT_DEFAULT_INTERVAL[type]); return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null; }
+/* Repara planos conhecidos que ficaram sem intervalo (ex.: cadastro manual antigo em que o
+   campo "Intervalo (dias)" foi salvo em branco). Idempotente: não altera planos já válidos. */
+function normalizeEquipmentPlans(st) {
+  if (!st || !Array.isArray(st.equipment_maintenance_plans)) return false;
+  let changed = false; const today = todayISO();
+  st.equipment_maintenance_plans.forEach((p) => {
+    if (!p || !p.maintenance_type) return;
+    if (p.maintenance_type === 'corrective') {
+      if (p.interval_days != null || p.next_due_at != null) { p.interval_days = null; p.next_due_at = null; changed = true; }
+      return;
+    }
+    const def = defaultIntervalForMaintenance(p.maintenance_type);
+    if (!def) return;
+    const cur = Number(p.interval_days);
+    if (!Number.isFinite(cur) || cur <= 0) {
+      p.interval_days = def; changed = true;
+      p.next_due_at = p.last_done_at ? addDays(String(p.last_done_at).slice(0, 10), def) : (p.next_due_at || today);
+    } else if (cur !== Math.trunc(cur)) {
+      p.interval_days = Math.max(1, Math.trunc(cur)); changed = true;
+    }
+  });
+  return changed;
+}
 const planLabel = (p) => p.label || MT_LABEL[p.maintenance_type] || p.maintenance_type;
 function allMaintenanceTypes() { const set = new Map(); DB.state.equipment_maintenance_plans.filter((p) => p.is_applicable !== false).forEach((p) => { if (p.maintenance_type === 'corrective') return; /* corretiva é por evento: não tem coluna na matriz de agendados, mas pode ser registrada a qualquer momento (ficha, QR e matriz de células) */ if (!set.has(p.maintenance_type)) set.set(p.maintenance_type, planLabel(p)); }); return [...set.entries()].sort((a, b) => (MAINT_ORDER.indexOf(a[0]) === -1 ? 99 : MAINT_ORDER.indexOf(a[0])) - (MAINT_ORDER.indexOf(b[0]) === -1 ? 99 : MAINT_ORDER.indexOf(b[0]))); }
 function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'na'; if (!plan.next_due_at) return 'pend'; const d = daysBetween(todayISO(), plan.next_due_at); if (d < 0) return 'late'; if (!plan.last_done_at) return 'pend'; if (d <= (S().due_soon_days || 15)) return 'warn'; return 'ok'; }
@@ -6320,7 +6348,11 @@ function nextOSNumber() {
 async function registerMaintenance({ equipment, maintenance_type, executed_date, executed_time, result_status, measured_value, os_number, notes, certificate, signature, routine_execution_id, form_submission_id }) {
   const s = DB.state; const eq = typeof equipment === 'string' ? s.equipment.find((e) => e.id === equipment) : equipment; if (!eq) throw new AppError('Equipamento não encontrado.');
   const plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === maintenance_type); if (!plan) throw new AppError(`Plano "${MT_LABEL[maintenance_type] || maintenance_type}" não configurado para ${eq.tag_code}.`);
-  if ((maintenance_type === 'preventive' || maintenance_type === 'corrective') && !certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
+  const defInterval = defaultIntervalForMaintenance(plan.maintenance_type);
+  if (defInterval && !(Number(plan.interval_days) > 0)) plan.interval_days = defInterval;
+  if (maintenance_type === 'preventive' || maintenance_type === 'corrective') {
+    if (!certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
+  }
   const finalOS = String(os_number || '').trim() || ((maintenance_type === 'preventive' || maintenance_type === 'corrective') ? nextOSNumber() : '');
   let alert = null;
   await DB.tx(() => {
@@ -6328,6 +6360,7 @@ async function registerMaintenance({ equipment, maintenance_type, executed_date,
     s.equipment_maintenance_logs.push(log);
     const before = { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }; // RN-005: apenas este plano é recalculado; nada é sobrescrito
     if (!plan.last_done_at || plan.last_done_at < executed_date) { plan.last_done_at = executed_date; plan.next_due_at = plan.interval_days ? addDays(executed_date, plan.interval_days) : null; }
+    else if (plan.last_done_at === executed_date && plan.interval_days && !plan.next_due_at) { plan.next_due_at = addDays(plan.last_done_at, plan.interval_days); }
     audit('create', 'equipment_maintenance_logs', log.id, null, { type: maintenance_type, date: executed_date, value: log.measured_value, os: log.os_number }, `Registro de ${planLabel(plan)} — ${eq.tag_code}`);
     audit('update', 'equipment_maintenance_plans', plan.id, before, { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }, `Próxima data recalculada para ${eq.tag_code}`);
     const range = plan.acceptable_range_json; if (range && log.measured_value != null && (log.measured_value < range.min || log.measured_value > range.max)) alert = { kind: 'range', log, range, value: log.measured_value };
@@ -8915,6 +8948,8 @@ async function submitPublicQRValidation(payload) {
     s.equipment_maintenance_plans.push(plan);
   }
   if (!plan) throw new AppError('Tipo de manutenção não encontrado para este equipamento.');
+  const defInterval = typeof defaultIntervalForMaintenance === 'function' ? defaultIntervalForMaintenance(plan.maintenance_type) : null;
+  if (defInterval && !(Number(plan.interval_days) > 0)) plan.interval_days = defInterval;
   const log = {
     id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type: payload.maintenance_type,
     executed_at: `${payload.executed_date}T${payload.executed_time || '10:00:00'}-03:00`,
@@ -8929,6 +8964,8 @@ async function submitPublicQRValidation(payload) {
     if (!plan.last_done_at || plan.last_done_at < payload.executed_date) {
       plan.last_done_at = payload.executed_date;
       plan.next_due_at = plan.interval_days ? addDays(payload.executed_date, plan.interval_days) : null;
+    } else if (plan.last_done_at === payload.executed_date && plan.interval_days && !plan.next_due_at) {
+      plan.next_due_at = addDays(plan.last_done_at, plan.interval_days);
     }
     s.audit_logs.push({ id: uid(), action: 'create', entity_name: 'equipment_maintenance_logs', entity_id: log.id, actor_name: payload.operator_name + ' (QR)', sp_time: nowUTC(), summary: `Validação via QR: ${planLabel(plan)} — ${eq.tag_code}` });
   });
@@ -10231,20 +10268,41 @@ const EQ_STATUS = ['Ativo', 'Em Manutenção', 'Interditado', 'Inativo'];
 function equipmentForm(eq) {
   require('equipamentos', eq ? 'E' : 'C', eq ? 'Editar equipamento' : 'Novo equipamento'); const s = DB.state;
   const plans = eq ? s.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id) : [];
-  const planRow = (p) => `<div class="row plan-row" style="gap:6px"><select data-p="type" style="max-width:230px">${Object.entries(MT_LABEL).map(([k, l]) => `<option value="${k}" ${p && p.maintenance_type === k ? 'selected' : ''}>${l}</option>`).join('')}<option value="custom" ${p && !MT_LABEL[p.maintenance_type] ? 'selected' : ''}>Outro (personalizado)…</option></select><input data-p="label" placeholder="Rótulo" style="max-width:120px" value="${escAttr(p ? (p.label || '') : '')}"><input data-p="interval" type="number" placeholder="Intervalo (dias)" style="max-width:110px" value="${p ? p.interval_days || '' : ''}"><input data-p="min" type="number" placeholder="mín" style="max-width:70px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.min : ''}"><input data-p="max" type="number" placeholder="máx" style="max-width:70px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.max : ''}"><input data-p="unit" placeholder="un." style="max-width:50px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.unit : '°C'}"><label class="chk"><input type="checkbox" data-p="na" ${p && p.is_applicable === false ? 'checked' : ''}> N/A</label><button class="icon-btn" data-del>✕</button></div>`;
+  const planRow = (p) => {
+    const sel = p ? (MT_LABEL[p.maintenance_type] ? p.maintenance_type : 'custom') : Object.keys(MT_LABEL)[0];
+    const defIv = defaultIntervalForMaintenance(sel) || '';
+    const ivVal = p ? (p.interval_days || defIv) : defIv;
+    const lblVal = p ? (p.label || (MT_LABEL[p.maintenance_type] || '')) : (MT_LABEL[sel] || '');
+    return `<div class="row plan-row" style="gap:6px"><select data-p="type" data-prev="${sel}" style="max-width:230px">${Object.entries(MT_LABEL).map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${l}</option>`).join('')}<option value="custom" ${sel === 'custom' ? 'selected' : ''}>Outro (personalizado)…</option></select><input data-p="label" placeholder="Rótulo" style="max-width:120px" value="${escAttr(lblVal)}"><input data-p="interval" type="number" min="1" placeholder="Intervalo (dias)" style="max-width:110px" value="${ivVal}"><input data-p="min" type="number" placeholder="mín" style="max-width:70px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.min : ''}"><input data-p="max" type="number" placeholder="máx" style="max-width:70px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.max : ''}"><input data-p="unit" placeholder="un." style="max-width:50px" value="${p && p.acceptable_range_json ? p.acceptable_range_json.unit : '°C'}"><label class="chk"><input type="checkbox" data-p="na" ${p && p.is_applicable === false ? 'checked' : ''}> N/A</label><button class="icon-btn" data-del>✕</button></div>`;
+  };
   const m = modal({ title: eq ? `Editar ${eq.tag_code}` : 'Novo equipamento', size: 'lg', body: `<div class="form-grid">${field('TAG (única, ex.: OV.004)', inp('tag', `value="${escAttr(eq ? eq.tag_code : '')}"`))}${field('Nome', inp('name', `value="${escAttr(eq ? eq.name : '')}"`))}${field('Categoria', `<select name="category">${['Máquina de Costura', 'Equipamento Auxiliar Crítico', 'Instrumento de Medição', 'Equipamento Auxiliar', 'Móvel / Utensílio'].map((c) => `<option ${eq && eq.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select>`)}${field('Setor', inp('department', `value="${escAttr(eq ? eq.department : '')}"`))}${field('Marca / Modelo', inp('brand', `value="${escAttr(eq ? eq.brand_model : '')}"`))}${field('Número de série', inp('serial', `value="${escAttr(eq ? eq.serial_number : '')}"`))}${field('Status', `<select name="status">${EQ_STATUS.map((x) => `<option ${eq && eq.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}${field('Parâmetro crítico: mín.', `<input type="number" name="tmin" value="${eq && eq.critical_params_json?.temp_min != null ? eq.critical_params_json.temp_min : ''}">`)}${field('máx.', `<input type="number" name="tmax" value="${eq && eq.critical_params_json?.temp_max != null ? eq.critical_params_json.temp_max : ''}">`)}${field('unidade', `<input type="text" name="tunit" value="${eq && eq.critical_params_json?.unit ? eq.critical_params_json.unit : '°C'}" style="max-width:80px">`)}</div>
     <label class="fld mt8">Observação técnica<input name="notes" value="${escAttr(eq ? eq.notes : '')}"></label>
     <h4 class="mt12">Tipos de manutenção/verificação independentes (cada um com sua periodicidade)</h4><div id="plans">${plans.map(planRow).join('')}</div><button class="btn sm" id="add-plan">＋ Adicionar tipo</button><div class="field-err" id="eq-err"></div>`,
     foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Salvar</button>`, onMount: (b, close) => {
       b.querySelector('#add-plan').onclick = () => { b.querySelector('#plans').insertAdjacentHTML('beforeend', planRow(null)); bind(); };
-      const bind = () => b.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => x.closest('.plan-row').remove())); bind();
+      const bind = () => {
+        b.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => x.closest('.plan-row').remove()));
+        b.querySelectorAll('.plan-row [data-p=type]').forEach((sel) => {
+          if (sel.dataset.bound) return; sel.dataset.bound = '1';
+          sel.onchange = () => {
+            const row = sel.closest('.plan-row'); const prev = sel.dataset.prev || '';
+            const iv = row.querySelector('[data-p=interval]'); const lbl = row.querySelector('[data-p=label]');
+            const def = defaultIntervalForMaintenance(sel.value); const prevDef = defaultIntervalForMaintenance(prev); const curIv = iv.value.trim();
+            if (sel.value === 'corrective') iv.value = '';
+            else if (def && (!curIv || (prevDef && Number(curIv) === prevDef))) iv.value = def;
+            const curLbl = lbl.value.trim();
+            if (curLbl === '' || curLbl === (MT_LABEL[prev] || '')) lbl.value = MT_LABEL[sel.value] || '';
+            sel.dataset.prev = sel.value;
+          };
+        });
+      }; bind();
       b.parentElement.querySelector('[data-a=c]').onclick = close;
       b.parentElement.querySelector('[data-a=ok]').onclick = async () => {
         try { const v = (n) => b.querySelector(`[name=${n}]`).value.trim(); const tag = v('tag').toUpperCase(); if (!/^[A-Z0-9.\-]{2,12}$/.test(tag)) throw new AppError('TAG inválida (letras, números, ponto). Ex.: OV.004'); if (!v('name')) throw new AppError('Informe o nome.');
           if (!eq && s.equipment.some((e) => e.tag_code === tag)) throw new AppError(`TAG ${tag} já cadastrada (única).`);
-          const rows = [...b.querySelectorAll('.plan-row')].map((r) => { const g = (k) => r.querySelector(`[data-p=${k}]`).value.trim(); let type = g('type'); if (type === 'custom') type = 'custom_' + normKey(g('label') || 'tipo').replace(/\s+/g, '_').slice(0, 20); return { maintenance_type: type, label: g('label') || undefined, interval_days: g('interval') ? +g('interval') : null, range: g('min') && g('max') ? { min: +g('min'), max: +g('max'), unit: g('unit') || '°C' } : null, na: r.querySelector('[data-p=na]').checked }; });
+          const rows = [...b.querySelectorAll('.plan-row')].map((r) => { const g = (k) => r.querySelector(`[data-p=${k}]`).value.trim(); let type = g('type'); if (type === 'custom') type = 'custom_' + normKey(g('label') || 'tipo').replace(/\s+/g, '_').slice(0, 20); let iv = g('interval') && +g('interval') > 0 ? Math.trunc(+g('interval')) : null; if (type === 'corrective') iv = null; else { const def = defaultIntervalForMaintenance(type); if (def && !iv) iv = def; } return { maintenance_type: type, label: g('label') || undefined, interval_days: iv, range: g('min') && g('max') ? { min: +g('min'), max: +g('max'), unit: g('unit') || '°C' } : null, na: r.querySelector('[data-p=na]').checked }; });
           await DB.tx(() => { const st = s; const e = eq || { id: uid(), qr_token: randomHex(10), created_at: nowUTC(), is_active: true }; Object.assign(e, { tag_code: tag, name: v('name'), category: v('category'), department: v('department'), brand_model: v('brand'), serial_number: v('serial'), status: v('status'), critical_params_json: v('tmin') && v('tmax') ? { temp_min: +v('tmin'), temp_max: +v('tmax'), unit: v('tunit') || '°C' } : ({}), notes: v('notes') }); if (!eq) st.equipment.push(e);
-            rows.forEach((r) => { let pl = st.equipment_maintenance_plans.find((p) => p.equipment_id === e.id && p.maintenance_type === r.maintenance_type); if (pl) { pl.interval_days = r.interval_days; pl.acceptable_range_json = r.range; pl.is_applicable = !r.na; if (pl.label) pl.label = r.label || pl.label; if (!pl.next_due_at && pl.interval_days) pl.next_due_at = todayISO(); } else { pl = { id: uid(), equipment_id: e.id, maintenance_type: r.maintenance_type, label: r.label || MT_LABEL[r.maintenance_type] || r.maintenance_type, interval_days: r.interval_days, is_applicable: !r.na, acceptable_range_json: r.range, last_done_at: null, next_due_at: r.interval_days ? todayISO() : null, source_version_id: null, created_at: nowUTC() }; st.equipment_maintenance_plans.push(pl); } });
+            rows.forEach((r) => { let pl = st.equipment_maintenance_plans.find((p) => p.equipment_id === e.id && p.maintenance_type === r.maintenance_type); if (pl) { const oldIv = pl.interval_days; pl.interval_days = r.interval_days; pl.acceptable_range_json = r.range; pl.is_applicable = !r.na; if (pl.label) pl.label = r.label || pl.label; if (pl.interval_days !== oldIv || (!pl.next_due_at && pl.interval_days)) { pl.next_due_at = pl.interval_days ? (pl.last_done_at ? addDays(String(pl.last_done_at).slice(0, 10), pl.interval_days) : todayISO()) : null; } } else { pl = { id: uid(), equipment_id: e.id, maintenance_type: r.maintenance_type, label: r.label || MT_LABEL[r.maintenance_type] || r.maintenance_type, interval_days: r.interval_days, is_applicable: !r.na, acceptable_range_json: r.range, last_done_at: null, next_due_at: r.interval_days ? todayISO() : null, source_version_id: null, created_at: nowUTC() }; st.equipment_maintenance_plans.push(pl); } });
             audit(eq ? 'update' : 'create', 'equipment', e.id, null, { tag, name: e.name }, eq ? 'Equipamento editado' : 'Equipamento cadastrado'); if (eq && e.critical_params_json?.temp_min) { const pl = st.equipment_maintenance_plans.find((p) => p.equipment_id === e.id && p.maintenance_type === 'thermal_check'); if (pl) pl.acceptable_range_json = e.critical_params_json; } });
           close(); toast('Equipamento salvo.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } };
     } });
@@ -11268,7 +11326,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.4 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.5 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

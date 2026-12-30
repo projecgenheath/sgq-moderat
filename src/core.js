@@ -149,6 +149,7 @@ function migrateSettings(st) {
   if (s.ai.provider === 'cloud') s.ai.api_key = '';
   if (typeof RDC665 !== 'undefined') { try { RDC665.ensure(st); } catch (e) { console.error('Falha ao inicializar Conformidade RDC 665:', e); } }
   if (typeof MaterialFlow !== 'undefined') { try { MaterialFlow.ensure(st); } catch (e) { console.error('Falha ao inicializar recebimento de matéria-prima:', e); } }
+  if (typeof normalizeEquipmentPlans === 'function') { try { normalizeEquipmentPlans(st); } catch (e) { console.error('Falha ao normalizar planos de equipamento:', e); } }
   return st;
 }
 const S = () => DB.state.settings;

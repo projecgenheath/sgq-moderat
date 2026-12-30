@@ -96,6 +96,7 @@ node scripts/test_rotinas.mjs      # v2.6.1: execução de rotinas — resultado
 node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persistente, contraste ≥4,5:1, exceções papel branco, guarda de viewport (site para computador) e build
 node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas abertas; filtro Situação para histórico; executar remove da lista padrão; persistência
 node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validação via QR Code rolável no celular (body público, classes e saída no boot/login/shell)
+node scripts/test_equipment_intervals.mjs  # v2.6.5: periodicidade padrão dos planos de equipamento, reparo de planos sem intervalo (MAQ3P4), próxima data/status e fallback no SQL público do QR
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -571,6 +572,36 @@ A v2.6.3 (Agenda limpa) e as anteriores foram preservadas.
   entrada em `renderPublicQR` antes de montar o conteúdo, o bundle idêntico e a documentação. A versão exibida
   passa a ser **v2.6.4**.
 
+## 3.21) 🛠️ Periodicidade dos planos de equipamento e reparo do MAQ3P4 (v2.6.5)
+
+Correção do relato do Alisson na ficha **MAQ3P4 — Máquina 3 Pontos**: dois registros de **Limpeza Diária**
+apareciam no histórico via QR Code, mas os planos **Limpeza Diária**, **Limpeza Semanal** e **Troca de Óleo Anual**
+mostravam periodicidade **“por evento”**, **Próxima prevista —** e status **“por evento”**, como se o registro não
+tivesse sido computado. A v2.6.4 (rolagem pública do QR) e as anteriores foram preservadas.
+
+- **Causa confirmada no estado real da nuvem:** o equipamento `MAQ3P4` foi cadastrado manualmente em 30/12/2026 e
+  os três planos ficaram com `interval_days = null` (o formulário manual permite adicionar o tipo e salvar com o
+  campo “Intervalo (dias)” em branco). O QR gravou os dois registros no histórico e atualizou `last_done_at`, mas o
+  cálculo de `next_due_at`/status só ocorre quando há intervalo; os demais equipamentos criados por CSV/seed estavam
+  corretos.
+- **Correção no app:** `MAINT_DEFAULT_INTERVAL`/`defaultIntervalForMaintenance()` definem a periodicidade padrão
+  dos tipos conhecidos (limpeza diária = 1, semanal = 7, troca de óleo anual = 365, preventiva = 180, calibração = 365,
+  verificação térmica = 30 dias; corretiva e tipos personalizados continuam “por evento”). `normalizeEquipmentPlans()`
+  roda em `migrateSettings()` e repara planos conhecidos sem intervalo, recalculando `next_due_at` a partir de
+  `last_done_at` (ou hoje, se nunca executado), de forma idempotente. O formulário de equipamento pré-preenche o
+  intervalo e o rótulo padrão, troca o intervalo ao mudar o tipo e salva com fallback seguro; `registerMaintenance()`
+  e `submitPublicQRValidation()` também se protegem contra plano legado sem intervalo e preenchem a próxima data
+  mesmo em registro repetido no mesmo dia.
+- **Correção no servidor/QR público:** `sql/qr-public-validation.sql` (`submit_equipment_qr_log`) aplica os mesmos
+  padrões quando um plano conhecido chega sem intervalo e recalcula `next_due_at`; o estado do workspace `moderat` foi
+  reparado com backup prévio (apenas os três planos do `MAQ3P4` estavam sem intervalo entre os tipos conhecidos).
+- **Arquivos:** `src/domain.js` (padrões, normalização, registro robusto), `src/core.js` (migração),
+  `src/page_equip.js` (formulário), `src/page_meudia.js` (validação local), `sql/qr-public-validation.sql`,
+  `scripts/test_equipment_intervals.mjs` (novo, 10 testes), `src/ui.js`/`src/app.js` (versão v2.6.5).
+- **Testes:** `node scripts/test_equipment_intervals.mjs` cobre padrões, reparo do MAQ3P4, idempotência, corretiva e
+  personalizado, registro legado, registro repetido no mesmo dia, equipamento novo/seed, formulário, SQL público,
+  build e documentação. A versão exibida passa a ser **v2.6.5**.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -697,6 +728,12 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   conferida ainda em **Chrome real headless** em viewport de celular (390×844), medindo `scrollHeight` e o
   deslocamento da janela até o botão **Validar e registrar**; os testes Python/Playwright/PostgreSQL seguem
   sem execução neste ambiente, e **Samsung Internet em aparelho físico não foi testado**.
+- Na rodada v2.6.5 (periodicidade dos planos de equipamento / reparo do MAQ3P4) a suíte Node inteira foi
+  executada (15 arquivos, todos verdes, incluindo o novo `scripts/test_equipment_intervals.mjs`). O reparo foi
+  conferido em **Chrome real headless** (390×844, fixture local do MAQ3P4): 11/11 verificações (migração, ficha,
+  página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
+  (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
+  pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

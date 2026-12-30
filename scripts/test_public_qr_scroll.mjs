@@ -71,12 +71,12 @@ test('Page Meu Dia: renderPublicQR entra no modo público antes de substituir o 
   before(meudia, 'enterPublicQRMode()', 'document.body.innerHTML =', 'classes públicas devem ser aplicadas antes do conteúdo');
   has(meudia, "document.documentElement.classList.add('sgq-public-root')", 'fallback sem ui.js ausente');
 });
-test('Build: index.html e SGQ-Moderat.html idênticos, com as regras/funções e versão v2.6.4', () => {
+test('Build: index.html e SGQ-Moderat.html idênticos, com as regras/funções e versão v2.6.5', () => {
   if (idx !== bundle) throw new Error('index.html e SGQ-Moderat.html divergem — rode o build');
   if (statSync(join(root, 'index.html')).size !== statSync(join(root, 'SGQ-Moderat.html')).size) throw new Error('tamanhos diferentes');
-  for (const k of ['sgq-public-root', 'body.sgq-public', 'enterPublicQRMode', 'exitPublicQRMode', 'overflow-y:visible!important;overflow-x:clip!important', 'v2.6.4 · ALCOA+', 'v2.6.4 · ambiente']) has(bundle, k, 'token ausente no bundle');
+  for (const k of ['sgq-public-root', 'body.sgq-public', 'enterPublicQRMode', 'exitPublicQRMode', 'overflow-y:visible!important;overflow-x:clip!important', 'v2.6.5 · ALCOA+', 'v2.6.5 · ambiente']) has(bundle, k, 'token ausente no bundle');
 });
-test('Documentação: README/ASSUMPTIONS/plano de testes registram a v2.6.4', () => {
+test('Documentação: README/ASSUMPTIONS/plano de testes registram a v2.6.4 e a v2.6.5', () => {
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');
   has(readme, '3.20'); has(readme, 'v2.6.4'); has(readme, 'test_public_qr_scroll.mjs');
   has(assump, 'v2.6.4'); has(assump, 'G24'); has(assump, 'test_public_qr_scroll.mjs');

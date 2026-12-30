@@ -127,6 +127,33 @@ function documentPDF(doc, watermark, version) {
 
 /* ---------- Equipamentos (RF-013 a RF-017, RN-005, RN-006) ---------- */
 const MAINT_ORDER = ['cleaning_daily', 'cleaning_weekly', 'oil_change_yearly', 'preventive', 'calibration', 'thermal_check', 'corrective', 'other'];
+/* Periodicidade padrão dos tipos conhecidos (POP-010 / RDC 665). Corretiva e tipos
+   personalizados são "por evento" (sem intervalo) por definição. */
+const MAINT_DEFAULT_INTERVAL = { cleaning_daily: 1, cleaning_weekly: 7, oil_change_yearly: 365, preventive: 180, calibration: 365, thermal_check: 30 };
+function defaultIntervalForMaintenance(type) { const n = Number(MAINT_DEFAULT_INTERVAL[type]); return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null; }
+/* Repara planos conhecidos que ficaram sem intervalo (ex.: cadastro manual antigo em que o
+   campo "Intervalo (dias)" foi salvo em branco). Idempotente: não altera planos já válidos. */
+function normalizeEquipmentPlans(st) {
+  if (!st || !Array.isArray(st.equipment_maintenance_plans)) return false;
+  let changed = false; const today = todayISO();
+  st.equipment_maintenance_plans.forEach((p) => {
+    if (!p || !p.maintenance_type) return;
+    if (p.maintenance_type === 'corrective') {
+      if (p.interval_days != null || p.next_due_at != null) { p.interval_days = null; p.next_due_at = null; changed = true; }
+      return;
+    }
+    const def = defaultIntervalForMaintenance(p.maintenance_type);
+    if (!def) return;
+    const cur = Number(p.interval_days);
+    if (!Number.isFinite(cur) || cur <= 0) {
+      p.interval_days = def; changed = true;
+      p.next_due_at = p.last_done_at ? addDays(String(p.last_done_at).slice(0, 10), def) : (p.next_due_at || today);
+    } else if (cur !== Math.trunc(cur)) {
+      p.interval_days = Math.max(1, Math.trunc(cur)); changed = true;
+    }
+  });
+  return changed;
+}
 const planLabel = (p) => p.label || MT_LABEL[p.maintenance_type] || p.maintenance_type;
 function allMaintenanceTypes() { const set = new Map(); DB.state.equipment_maintenance_plans.filter((p) => p.is_applicable !== false).forEach((p) => { if (p.maintenance_type === 'corrective') return; /* corretiva é por evento: não tem coluna na matriz de agendados, mas pode ser registrada a qualquer momento (ficha, QR e matriz de células) */ if (!set.has(p.maintenance_type)) set.set(p.maintenance_type, planLabel(p)); }); return [...set.entries()].sort((a, b) => (MAINT_ORDER.indexOf(a[0]) === -1 ? 99 : MAINT_ORDER.indexOf(a[0])) - (MAINT_ORDER.indexOf(b[0]) === -1 ? 99 : MAINT_ORDER.indexOf(b[0]))); }
 function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'na'; if (!plan.next_due_at) return 'pend'; const d = daysBetween(todayISO(), plan.next_due_at); if (d < 0) return 'late'; if (!plan.last_done_at) return 'pend'; if (d <= (S().due_soon_days || 15)) return 'warn'; return 'ok'; }
@@ -157,7 +184,11 @@ function nextOSNumber() {
 async function registerMaintenance({ equipment, maintenance_type, executed_date, executed_time, result_status, measured_value, os_number, notes, certificate, signature, routine_execution_id, form_submission_id }) {
   const s = DB.state; const eq = typeof equipment === 'string' ? s.equipment.find((e) => e.id === equipment) : equipment; if (!eq) throw new AppError('Equipamento não encontrado.');
   const plan = s.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === maintenance_type); if (!plan) throw new AppError(`Plano "${MT_LABEL[maintenance_type] || maintenance_type}" não configurado para ${eq.tag_code}.`);
-  if ((maintenance_type === 'preventive' || maintenance_type === 'corrective') && !certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
+  const defInterval = defaultIntervalForMaintenance(plan.maintenance_type);
+  if (defInterval && !(Number(plan.interval_days) > 0)) plan.interval_days = defInterval;
+  if (maintenance_type === 'preventive' || maintenance_type === 'corrective') {
+    if (!certificate) throw new AppError('Anexe o certificado de execução: obrigatório para manutenção preventiva/corretiva (autorização de funcionamento do equipamento).');
+  }
   const finalOS = String(os_number || '').trim() || ((maintenance_type === 'preventive' || maintenance_type === 'corrective') ? nextOSNumber() : '');
   let alert = null;
   await DB.tx(() => {
@@ -165,6 +196,7 @@ async function registerMaintenance({ equipment, maintenance_type, executed_date,
     s.equipment_maintenance_logs.push(log);
     const before = { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }; // RN-005: apenas este plano é recalculado; nada é sobrescrito
     if (!plan.last_done_at || plan.last_done_at < executed_date) { plan.last_done_at = executed_date; plan.next_due_at = plan.interval_days ? addDays(executed_date, plan.interval_days) : null; }
+    else if (plan.last_done_at === executed_date && plan.interval_days && !plan.next_due_at) { plan.next_due_at = addDays(plan.last_done_at, plan.interval_days); }
     audit('create', 'equipment_maintenance_logs', log.id, null, { type: maintenance_type, date: executed_date, value: log.measured_value, os: log.os_number }, `Registro de ${planLabel(plan)} — ${eq.tag_code}`);
     audit('update', 'equipment_maintenance_plans', plan.id, before, { last_done_at: plan.last_done_at, next_due_at: plan.next_due_at }, `Próxima data recalculada para ${eq.tag_code}`);
     const range = plan.acceptable_range_json; if (range && log.measured_value != null && (log.measured_value < range.min || log.measured_value > range.max)) alert = { kind: 'range', log, range, value: log.measured_value };

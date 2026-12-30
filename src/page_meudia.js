@@ -166,6 +166,8 @@ async function submitPublicQRValidation(payload) {
     s.equipment_maintenance_plans.push(plan);
   }
   if (!plan) throw new AppError('Tipo de manutenção não encontrado para este equipamento.');
+  const defInterval = typeof defaultIntervalForMaintenance === 'function' ? defaultIntervalForMaintenance(plan.maintenance_type) : null;
+  if (defInterval && !(Number(plan.interval_days) > 0)) plan.interval_days = defInterval;
   const log = {
     id: uid(), equipment_id: eq.id, plan_id: plan.id, maintenance_type: payload.maintenance_type,
     executed_at: `${payload.executed_date}T${payload.executed_time || '10:00:00'}-03:00`,
@@ -180,6 +182,8 @@ async function submitPublicQRValidation(payload) {
     if (!plan.last_done_at || plan.last_done_at < payload.executed_date) {
       plan.last_done_at = payload.executed_date;
       plan.next_due_at = plan.interval_days ? addDays(payload.executed_date, plan.interval_days) : null;
+    } else if (plan.last_done_at === payload.executed_date && plan.interval_days && !plan.next_due_at) {
+      plan.next_due_at = addDays(plan.last_done_at, plan.interval_days);
     }
     s.audit_logs.push({ id: uid(), action: 'create', entity_name: 'equipment_maintenance_logs', entity_id: log.id, actor_name: payload.operator_name + ' (QR)', sp_time: nowUTC(), summary: `Validação via QR: ${planLabel(plan)} — ${eq.tag_code}` });
   });

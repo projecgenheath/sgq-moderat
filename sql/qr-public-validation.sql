@@ -136,6 +136,23 @@ begin
       v_found_plan := true;
       v_target_plan_id := v_plan->>'id';
       v_target_interval := nullif(v_plan->>'interval_days', '')::int;
+      -- v2.6.5: se o plano conhecido ficou sem intervalo (cadastro manual antigo), aplica a
+      -- periodicidade padrão antes de calcular a próxima data (limpeza diária=1, semanal=7,
+      -- óleo anual=365, preventiva=180, calibração=365, verificação térmica=30).
+      if (v_target_interval is null or v_target_interval <= 0) then
+        v_target_interval := case p_maintenance_type
+          when 'cleaning_daily' then 1
+          when 'cleaning_weekly' then 7
+          when 'oil_change_yearly' then 365
+          when 'preventive' then 180
+          when 'calibration' then 365
+          when 'thermal_check' then 30
+          else null
+        end;
+        if v_target_interval is not null then
+          v_plan := jsonb_set(v_plan, '{interval_days}', to_jsonb(v_target_interval));
+        end if;
+      end if;
       v_target_last := v_plan->>'last_done_at';
       if v_target_last is null or v_target_last < v_date then
         v_plan := jsonb_set(v_plan, '{last_done_at}', to_jsonb(v_date));
@@ -144,7 +161,12 @@ begin
           v_plan := jsonb_set(v_plan, '{next_due_at}', to_jsonb(v_next_due));
         end if;
       else
-        v_next_due := v_plan->>'next_due_at';
+        if v_target_interval is not null and v_target_interval > 0 and (v_plan->>'next_due_at' is null or v_plan->>'next_due_at' = '') then
+          v_next_due := to_char((coalesce(v_target_last, v_date)::date + v_target_interval), 'YYYY-MM-DD');
+          v_plan := jsonb_set(v_plan, '{next_due_at}', to_jsonb(v_next_due));
+        else
+          v_next_due := v_plan->>'next_due_at';
+        end if;
       end if;
     end if;
     v_new_plans := v_new_plans || jsonb_build_array(v_plan);

@@ -553,7 +553,64 @@ rola até o botão. Resultado do harness temporário (não versionado): **20/20 
 `test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 ·
 `test_local` OK · `test_realtime` 14/14. **14 arquivos, todos verdes.**
 
+## Periodicidade dos planos de equipamento e reparo do MAQ3P4 (v2.6.5) — 30/12/2026
+
+Correção do relato do Alisson na ficha **MAQ3P4 — Máquina 3 Pontos**: os registros de **Limpeza Diária** via QR
+Code apareciam no histórico, mas os três planos do equipamento estavam com `interval_days = null` (cadastro
+manual com o campo “Intervalo (dias)” em branco), exibindo **“por evento”**, **“Próxima prevista —”** e status
+**“por evento”**. A migração passa a aplicar a periodicidade padrão dos tipos conhecidos e a recalcular a próxima
+data/status; o formulário e o SQL público do QR ganharam o mesmo fallback.
+
+### 1) Regressão automatizada — `node scripts/test_equipment_intervals.mjs` (10 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| Padrões | `MAINT_DEFAULT_INTERVAL` e `defaultIntervalForMaintenance()`: diária=1, semanal=7, óleo=365, preventiva=180, calibração=365, térmica=30; corretiva/personalizado sem padrão. | PASS |
+| MAQ3P4 | Estado com os três planos sem intervalo: migração aplica 1/7/365, recalcula `next_due_at` (diária a partir de `last_done_at`; semanal/óleo hoje) e status (`warn`/`pend`/`pend`). | PASS |
+| Idempotência | Segunda migração não altera planos/datas. | PASS |
+| Exceções | Corretiva permanece por evento (inclusive se tiver intervalo legado); `custom_*` permanece sem intervalo. | PASS |
+| Registro | `registerMaintenance` corrige plano legado sem intervalo, preenche `next_due_at` em registro repetido no mesmo dia e grava histórico append-only. | PASS |
+| Novo equipamento | `makeEquipment` (seed/CSV) mantém 1/7/365/180 e a matriz calcula próxima data/status. | PASS |
+| Formulário | Pré-preenchimento de intervalo/rótulo, troca automática ao mudar o tipo, fallback no salvamento e recálculo ao alterar intervalo existente. | PASS |
+| Boot/SQL público | `migrateSettings` chama `normalizeEquipmentPlans`; `sql/qr-public-validation.sql` contém os mesmos padrões e atualização de `interval_days`/`next_due_at`. | PASS |
+| Bundle | `index.html` e `SGQ-Moderat.html` idênticos, com funções e versão v2.6.5. | PASS |
+
+### 2) Verificação do estado real da nuvem e correção aplicada
+
+O snapshot `app_state` do workspace `moderat` (API administrativa, sem exposição de segredos) mostrava 28
+equipamentos, 85 planos e 21 registros; entre os tipos conhecidos, somente os três planos do `MAQ3P4` estavam sem
+intervalo (limpeza diária/semanal/óleo anual, criados em 30/12/2026 17:18 UTC). Os dois registros de Limpeza
+Diária via QR (30/12/2026) já estavam no histórico e `last_done_at` estava preenchido, mas `next_due_at` seguia nulo.
+Foi salvo backup do JSON antes do reparo; os três planos foram atualizados para `interval_days` 1/7/365 e
+`next_due_at` 31/12/2026 / 30/12/2026 / 30/12/2026 (limpeza diária com última execução em 30/12/2026; semanal e óleo
+nunca executados, próxima data inicial = hoje), e a função `submit_equipment_qr_log` foi atualizada no projeto.
+Os registros do histórico não foram alterados (o snapshot prévio tinha 22 registros, incluindo um novo registro
+via QR feito por Kayla às 18:14 UTC; o backup íntegro está em `sb_state_backup_v265.json` no diretório temporário
+de testes). Após a correção, a RPC pública `get_equipment_by_qr` devolveu: Limpeza Diária 1 dia / última 30/12/2026 /
+próxima 31/12/2026; Limpeza Semanal 7 dias / próxima 30/12/2026; Troca de Óleo Anual 365 dias / próxima 30/12/2026
+(planos nunca executados ficam com a data-base de hoje, como no seed/`newPlan`).
+
+### 2.1) E2E em Chrome real headless — 11/11 verificações
+Cenário com a fixture legada do MAQ3P4 (três planos conhecidos com `interval_days=null`) em viewport 390×844:
+migração no navegador aplica 1/7/365 e recalcula a próxima data; a ficha do equipamento não mostra “por evento”,
+mostra periodicidades em dias e as três próximas datas; o histórico via QR permanece; a página pública de QR mostra
+a situação sem “Próxima: —” (diária 31/12/2026 “Vence em breve”, semanal e óleo “Pendente”); o formulário de novo
+equipamento já nasce com Limpeza Diária/rótulo/intervalo 1, ao trocar para Semanal/Preventiva atualiza para 7/180
+e rótulo, corretiva fica sem intervalo, e ao salvar grava o plano com intervalo 1 e próxima data. Nenhum erro de
+página/console. Capturas em `shots/40-ficha-maq3p4-390.png` e `shots/41-qr-maq3p4-390.png`.
+
+### 3) Suíte Node completa na rodada v2.6.5 (30/12/2026)
+`test_equipment_intervals` 10/10 · `test_public_qr_scroll` 10/10 · `test_agenda_filtros` 13/13 · `test_theme`
+21/21 · `test_responsive` 24/24 · `test_rotinas` 17/17 · `test_material_flow` 16/16 · `test_rdc665` 17/17 ·
+`test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK ·
+`test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14. **15 arquivos, todos verdes.**
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.5 (30/12/2026):** a suíte Node inteira passou (15 arquivos, incluindo o novo
+  `test_equipment_intervals.mjs`). O reparo dos dados e a atualização da função SQL pública foram aplicados no
+  projeto Supabase real e conferidos pela API; a gravação de um novo registro via QR público não foi repetida para
+  não criar linhas artificiais no histórico do equipamento. Testes Python/Playwright/PostgreSQL seguem sem execução
+  neste ambiente.
 - **Rodada v2.6.4 (30/12/2026):** a suíte Node inteira passou (14 arquivos, incluindo o novo
   `test_public_qr_scroll.mjs`). A rolagem da página pública foi confirmada em **Chrome real headless**
   (390×844) por medição de `scrollHeight`/`scrollY` e pelo botão de salvar visível; **Samsung Internet em
