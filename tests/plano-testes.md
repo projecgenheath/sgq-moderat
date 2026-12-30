@@ -640,7 +640,45 @@ verificada pela API administrativa: 68 documentos (23 existentes preservados + 4
 45 formulários ativos, 81 referências RQ resolvidas, vínculos nulos de rotinas/obrigações preenchidos, baseline
 RDC 665 e demais coleções preservados; auditoria 813 → 984 logs (+171 append-only).
 
+## Correção do rótulo da RQ-038 e correção conservadora de typo (v2.6.7) — 30/12/2026
+
+O catálogo compartilhado corrigiu o rótulo do campo `requisito_violado` da **RQ-038**:
+`Requisito / procedimentoviolado` → `Requisito / procedimento violado`. O catálogo embutido (`src/rq_catalog.js`) e o
+bundle foram atualizados; `RQCatalog.ensure()` ganhou a lista `label_fixes` para corrigir templates existentes de forma
+conservadora (somente match exato do texto antigo), alterando apenas o `label` do campo no template ativo e na cópia da
+versão vigente, com uma única entrada de auditoria append-only e sem tocar em outros campos, submissões ou logs.
+
+### 1) Regressão automatizada — `node scripts/test_rq_catalog.mjs` (9 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| Catálogo | 45 códigos, 447 campos, chaves/tipos/opções/faixas válidos, orientações, modos rápidos, grade de RQ-022, tag de RQ-033 e rótulo corrigido da RQ-038. | PASS |
+| Criação | 45 documentos RQ ativos, 45 versões R00 e 45 formulários ativos vinculados; metadados/schema do catálogo; IDs determinísticos. | PASS |
+| Vínculos | Preenche apenas vínculos nulos de rotinas/obrigações ativas e referências abertas de RQ; trilha append-only. | PASS |
+| Idempotência | Segunda execução retorna tudo zerado (`changed=false`) e estado idêntico. | PASS |
+| Preservação | RQ-022 existente intacto; RQ-033 existente sem formulário recebe apenas o template ativo. | PASS |
+| Equipamento RQ-033 | Fallback ativo de Pós-Venda/Ajuste e ausência de vínculo sem correspondência. | PASS |
+| Typo RQ-038 | Match exato corrige só o label no template e na cópia da versão; outro campo e submissão intactos; 1 log append-only determinístico; segunda execução não altera nem audita; rótulo parecido com espaço no fim não é corrigido; RQ-038 nova já nasce correta. | PASS |
+| RDC 665 | 146 itens e baseline 126 C / 7 NC / 1 OBS / 12 NA (94,0%) intactos; 28 RQs do checklist e 45 do catálogo abrem registro (`rqTarget.kind="doc"`). | PASS |
+| Integração | `boot()`/`loadDemo()` chamam ensure e `migrateSettings()` não; ORDER inclui `rq_catalog.js`; bundle idêntico com tokens v2.6.7; docs atualizados. | PASS |
+
+### 2) Suíte Node completa na rodada v2.6.7 (30/12/2026)
+`test_rq_catalog` 9/9 · `test_pop_reader` 10/10 · `test_agenda_filtros` 13/13 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_equipment_intervals` 10/10 · `test_ingest_cancel` 14/14 ·
+`test_local` OK · `test_material_flow` 16/16 · `test_public_qr_scroll` 10/10 · `test_rdc665` 17/17 ·
+`test_realtime` 14/14 · `test_responsive` 24/24 · `test_rotinas` 17/17 · `test_theme` 21/21.
+**17 arquivos, todos verdes.**
+
+### 3) Estado real da nuvem (workspace `moderat`)
+Script com backup prévio e PATCH otimista em `app_state`: apenas o `label` do campo `requisito_violado` no template
+ativo da RQ-038 (`00000000-0000-4000-8000-300000000038`) e na cópia da versão R00 foi alterado para
+`Requisito / procedimento violado`; 1 log append-only novo (`rqseed-audit-fix-RQ-038-00000000-0000-4000-8000-300000000038`,
+auditoria 984 → 985). Nenhum outro campo, documento, versão, formulário, submissão, requisito RDC ou log existente foi alterado.
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.7 (30/12/2026):** a suíte Node inteira passou (17 arquivos; `test_rq_catalog.mjs` com 9 blocos). A correção
+  no estado real foi conferida pela API administrativa do Supabase; testes Python/Playwright/PostgreSQL seguem sem
+  execução neste ambiente.
 - **Rodada v2.6.6 (30/12/2026):** a suíte Node inteira passou (17 arquivos, incluindo o novo `test_rq_catalog.mjs`).
   A carga no estado real foi conferida pela API administrativa do Supabase; testes Python/Playwright/PostgreSQL seguem
   sem execução neste ambiente. Os campos dos formulários RQ são um modelo digital proposto a partir dos POPs/MAN-001;

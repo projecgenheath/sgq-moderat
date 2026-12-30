@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Testes do catálogo RQ (v2.6.6, sem navegador):
+/* Testes do catálogo RQ (v2.6.7, sem navegador):
    - catálogo embutido: 45 códigos RQ-001..RQ-045 únicos/sequenciais, 447 campos,
      chaves únicas por RQ, tipos/opções/faixas válidos, orientações e modos rápidos;
    - RQCatalog.ensure(st): cria documento RQ ativo + versão vigente R00 + formulário
@@ -139,6 +139,7 @@ await check('Catálogo: 45 códigos RQ-001..RQ-045 únicos e sequenciais, metada
     } else {
       assert.ok(!rg && !rq.grid_category, rq.code + ': grade/categoria inesperada');
     }
+    if (rq.code === 'RQ-038') { const fv = rq.fields.find((x) => x.key === 'requisito_violado'); assert.ok(fv, 'RQ-038: campo requisito_violado ausente'); assert.equal(fv.label, 'Requisito / procedimento violado', 'RQ-038: rótulo do catálogo deve estar sem o typo'); }
     if (rq.code === 'RQ-033') {
       assert.equal(rq.quick_mobile_mode, 'single_tap'); assert.equal(rq.rows_per_page, 32);
       assert.deepEqual(rq.linked_equipment_tags, ['OV.003']);
@@ -188,6 +189,7 @@ await check('ensure em estado existente (POPs/MAN): cria 45 documentos RQ ativos
     assert.equal(t.schema_json.name, rq.title);
     if (rq.grid) assert.deepEqual(t.schema_json.grid, rq.grid);
     if (rq.code === 'RQ-022') { assert.equal(t.grid_category, 'Máquina de Costura'); assert.deepEqual(t.linked_equipment_ids, []); }
+    if (rq.code === 'RQ-038') { const fv = rq.fields.find((x) => x.key === 'requisito_violado'); assert.ok(fv, 'RQ-038: campo requisito_violado ausente'); assert.equal(fv.label, 'Requisito / procedimento violado', 'RQ-038: rótulo do catálogo deve estar sem o typo'); }
     if (rq.code === 'RQ-033') { assert.deepEqual(t.linked_equipment_ids, ['eq-ov3']); }
   });
   // ids determinísticos (idempotência entre dispositivos)
@@ -308,6 +310,56 @@ await check('RQ-033: sem OV.003 usa equipamento ativo de Pós-Venda/Ajuste; sem 
   assert.deepEqual(t33n.linked_equipment_ids, []);
 });
 
+/* ---------- 6b. correção conservadora do typo conhecido da RQ-038 ---------- */
+await check('RQ-038: ensure corrige o typo conhecido apenas com match exato do rótulo antigo (template ativo + cópia na versão), preserva outros campos/submissões e audita uma única vez', async () => {
+  const mk = (oldLabel) => {
+    const st = baseState();
+    const d = { id: 'demo-rq38-doc', code: 'RQ-038', doc_type: 'RQ', title: 'Registro de não conformidades (existente)', area: 'Qualidade', responsible: 'Qualidade / RT', status: 'active', current_version_id: 'demo-rq38-v1', created_at: '2026-12-01T10:00:00Z' };
+    const otherField = { key: 'numero_nc', label: 'Nº da não conformidade', type: 'text', required: true, unit: null, min: null, max: null, options: [] };
+    const target = { key: 'requisito_violado', label: oldLabel, type: 'text', required: false, unit: null, min: null, max: null, options: [] };
+    const v = { id: 'demo-rq38-v1', document_id: d.id, revision_code: 'R02', status: 'active', issue_date: '2026-12-01', expiry_date: '2027-12-01', structured_json: { form_template: { name: 'RQ-038 existente', fields: [otherField, { ...target }] } }, structured_steps_json: [{ id: 'p1', type: 'p', text: 'Existente' }], activated_at: '2026-12-01T10:05:00Z' };
+    const t = { id: 'demo-rq38-tpl', document_id: d.id, document_version_id: v.id, name: 'RQ-038 existente', schema_json: { name: 'RQ-038 existente', print_orientation: 'portrait', rows_per_page: null, quick_mobile_mode: 'none', fields: [{ ...otherField }, { ...target }] }, print_orientation: 'portrait', rows_per_page: null, quick_mobile_mode: 'none', linked_equipment_ids: [], grid_category: null, is_active: true, created_at: '2026-12-01T10:05:00Z' };
+    const sub = { id: 'demo-sub-38', form_template_id: t.id, template_version: 1, submitted_by: 'u-gq', equipment_id: null, data_json: { numero_nc: 'NC-001', requisito_violado: 'POP-019 item 5.2' }, status: 'signed', signature_id: 'sig-38', created_at: '2026-12-29T11:00:00Z' };
+    st.documents.push(d); st.document_versions.push(v); st.form_templates.push(t); st.form_submissions.push(sub);
+    return { st, d, v, t, sub, otherField: JSON.stringify(t.schema_json.fields[0]), subSnap: JSON.stringify(sub) };
+  };
+  // A) match exato do rótulo antigo: corrige só o label do campo, no template e na cópia da versão vigente
+  const a = mk('Requisito / procedimentoviolado');
+  const logsBefore = a.st.audit_logs.length;
+  const s1 = RQCatalog.ensure(a.st, { actor: ACTOR, now: '2026-12-30T19:00:00.000Z' });
+  assert.equal(s1.existing_docs, 1); assert.equal(s1.created_docs, 44); assert.equal(s1.fixed_labels, 1); assert.equal(s1.changed, true);
+  assert.equal(a.t.schema_json.fields.find((f) => f.key === 'requisito_violado').label, 'Requisito / procedimento violado');
+  assert.equal(a.v.structured_json.form_template.fields.find((f) => f.key === 'requisito_violado').label, 'Requisito / procedimento violado');
+  assert.equal(JSON.stringify(a.t.schema_json.fields[0]), a.otherField, 'outro campo do template não pode mudar');
+  assert.equal(JSON.stringify(a.t.schema_json.fields.find((f) => f.key === 'requisito_violado').options), '[]');
+  assert.equal(a.t.schema_json.fields.find((f) => f.key === 'requisito_violado').type, 'text');
+  assert.equal(JSON.stringify(a.st.form_submissions.find((x) => x.id === a.sub.id)), a.subSnap, 'submissão existente não pode mudar');
+  assert.equal(a.st.documents.find((d) => d.code === 'RQ-038').title, 'Registro de não conformidades (existente)', 'documento existente não pode ser sobrescrito');
+  assert.equal(a.st.form_templates.filter((t) => t.document_id === a.d.id).length, 1, 'não pode duplicar template existente');
+  assert.equal(a.st.audit_logs.length, logsBefore + 44 + 44 + 2 + 1, 'auditoria: 44 docs + 44 templates + 2 refs + 1 correção de rótulo');
+  const fixLogs = a.st.audit_logs.filter((l) => l.id === 'rqseed-audit-fix-RQ-038-demo-rq38-tpl');
+  assert.equal(fixLogs.length, 1); assert.equal(fixLogs[0].action, 'update'); assert.equal(fixLogs[0].entity_name, 'form_templates'); assert.equal(fixLogs[0].entity_id, 'demo-rq38-tpl');
+  assert.deepEqual(JSON.parse(fixLogs[0].before_json), { key: 'requisito_violado', label: 'Requisito / procedimentoviolado' });
+  assert.deepEqual(JSON.parse(fixLogs[0].after_json), { key: 'requisito_violado', label: 'Requisito / procedimento violado' });
+  const snapA = JSON.stringify(a.st);
+  const s2 = RQCatalog.ensure(a.st, { actor: ACTOR, now: '2026-12-31T09:00:00.000Z' });
+  assert.equal(s2.fixed_labels, 0); assert.equal(s2.changed, false); assert.equal(JSON.stringify(a.st), snapA, 'segunda execução não pode alterar nem auditar de novo');
+  // B) rótulo parecido (espaço no fim) não é corrigido: match precisa ser exato
+  const b = mk('Requisito / procedimentoviolado ');
+  const logsB = b.st.audit_logs.length;
+  const sb = RQCatalog.ensure(b.st, { actor: ACTOR, now: '2026-12-30T19:00:00.000Z' });
+  assert.equal(sb.fixed_labels, 0);
+  assert.equal(b.t.schema_json.fields.find((f) => f.key === 'requisito_violado').label, 'Requisito / procedimentoviolado ');
+  assert.equal(b.v.structured_json.form_template.fields.find((f) => f.key === 'requisito_violado').label, 'Requisito / procedimentoviolado ');
+  assert.equal(b.st.audit_logs.length, logsB + 44 + 44 + 2, 'sem correção não pode haver log de correção');
+  // C) RQ-038 criada pelo catálogo já nasce com o rótulo corrigido
+  const c = baseState();
+  RQCatalog.ensure(c, { actor: ACTOR });
+  const t38 = c.form_templates.find((t) => t.document_id === c.documents.find((d) => d.code === 'RQ-038').id);
+  assert.equal(t38.schema_json.fields.find((f) => f.key === 'requisito_violado').label, 'Requisito / procedimento violado');
+  assert.ok(!JSON.stringify(c.form_templates).includes('procedimentoviolado'));
+});
+
 /* ---------- 7. baseline RDC 665 e chips/registros ---------- */
 await check('Baseline RDC 665 intacto (146 itens; 126 C / 7 NC / 1 OBS / 12 NA; 94,0%) e todas as RQs do checklist/ catálogo abrem registro', async () => {
   const st = baseState();
@@ -345,7 +397,7 @@ await check('Baseline RDC 665 intacto (146 itens; 126 C / 7 NC / 1 OBS / 12 NA; 
 });
 
 /* ---------- 8. integração no app/build/UI e documentação ---------- */
-await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui rq_catalog.js; bundle idêntico com catálogo/tokens; docs v2.6.6', async () => {
+await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui rq_catalog.js; bundle idêntico com catálogo/tokens; docs v2.6.7', async () => {
   const app = src('app.js'), seed = src('seed.js'), core = src('core.js'), form = src('page_formularios.js'), conf = src('page_conformidade_rdc.js');
   const build = src('../scripts/build.mjs');
   assert.ok(/if \(!DB\.state\.users\.length\) await seedInitial\(\);[\s\S]{0,700}RQCatalog\.ensure\(DB\.state/.test(app), 'boot deve chamar RQCatalog.ensure em estado carregado');
@@ -366,10 +418,10 @@ await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui
   assert.ok(/const tpls = s\.form_templates\.filter\(\(t\) => t\.is_active\)\.sort\(/.test(form), 'Registros (RQs) deve ordenar por código do documento');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   assert.equal(idx, bundle, 'index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.6 · ALCOA+', 'v2.6.6 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
+  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.7 · ALCOA+', 'v2.6.7 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');
   for (const [n, txt] of [['README.md', readme], ['ASSUMPTIONS.md', assump], ['tests/plano-testes.md', plano]]) {
-    assert.ok(txt.includes('2.6.6'), n + ': versão 2.6.6 ausente');
+    assert.ok(txt.includes('2.6.7'), n + ': versão 2.6.7 ausente');
     assert.ok(txt.includes('test_rq_catalog.mjs'), n + ': test_rq_catalog.mjs ausente');
   }
 });

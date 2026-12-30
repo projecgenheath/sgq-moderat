@@ -98,7 +98,7 @@ node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persisten
 node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas abertas; filtro Situação para histórico; executar remove da lista padrão; persistência
 node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validação via QR Code rolável no celular (body público, classes e saída no boot/login/shell)
 node scripts/test_equipment_intervals.mjs  # v2.6.5: periodicidade padrão dos planos de equipamento, reparo de planos sem intervalo (MAQ3P4), próxima data/status e fallback no SQL público do QR
-node scripts/test_rq_catalog.mjs   # v2.6.6: catálogo das 45 RQs (códigos/chaves/tipos/opções), ensure idempotente, preservação de RQ existente, vínculos/referências, baseline RDC 665 e bundle
+node scripts/test_rq_catalog.mjs   # v2.6.7: catálogo das 45 RQs (códigos/chaves/tipos/opções), ensure idempotente, preservação de RQ existente, vínculos/referências, correção conservadora do typo da RQ-038, baseline RDC 665 e bundle
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -637,6 +637,28 @@ submissões e auditoria existentes foram preservados integralmente.
 - **Testes:** `node scripts/test_rq_catalog.mjs` cobre catálogo (45 códigos, 447 campos, chaves/tipos/opções),
   criação/preservação/idempotência, vínculos e referências, fallback de equipamento, baseline RDC 665 e bundle/documentação.
 
+## 3.23) ✏️ Correção do rótulo da RQ-038 e correção conservadora de typo conhecido (v2.6.7)
+
+O catálogo compartilhado (`Shared/RDC-665/rq_catalog_seed.json`) corrigiu o rótulo do campo `requisito_violado` da
+**RQ-038 (Registro de não conformidades)**: `Requisito / procedimentoviolado` → `Requisito / procedimento violado`.
+A correção foi incorporada ao catálogo embutido (`src/rq_catalog.js`) e ao bundle.
+
+- **Correção conservadora em templates existentes:** `RQCatalog.ensure()` mantém uma lista `label_fixes` com o código
+  (RQ-038), a chave do campo (`requisito_violado`), o texto antigo e o texto novo. Só corrige quando o template ativo
+  da RQ-038 tem o campo com o **label exatamente igual** ao texto antigo; altera apenas esse `label` no
+  `schema_json.fields` do template e na cópia `structured_json.form_template.fields` da versão vigente, sem tocar em
+  outros campos, documentos, versões, submissões ou logs existentes.
+- **Auditoria:** cada correção efetiva gera uma entrada append-only (`id` determinístico
+  `rqseed-audit-fix-RQ-038-<template-id>`, ação `update`, entidade `form_templates`, antes/depois com chave e rótulo),
+  uma única vez; na segunda execução o `ensure` não altera nada (`fixed_labels = 0`, `changed = false`).
+- **Resumo do ensure:** novo contador `fixed_labels`; `changed` passa a considerar também as correções de rótulo.
+- **Estado real:** o template ativo da RQ-038 (`00000000-0000-4000-8000-300000000038`) estava exatamente com o texto
+  antigo e foi corrigido; nenhum outro campo, documento, submissão ou log existente foi alterado (1 log append-only novo).
+- **Testes:** `node scripts/test_rq_catalog.mjs` agora tem 9 blocos, incluindo o caso de match exato, o caso de rótulo
+  parecido que NÃO deve ser corrigido, a criação de RQ-038 já com o texto novo, a preservação de campos/submissões e a
+  idempotência da correção.
+- **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.7**; `index.html` e `SGQ-Moderat.html` idênticos.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -769,6 +791,10 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
   (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
   pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
+- Na rodada v2.6.7 (correção do rótulo da RQ-038) a suíte Node inteira foi executada (17 arquivos, todos verdes,
+  incluindo `scripts/test_rq_catalog.mjs` com 9 blocos). A correção no estado real foi aplicada por script com backup
+  prévio e PATCH otimista, e conferida pela API administrativa; os testes Python/Playwright/PostgreSQL seguem sem
+  execução neste ambiente.
 - Na rodada v2.6.6 (catálogo RQ com 45 registros) a suíte Node inteira foi executada (17 arquivos, todos verdes,
   incluindo o novo `scripts/test_rq_catalog.mjs`). A carga no workspace real `moderat` foi feita por script com backup
   prévio e PATCH otimista, e verificada por leitura da API administrativa (documentos, versões, formulários, vínculos,
