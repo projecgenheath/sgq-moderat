@@ -17,7 +17,7 @@ function occurrences(routine, fromDate, limitDate) {
 }
 function materializeRoutines(s, horizonDays) {
   const today = todayISO(); const limit = addDays(today, horizonDays || S().horizon_days || 90); let created = 0;
-  s.routines.filter((r) => r.is_active).forEach((r) => { const dates = occurrences(r, today, limit); dates.forEach((d) => { if (!s.routine_executions.some((e) => e.routine_id === r.id && e.due_date === d)) { s.routine_executions.push({ id: uid(), routine_id: r.id, due_date: d, completed_at: null, executed_by: null, status: 'pending', form_submission_id: null, evidence_attachment_id: null, notes: '', source_version_id: r.source_version_id, reminded: false, created_at: nowUTC() }); created++; } }); });
+  s.routines.filter((r) => r.is_active).forEach((r) => { const dates = occurrences(r, today, limit); dates.forEach((d) => { if (!s.routine_executions.some((e) => e.routine_id === r.id && e.due_date === d)) { s.routine_executions.push({ id: uid(), routine_id: r.id, due_date: d, completed_at: null, executed_by: null, status: 'pending', result: null, form_submission_id: null, evidence_attachment_id: null, evidence_required: false, notes: '', source_version_id: r.source_version_id, reminded: false, created_at: nowUTC() }); created++; } }); });
   let alerted = 0;
   s.routine_executions.filter((e) => e.status === 'pending' && e.due_date < today).forEach((e) => { e.status = 'overdue'; alerted++; const r = by(s.routines, e.routine_id); notify(usersWithRole('RT', 'GQ', 'LIDER').map((u) => u.id), 'Rotina atrasada', `${r ? r.title : 'Rotina'} (vencia ${fmtDate(e.due_date)}) está atrasada.`, { link: '#/agenda', severity: 'warn' }); });
   s.routine_executions.filter((e) => e.status === 'pending' && !e.reminded && daysBetween(today, e.due_date) <= 3 && daysBetween(today, e.due_date) >= 0).forEach((e) => { e.reminded = true; const r = by(s.routines, e.routine_id); notify(usersWithRole('RT', 'GQ', 'LIDER').map((u) => u.id), 'Rotina vence em breve', `${r ? r.title : 'Rotina'} vence em ${fmtDate(e.due_date)}.`, { link: '#/agenda', severity: 'info' }); });
@@ -25,9 +25,85 @@ function materializeRoutines(s, horizonDays) {
 }
 const routineOf = (exec) => by(DB.state.routines, exec.routine_id);
 const popOfRoutine = (r) => { const v = r && r.source_version_id ? by(DB.state.document_versions, r.source_version_id) : null; return v ? { version: v, doc: by(DB.state.documents, v.document_id) } : null; };
-async function completeExecution(exec, payload) {
-  const s = DB.state; const r = routineOf(exec); if (!r) throw new AppError('Rotina não encontrada.');
-  await DB.tx(() => { exec.status = 'done'; exec.completed_at = nowUTC(); exec.completed_date = todayISO(); exec.executed_by = Auth.current().id; exec.form_submission_id = payload.form_submission_id || null; exec.evidence_attachment_id = payload.evidence_attachment_id || null; exec.notes = payload.notes || exec.notes || ''; if (payload.form_submission_id) { const sub = by(s.form_submissions, payload.form_submission_id); if (sub && sub.routine_execution_id == null) sub.routine_execution_id = exec.id; } audit('submit', 'routine_executions', exec.id, { status: 'pending' }, { status: 'done' }, `Execução da rotina "${r.title}" (POP ${popOfRoutine(r) ? popOfRoutine(r).doc.code : '—'} ${popOfRoutine(r) ? popOfRoutine(r).version.revision_code : ''})`); });
+/* ---------- Execução de rotinas: resultado, evidência OPCIONAL e assinatura (v2.6.1) ---------- */
+const ROUTINE_RESULT = {
+  done: { label: 'Concluída', color: 'green', icon: '✅' },
+  partial: { label: 'Concluída parcialmente', color: 'amber', icon: '🟡' },
+  not_done: { label: 'Não concluída', color: 'red', icon: '⛔' },
+  skipped: { label: 'Ignorada / não aplicável', color: 'gray', icon: '⏭️' }
+};
+function routineResultOf(exec) {
+  if (!exec) return null;
+  if (exec.result && ROUTINE_RESULT[exec.result]) return exec.result;
+  if (exec.status === 'done') return 'done';
+  if (exec.status === 'skipped') return 'skipped';
+  if (exec.status === 'not_done') return 'not_done';
+  return null;
+}
+function routineResultBadge(exec) {
+  if (!exec) return '';
+  if (exec.status === 'pending' || exec.status === 'overdue') return badge(STATUS_LABEL[exec.status], STATUS_COLOR[exec.status]);
+  const res = routineResultOf(exec); const meta = ROUTINE_RESULT[res];
+  if (!meta) return badge(STATUS_LABEL[exec.status] || exec.status, STATUS_COLOR[exec.status] || 'gray');
+  return badge(meta.label, meta.color, `title="${escAttr(String(exec.notes || exec.result_reason || '').slice(0, 160))}"`);
+}
+/* Evidência NÃO é obrigatória: o responsável decide se indexa registro/evidência (Sim/Não).
+   Texto do resultado: done = Concluída; partial = Concluída parcialmente; not_done = Não concluída
+   (motivo obrigatório); skipped = Ignorada / não aplicável (justificativa obrigatória, sem assinatura). */
+async function skipExecution(exec, why) {
+  if (!exec || !exec.id) throw new AppError('Ocorrência de rotina não informada.');
+  require('agenda', 'C', 'Ignorar ocorrência de rotina');
+  const u = Auth.current(); if (!u) throw new AppError('Sessão encerrada.', 401);
+  const reason = String(why == null ? '' : why).trim();
+  if (reason.length < 5) throw new AppError('Informe a justificativa para ignorar/não aplicar a rotina (mínimo 5 caracteres).', 422);
+  return DB.tx(() => {
+    const st = DB.state; const e = by(st.routine_executions, exec.id) || exec; const r = by(st.routines, e.routine_id);
+    if (!r) throw new AppError('Rotina não encontrada.');
+    if (!['pending', 'overdue'].includes(e.status)) throw new AppError('Esta ocorrência já foi registrada (' + ((ROUTINE_RESULT[routineResultOf(e)] || {}).label || e.status) + ') e não pode ser alterada.', 409);
+    const before = { status: e.status, result: e.result || null }; const now = nowUTC();
+    e.status = 'skipped'; e.result = 'skipped'; e.result_reason = reason; e.notes = reason; e.executed_by = u.id; e.recorded_at = now; e.reported_at = now; e.reported_date = todayISO(); e.completed_at = null; e.completed_date = null; e.signature_id = null; e.evidence_attachment_id = null; e.evidence_indexed = false; e.evidence_required = false;
+    audit('status', 'routine_executions', e.id, before, { status: 'skipped', result: 'skipped', reason }, `Ocorrência ignorada/não aplicável (${r.title}): ${reason.slice(0, 300)}`);
+    return e;
+  });
+}
+async function completeExecution(exec, payload = {}) {
+  if (!exec || !exec.id) throw new AppError('Ocorrência de rotina não informada.');
+  const result = payload.result || 'done';
+  if (!ROUTINE_RESULT[result]) throw new AppError('Resultado da execução inválido (use Concluída, Concluída parcialmente, Não concluída ou Ignorada/não aplicável).', 400);
+  if (result === 'skipped') return skipExecution(exec, payload.reason || payload.notes || '');
+  require('agenda', 'C', 'Registrar resultado de rotina');
+  const u = Auth.current(); if (!u) throw new AppError('Sessão encerrada.', 401);
+  const notes = String(payload.notes == null ? '' : payload.notes).trim();
+  const reason = result === 'not_done' ? String(payload.reason == null || payload.reason === '' ? notes : payload.reason).trim() : result === 'partial' ? (String(payload.reason == null ? '' : payload.reason).trim() || notes) : '';
+  if (result === 'not_done' && reason.length < 3) throw new AppError('Informe o motivo da não conclusão (obrigatório, mínimo 3 caracteres).', 422);
+  const indexRaw = payload.index_evidence;
+  const indexRequested = indexRaw === true || indexRaw === 'sim' || indexRaw === 'Sim';
+  const evIn = payload.evidence && payload.evidence.file_id ? payload.evidence : null;
+  if (indexRequested && !evIn) throw new AppError('Você escolheu indexar registro/evidência: anexe o arquivo (PDF ou foto) ou responda "Não".', 422);
+  const ev = evIn && indexRaw !== false && indexRaw !== 'nao' && indexRaw !== 'não' ? { file_id: String(evIn.file_id), name: String(evIn.name || 'evidência'), size: +evIn.size || 0, type: String(evIn.type || 'file') } : null;
+  const sig = payload.signature_id ? by(DB.state.electronic_signatures, payload.signature_id) : null;
+  if (!sig || sig.target_entity !== 'routine_executions' || sig.target_id !== exec.id) throw new AppError('Assinatura eletrônica obrigatória para registrar o resultado da rotina.', 422);
+  if (sig.user_id && sig.user_id !== u.id) throw new AppError('A assinatura deve ser do usuário autenticado que está registrando a execução.', 422);
+  return DB.tx(() => {
+    const st = DB.state; const e = by(st.routine_executions, exec.id) || exec; const r = by(st.routines, e.routine_id);
+    if (!r) throw new AppError('Rotina não encontrada.');
+    if (!['pending', 'overdue'].includes(e.status)) throw new AppError('Esta ocorrência já foi registrada (' + ((ROUTINE_RESULT[routineResultOf(e)] || {}).label || e.status) + ') e não pode ser alterada.', 409);
+    const before = { status: e.status, result: e.result || null }; const now = nowUTC(); const label = ROUTINE_RESULT[result].label;
+    e.result = result; e.status = result === 'not_done' ? 'not_done' : 'done'; e.completed_at = now; e.completed_date = todayISO(); e.recorded_at = now; e.reported_at = now; e.reported_date = todayISO(); e.executed_by = u.id; e.signature_id = sig.id;
+    e.notes = result === 'not_done' ? reason : notes; e.result_reason = result === 'not_done' ? reason : (result === 'partial' ? reason : ''); e.pending_reason = result === 'partial' ? reason : '';
+    e.evidence_required = false; e.evidence_indexed = !!ev; e.evidence_attachment_id = ev ? ev.file_id : null; e.evidence_name = ev ? ev.name : null;
+    const subId = payload.form_submission_id || e.form_submission_id || null;
+    if (subId) { e.form_submission_id = e.form_submission_id || subId; const sub = by(st.form_submissions, subId); if (sub && sub.routine_execution_id == null) sub.routine_execution_id = e.id; }
+    if (ev) {
+      const already = st.attachments.some((a) => a.entity === 'routine_executions' && a.entity_id === e.id && a.file_id === ev.file_id);
+      if (!already) st.attachments.push({ id: uid(), entity: 'routine_executions', entity_id: e.id, file_id: ev.file_id, name: ev.name, type: ev.type, size: ev.size, uploaded_by: u.id, created_at: now, signature_id: sig.id, kind: 'routine_evidence', routine_id: r.id, routine_title: r.title, rq_codes: (r.related_rq_codes || []).slice(), form_submission_id: subId || null, result });
+      e.evidence_attachment_id = ev.file_id;
+    }
+    audit('submit', 'routine_executions', e.id, before, { status: e.status, result, evidence: ev ? ev.name : null, evidence_indexed: !!ev, signature_id: sig.id, notes: (e.notes || '').slice(0, 300) }, `Rotina "${r.title}" — ${label}${ev ? ' com evidência indexada' : ' sem anexo (evidência dispensada pelo responsável)'}${result === 'not_done' ? ' · Motivo: ' + reason.slice(0, 200) : ''}`);
+    audit('esign', 'routine_executions', e.id, null, { hash: sig.content_sha256, result, signature_id: sig.id }, `Assinatura do responsável — ${label}`);
+    if (result === 'not_done') notify(usersWithRole('RT', 'GQ').map((x) => x.id), 'Rotina não concluída', `${r.title} (vencimento ${fmtDate(e.due_date)}): ${reason.slice(0, 180)}`, { link: '#/agenda', severity: 'warn' });
+    return e;
+  });
 }
 
 /* ---------- Documentos (RF-004 a RF-007, RN-002, RN-003) ---------- */

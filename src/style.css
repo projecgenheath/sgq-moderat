@@ -742,3 +742,15 @@ h1{overflow-wrap:anywhere}
   .mf-stats{grid-template-columns:1fr}
   #topbar .env-tag{display:none}
 }
+
+/* v2.6.1 — Execução de rotinas: cartões de resultado (Concluída / parcial / não concluída / não aplicável) e evidência opcional */
+.res-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.res-opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.res-opt{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;min-height:44px;margin:0}
+.res-opt input{margin-top:3px;flex:0 0 auto;width:18px;height:18px;min-height:0!important}
+.res-opt span{min-width:0;overflow-wrap:anywhere}
+.res-opt.on{border-color:var(--primary);background:var(--primary-ll);box-shadow:0 0 0 1px var(--primary) inset}
+@media (max-width:640px){
+  .res-opts,.res-opts.two{grid-template-columns:1fr}
+  .res-opt{padding:12px}
+}

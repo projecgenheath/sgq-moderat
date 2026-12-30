@@ -3,22 +3,122 @@
    (RF-008 a RF-012, RN-004): lista filtrável, calendário mensal,
    visão anual, catálogo de eventos com "Registrar Evento".
    ============================================================ */
+/* Modal de execução de rotina (v2.6.1): pergunta o RESULTADO (Concluída, Concluída parcialmente,
+   Não concluída ou Não aplicável/ignorada) e se o responsável quer INDEXAR registro/evidência (Sim/Não,
+   padrão Não). Anexo NÃO é obrigatório; "Não concluída" exige motivo; o resultado é assinado
+   eletronicamente (exceto ignorada) e fica no histórico append-only da ocorrência. */
 function executionModal(exec) {
   const r = routineOf(exec); if (!r) throw new AppError('Rotina não encontrada.'); const pop = popOfRoutine(r);
   const tpl = r.related_form_template_id ? by(DB.state.form_templates, r.related_form_template_id) : null;
-  const m = modal({ title: `Executar rotina — vencimento ${fmtDate(exec.due_date)}`, size: 'lg', body: `
-    <div class="alert ${exec.status === 'overdue' ? 'err' : 'info'}">${exec.status === 'overdue' ? '🔴 Rotina atrasada' : '📅 Rotina no prazo'} · Origem rastreável (RN-004): ${pop ? `<a href="#/documentos/${pop.doc.id}">${esc(pop.doc.code)} ${esc(pop.version.revision_code)} — ${esc(pop.doc.title)}</a>` : '<i>cadastrada manualmente</i>'}</div>
-    <dl class="kv mt12"><dt>Rotina</dt><dd><b>${esc(r.title)}</b></dd><dt>Regra exata do POP</dt><dd>${esc(r.exact_rule)}</dd><dt>Periodicidade</dt><dd>${esc(FREQ_LABEL[r.frequency_type] || r.frequency_type)}</dd><dt>Responsável / Setor</dt><dd>${esc(r.responsible_role || '—')} · ${esc(r.target_department || '—')}</dd><dt>RQ associado</dt><dd>${(r.related_rq_codes || []).map(esc).join(', ') || '—'}${tpl ? ` · formulário: <b>${esc(tpl.name)}</b>` : ''}</dd></dl>
-    ${tpl ? `<a class="btn primary lg w100 mt12" href="#/registros/novo/${tpl.id}?exec=${exec.id}">📝 Preencher ${esc((docOfTemplate(tpl) || {}).code || 'RQ')} — ${esc(tpl.name)}</a><p class="hint mt8">Ao assinar o registro, a rotina é marcada como concluída e vinculada ao RQ.</p>` : `<div class="card tight mt12"><b>Anexar evidência assinada</b> (quando não há formulário digital)<div class="row mt8"><label class="btn">📎 Anexar PDF/foto<input type="file" id="ev-file" hidden accept=".pdf,.jpg,.jpeg,.png"></label><span id="ev-fname" class="hint">nenhum arquivo</span></div><label class="fld mt8">Observações<textarea id="ev-notes"></textarea></label><div id="ev-err" class="field-err"></div></div>`}`,
-    foot: `<button class="btn" data-a="close">Fechar</button><button class="btn" data-a="skip">Ignorar com justificativa</button>${tpl ? '' : `<button class="btn primary" data-a="ok">Concluir com assinatura</button>`}`, onMount: (b, close) => {
-      let fileId = null; const fi = b.querySelector('#ev-file'); if (fi) fi.onchange = async () => { const f = fi.files[0]; if (!f) return; fileId = uid(); await fileStore.put(fileId, f); b.querySelector('#ev-fname').textContent = f.name; };
+  const rqDoc = tpl ? docOfTemplate(tpl) : null; const rqCode = (rqDoc && rqDoc.code) || (r.related_rq_codes || [])[0] || 'RQ';
+  const headInfo = `<div class="alert ${exec.status === 'overdue' ? 'err' : exec.status === 'pending' ? 'info' : 'ok'}">${exec.status === 'overdue' ? '🔴 Rotina atrasada' : exec.status === 'pending' ? '📅 Rotina no prazo' : '📋 Ocorrência registrada'} · Origem rastreável (RN-004): ${pop ? `<a href="#/documentos/${pop.doc.id}">${esc(pop.doc.code)} ${esc(pop.version.revision_code)} — ${esc(pop.doc.title)}</a>` : '<i>cadastrada manualmente</i>'}</div>
+    <dl class="kv mt12"><dt>Rotina</dt><dd><b>${esc(r.title)}</b></dd><dt>Regra exata do POP</dt><dd>${esc(r.exact_rule)}</dd><dt>Periodicidade</dt><dd>${esc(FREQ_LABEL[r.frequency_type] || r.frequency_type)}</dd><dt>Responsável / Setor</dt><dd>${esc(r.responsible_role || '—')} · ${esc(r.target_department || '—')}</dd><dt>RQ associado</dt><dd>${(r.related_rq_codes || []).map(esc).join(', ') || '—'}${tpl ? ` · formulário: <b>${esc(tpl.name)}</b>` : ''}</dd></dl>`;
+  const terminal = !['pending', 'overdue'].includes(exec.status);
+  if (terminal) { // Histórico somente leitura da ocorrência já registrada (ALCOA+)
+    const res = routineResultOf(exec); const meta = ROUTINE_RESULT[res] || { label: STATUS_LABEL[exec.status] || exec.status, color: 'gray' };
+    const sig = exec.signature_id ? by(DB.state.electronic_signatures, exec.signature_id) : null;
+    const atts = DB.state.attachments.filter((a) => a.entity === 'routine_executions' && a.entity_id === exec.id);
+    const sub = exec.form_submission_id ? by(DB.state.form_submissions, exec.form_submission_id) : null;
+    const rqBox = tpl ? `<div class="card tight mt12"><b>Registro digital (RQ) — ${esc(rqCode)} · ${esc(tpl.name)}</b><div class="hint">${sub ? 'O RQ assinado fica vinculado a esta ocorrência.' : 'O resultado já foi registrado sem o RQ. Se quiser, o RQ ainda pode ser preenchido e assinado (não altera o resultado registrado).'}</div>${sub ? `<a class="btn primary lg w100 mt8" href="#/registros/${sub.id}">📄 Ver RQ assinado</a>` : `<a class="btn primary lg w100 mt8" href="#/registros/novo/${tpl.id}">📝 Preencher ${esc(rqCode)} — ${esc(tpl.name)}</a>`}</div>` : '';
+    modal({ title: `Histórico da rotina — vencimento ${fmtDate(exec.due_date)}`, size: 'lg', body: `${headInfo}
+      <div class="card tight mt12" id="exec-hist">
+        <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>Resultado registrado:</b> ${routineResultBadge(exec)}</div>
+        <dl class="kv mt8">
+          <dt>Responsável</dt><dd>${esc(userName(exec.executed_by))}${sig ? ' · <span class="badge green" title="Assinatura eletrônica registrada">🔒 Assinado</span>' : ''}</dd>
+          <dt>Data / hora</dt><dd>${exec.completed_at || exec.recorded_at ? esc(fmtDateTime(exec.completed_at || exec.recorded_at)) : '—'}</dd>
+          ${res === 'not_done' ? `<dt>Motivo da não conclusão</dt><dd><b>${esc(exec.result_reason || exec.notes || '—')}</b></dd>` : res === 'skipped' ? `<dt>Justificativa</dt><dd>${esc(exec.result_reason || exec.notes || '—')}</dd>` : `<dt>${res === 'partial' ? 'Pendências / observações' : 'Observações'}</dt><dd>${esc(exec.notes || '—')}</dd>`}
+          <dt>Evidência / registro</dt><dd>${exec.evidence_attachment_id ? `${badge('indexada', 'blue')} ${esc(exec.evidence_name || 'evidência')}${atts.length ? ` · <button class="btn xs" data-dl-att="${atts[0].id}">Baixar</button>` : ''}` : '<span class="muted">Não indexada (evidência opcional — dispensada pelo responsável)</span>'}</dd>
+          ${sub ? `<dt>RQ assinado</dt><dd><a href="#/registros/${sub.id}">${esc(rqCode)}${tpl ? ' — ' + esc(tpl.name) : ''}</a></dd>` : ''}
+          ${sig ? `<dt>Assinatura eletrônica</dt><dd>${esc(sig.user_full_name)} · ${esc(sig.user_role_name || sig.user_role || '')} · ${esc(spDateTime(sig.signed_at))} · via ${sig.auth_method === 'pin' ? 'PIN' : 'senha'} · <span class="mono" title="${escAttr(sig.content_sha256 || '')}">${esc(String(sig.content_sha256 || '').slice(0, 16))}…</span></dd>` : `<dt>Assinatura eletrônica</dt><dd>${res === 'skipped' ? 'Não exigida para ocorrência ignorada / não aplicável.' : '—'}</dd>`}
+        </dl>
+        <p class="hint mt8">O histórico é append-only: o resultado registrado não pode ser editado (ALCOA+).</p>
+      </div>${rqBox}`,
+      foot: `<button class="btn" data-a="close">Fechar</button>${atts.length ? `<button class="btn" data-a="dl">⬇ Baixar evidência</button>` : ''}`,
+      onMount: (b, close) => {
+        b.parentElement.querySelector('[data-a=close]').onclick = close;
+        const dl = async (attId) => { try { const at = by(DB.state.attachments, attId) || atts[0]; const blob = at && await fileStore.get(at.file_id); if (blob) downloadBlob(blob, at.name); else toast('Arquivo da evidência não encontrado neste dispositivo.', 'err'); } catch (e) { toast('Não foi possível baixar a evidência: ' + (e.message || e), 'err'); } };
+        b.querySelectorAll('[data-dl-att]').forEach((x) => (x.onclick = () => dl(x.dataset.dlAtt)));
+        const d = b.parentElement.querySelector('[data-a=dl]'); if (d) d.onclick = () => dl(atts[0] && atts[0].id);
+      } });
+    return;
+  }
+  const NOTE_META = {
+    '': { label: 'Observações (opcional)', ph: 'Observações (opcional)' },
+    done: { label: 'Observações (opcional)', ph: 'Observações sobre a execução (opcional)' },
+    partial: { label: 'O que ficou pendente / observações (opcional)', ph: 'Ex.: aguardando peça de reposição; etapa X não realizada…' },
+    not_done: { label: 'Motivo da não conclusão *', ph: 'Descreva por que a rotina não foi concluída (obrigatório)…' },
+    skipped: { label: 'Justificativa (obrigatória — mín. 5 caracteres) *', ph: 'Ex.: rotina não aplicável neste período…' }
+  };
+  const OK_LABEL = { '': 'Assinar e registrar', done: '✅ Assinar e concluir', partial: '🟡 Assinar conclusão parcial', not_done: '⛔ Assinar não conclusão', skipped: 'Registrar não aplicável / ignorada' };
+  modal({ title: `Executar rotina — vencimento ${fmtDate(exec.due_date)}`, size: 'lg', body: `${headInfo}
+    ${tpl ? `<div class="card tight mt12"><b>Registro digital (RQ) — opcional</b><div class="hint">Preencher o RQ não é obrigatório. Ao assinar o RQ, a rotina é concluída automaticamente como <b>Concluída</b> e vinculada ao registro.</div>${exec.form_submission_id ? `<a class="btn primary lg w100 mt8" href="#/registros/${exec.form_submission_id}">📄 Ver RQ assinado</a>` : `<a class="btn primary lg w100 mt8" href="#/registros/novo/${tpl.id}?exec=${exec.id}">📝 Preencher ${esc(rqCode)} — ${esc(tpl.name)}</a>`}<p class="hint mt8">Se preferir não preencher o RQ agora, registre o resultado abaixo — com ou sem anexo.</p></div>` : ''}
+    <div class="card tight mt12" id="exec-result-card">
+      <b>A rotina foi realizada? Qual o resultado?</b>
+      <div class="hint">Escolha uma opção. O resultado fica registrado no histórico da rotina com responsável, data e hora.</div>
+      <div class="res-opts mt8" id="exec-res-opts" role="radiogroup" aria-label="Resultado da execução da rotina">
+        <label class="res-opt"><input type="radio" name="exec-result" value="done"><span><b>✅ Concluída</b><br><small class="muted">Realizada integralmente</small></span></label>
+        <label class="res-opt"><input type="radio" name="exec-result" value="partial"><span><b>🟡 Concluída parcialmente</b><br><small class="muted">Parte ficou pendente (informe o que)</small></span></label>
+        <label class="res-opt"><input type="radio" name="exec-result" value="not_done"><span><b>⛔ Não concluída</b><br><small class="muted">Não foi realizada — motivo obrigatório</small></span></label>
+        <label class="res-opt"><input type="radio" name="exec-result" value="skipped"><span><b>⏭️ Não aplicável / ignorada</b><br><small class="muted">Justificativa obrigatória</small></span></label>
+      </div>
+      <label class="fld mt12" for="ev-notes"><span id="ev-notes-lbl">Observações (opcional)</span><textarea id="ev-notes" rows="3" placeholder="Observações (opcional)"></textarea></label>
+      <div class="mt12"><b>Precisa indexar registro/evidência?</b> <small class="muted">(opcional — anexo não é obrigatório)</small>
+        <div class="res-opts two mt8" id="ev-choice" role="radiogroup" aria-label="Precisa indexar registro ou evidência">
+          <label class="res-opt on"><input type="radio" name="exec-ev" value="nao" checked><span><b>Não</b><br><small class="muted">Registrar o resultado sem anexar arquivo</small></span></label>
+          <label class="res-opt"><input type="radio" name="exec-ev" value="sim"><span><b>Sim</b><br><small class="muted">Indexar PDF, foto ou registro assinado</small></span></label>
+        </div>
+      </div>
+      <div id="ev-upload" class="card tight mt8" hidden>
+        <b>Arquivo de evidência / registro</b>
+        <div class="row mt8"><label class="btn">📎 Anexar PDF/foto<input type="file" id="ev-file" hidden accept=".pdf,.jpg,.jpeg,.png"></label><span id="ev-fname" class="hint">nenhum arquivo selecionado</span></div>
+        <p class="hint mt8">O arquivo fica vinculado à rotina${tpl ? ' e ao RQ ' + esc(rqCode) : ''}. Formatos: PDF, JPG ou PNG (até 25 MB).</p>
+      </div>
+      <div id="ev-err" class="field-err mt8" role="alert" aria-live="assertive"></div>
+      <p class="hint mt8" id="exec-sign-hint">🔒 Ao confirmar, será solicitada sua assinatura eletrônica (PIN ou senha), registrada com responsável, data e hora.</p>
+    </div>`,
+    foot: `<button class="btn" data-a="close">Fechar</button><button class="btn" data-a="skip">Ignorar com justificativa</button><button class="btn primary" data-a="ok" id="exec-ok">Assinar e registrar</button>`,
+    onMount: (b, close) => {
+      let fileId = null, fileName = '', fileSize = 0, fileType = '';
+      const q = (s) => b.querySelector(s);
+      const resRadios = [...b.querySelectorAll('[name=exec-result]')]; const evRadios = [...b.querySelectorAll('[name=exec-ev]')];
+      const notes = q('#ev-notes'), lbl = q('#ev-notes-lbl'), errEl = q('#ev-err'), upload = q('#ev-upload'), ok = b.parentElement.querySelector('[data-a=ok]'), signHint = q('#exec-sign-hint');
+      const errShow = (msg, focusEl) => { errEl.textContent = msg || ''; if (msg) { toast(msg, 'warn'); if (focusEl && focusEl.focus) { try { focusEl.focus(); } catch (e) {} } } };
+      const curResult = () => { const c = resRadios.find((x) => x.checked); return c ? c.value : ''; };
+      const isIndexing = () => (evRadios.find((x) => x.checked) || {}).value === 'sim';
+      const sync = () => {
+        b.querySelectorAll('.res-opt').forEach((l) => l.classList.toggle('on', !!(l.querySelector('input') && l.querySelector('input').checked)));
+        const res = curResult(); const meta = NOTE_META[res] || NOTE_META[''];
+        lbl.textContent = meta.label; notes.placeholder = meta.ph; notes.setAttribute('aria-required', res === 'not_done' || res === 'skipped' ? 'true' : 'false');
+        ok.textContent = OK_LABEL[res] || OK_LABEL['']; ok.dataset.result = res;
+        signHint.textContent = res === 'skipped' ? '⏭️ Ocorrência não aplicável/ignorada: registra a justificativa com responsável, data e hora (sem assinatura eletrônica).' : '🔒 Ao confirmar, será solicitada sua assinatura eletrônica (PIN ou senha), registrada com responsável, data e hora.';
+        upload.hidden = !isIndexing();
+      };
+      resRadios.forEach((x) => (x.onchange = () => { errEl.textContent = ''; sync(); }));
+      evRadios.forEach((x) => (x.onchange = () => { errEl.textContent = ''; sync(); }));
+      notes.addEventListener('input', () => { if (errEl.textContent) errEl.textContent = ''; });
+      const fi = q('#ev-file'); fi.onchange = async () => { const f = fi.files[0]; if (!f) { fileId = null; fileName = ''; q('#ev-fname').textContent = 'nenhum arquivo selecionado'; return; } if (f.size > 25 * 1024 * 1024) { toast('Arquivo acima de 25 MB: ' + f.name, 'err'); fi.value = ''; fileId = null; fileName = ''; return; } fileId = uid(); fileName = f.name; fileSize = f.size; fileType = f.type || 'file'; await fileStore.put(fileId, f); q('#ev-fname').textContent = f.name + ' (' + fmtNum(Math.max(1, Math.round(f.size / 1024))) + ' KB)'; errEl.textContent = ''; };
       b.parentElement.querySelector('[data-a=close]').onclick = close;
-      b.parentElement.querySelector('[data-a=skip]').onclick = async () => { const why = await askReason('Justificativa para ignorar esta ocorrência:'); if (!why) return; await DB.tx(() => { exec.status = 'skipped'; exec.notes = why; audit('status', 'routine_executions', exec.id, { status: 'pending' }, { status: 'skipped' }, why); }); close(); toast('Ocorrência ignorada com justificativa registrada.', 'ok'); route(); };
-      const ok = b.parentElement.querySelector('[data-a=ok]'); if (ok) ok.onclick = async () => {
-        if (!fileId) { b.querySelector('#ev-err').textContent = 'Anexe a evidência (PDF ou foto) antes de concluir.'; return; }
-        try { const sig = await requestSignature({ meaning: ESIGN_MEANINGS.sign_rq, entity: 'routine_executions', id: exec.id, content: { routine: r.id, due: exec.due_date, evidence: fileId }, title: 'Concluir rotina com evidência' });
-          await DB.tx(() => { const r = routineOf(exec); exec.status = 'done'; exec.completed_at = nowUTC(); exec.completed_date = todayISO(); exec.executed_by = Auth.current().id; exec.evidence_attachment_id = fileId; exec.notes = b.querySelector('#ev-notes').value || exec.notes; DB.state.attachments.push({ id: uid(), entity: 'routine_executions', entity_id: exec.id, file_id: fileId, name: 'evidência', type: 'file', size: 0, uploaded_by: Auth.current().id, created_at: nowUTC(), signature_id: sig.id }); audit('submit', 'routine_executions', exec.id, { status: 'pending' }, { status: 'done' }, `Execução da rotina "${r.title}" com evidência assinada`); audit('esign', 'routine_executions', exec.id, null, { hash: sig.content_sha256 }, 'Evidência assinada'); });
-          close(); toast('Rotina concluída com evidência assinada.', 'ok'); route(); } catch (e) { if (e.code !== 499) toast(e.message, 'err'); } };
+      b.parentElement.querySelector('[data-a=skip]').onclick = async () => { const why = await askReason('Justificativa para ignorar esta ocorrência:'); if (!why) return; try { await skipExecution(exec, why); close(); toast('Ocorrência ignorada com justificativa registrada.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } };
+      ok.onclick = async () => {
+        errEl.textContent = '';
+        const res = curResult();
+        if (!res) { errShow('Selecione o resultado da rotina: Concluída, Concluída parcialmente, Não concluída ou Não aplicável/ignorada.', resRadios[0]); return; }
+        const txt = notes.value.trim();
+        if (res === 'not_done' && txt.length < 3) { errShow('Informe o motivo da não conclusão (obrigatório, mínimo 3 caracteres).', notes); return; }
+        if (res === 'skipped' && txt.length < 5) { errShow('Informe a justificativa para ignorar/não aplicar (mínimo 5 caracteres).', notes); return; }
+        const idxSim = isIndexing();
+        if (idxSim && !fileId) { errShow('Você escolheu indexar um registro/evidência: anexe o arquivo (PDF ou foto) ou marque "Não".', fi); return; }
+        if (res === 'skipped') { try { await skipExecution(exec, txt); close(); toast('Ocorrência registrada como não aplicável/ignorada.', 'ok'); route(); } catch (e) { errShow(e.message || 'Não foi possível registrar.'); } return; }
+        ok.disabled = true;
+        try {
+          const sig = await requestSignature({ meaning: ESIGN_MEANINGS.sign_routine, entity: 'routine_executions', id: exec.id, content: { routine: r.id, due: exec.due_date, result: res, notes: txt.slice(0, 500), evidence: idxSim && fileId ? fileId : null, indexed: !!idxSim }, title: `Assinatura — rotina ${ROUTINE_RESULT[res].label}` });
+          await completeExecution(exec, { result: res, notes: txt, reason: res === 'not_done' ? txt : '', signature_id: sig.id, index_evidence: idxSim && !!fileId, evidence: idxSim && fileId ? { file_id: fileId, name: fileName, size: fileSize, type: fileType } : null });
+          close();
+          toast(res === 'done' ? ('Rotina concluída e assinada.' + (idxSim && fileId ? ' Evidência indexada e vinculada.' : ' (sem anexo — evidência dispensada).')) : res === 'partial' ? ('Conclusão parcial registrada e assinada.' + (idxSim && fileId ? ' Evidência indexada.' : '')) : 'Não conclusão registrada com motivo e assinada.', 'ok');
+          route();
+        } catch (e) { ok.disabled = false; if (e && e.code !== 499) errShow(e.message || 'Não foi possível registrar o resultado.'); }
+      };
+      sync();
     } });
 }
 function routineForm(routine) {
@@ -35,15 +135,16 @@ Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
   require('agenda', 'V'); const s = DB.state; const readOnly = !can('agenda', 'C'); const eng = materializeRoutines(s, S().horizon_days); if (eng.created) await DB.save();
   const today = todayISO(); const tab = q.tab || 'lista'; const view = q.view || 'lista';
   const filter = { dept: q.dept || '', status: q.status || '', pop: q.pop || '', period: q.period || '30' };
-  const execs = s.routine_executions.filter((e) => ['pending', 'overdue', 'done', 'skipped'].includes(e.status)).filter((e) => { const r = routineOf(e); if (!r) return false; if (!r.is_active && e.status !== 'done') return false; if (filter.dept && !(r.target_department === filter.dept || r.responsible_role === filter.dept)) return false; if (filter.status && e.status !== filter.status) return false; if (filter.pop) { const pop = popOfRoutine(r); if (!pop || pop.doc.code !== filter.pop) return false; } if (filter.period !== 'all') { const from = addDays(today, -(+filter.period)), to = addDays(today, +filter.period); return e.due_date >= from && e.due_date <= to; } return true; }).sort((a, b) => a.due_date.localeCompare(b.due_date));
+  const execs = s.routine_executions.filter((e) => ['pending', 'overdue', 'done', 'not_done', 'skipped'].includes(e.status)).filter((e) => { const r = routineOf(e); if (!r) return false; if (!r.is_active && e.status !== 'done') return false; if (filter.dept && !(r.target_department === filter.dept || r.responsible_role === filter.dept)) return false; if (filter.status && e.status !== filter.status) return false; if (filter.pop) { const pop = popOfRoutine(r); if (!pop || pop.doc.code !== filter.pop) return false; } if (filter.period !== 'all') { const from = addDays(today, -(+filter.period)), to = addDays(today, +filter.period); return e.due_date >= from && e.due_date <= to; } return true; }).sort((a, b) => a.due_date.localeCompare(b.due_date));
   const departments = [...new Set(s.routines.filter((r) => r.is_active).map((r) => r.target_department).filter(Boolean))]; const popCodes = [...new Set(s.routines.filter((r) => r.is_active && r.source_version_id).map((r) => (popOfRoutine(r) || {}).doc ? popOfRoutine(r).doc.code : null).filter(Boolean))];
   const overdue = s.routine_executions.filter((e) => e.status === 'overdue').length; const todayN = s.routine_executions.filter((e) => e.status === 'pending' && e.due_date === today).length; const weekN = s.routine_executions.filter((e) => e.status === 'pending' && e.due_date > today && e.due_date <= addDays(today, 7)).length;
   const tabs = [{ id: 'lista', label: 'Lista', count: execs.filter((e) => ['pending', 'overdue'].includes(e.status)).length }, { id: 'calendario', label: 'Calendário mensal' }, { id: 'anual', label: 'Visão anual consolidada' }, { id: 'eventos', label: 'Obrigações sob demanda', count: s.event_triggers.filter((t) => t.is_active).length }];
+  const fStatLbl = { pending: 'Pendente', overdue: 'Atrasada', done: 'Concluída (total ou parcial)', not_done: 'Não concluída', skipped: 'Ignorada / não aplicável' };
   main.innerHTML = `${crumbs([{ label: 'Agenda e Rotinas' }])}
     ${pageHead('Agenda de Rotinas e Obrigações', `${!readOnly ? '<button class="btn primary" id="new-r">＋ Nova rotina</button>' : ''}`, `${overdue ? badge(overdue + ' atrasada(s)', 'red') : badge('nenhuma atrasada', 'green')} ${badge(todayN + ' hoje', 'blue')} ${badge(weekN + ' na semana', 'gray')}`)}
     <div class="row gap16 mb12">${['30', '90', '365', 'all'].map((p) => `<label class="chk"><input type="radio" name="period" value="${p}" ${filter.period === p ? 'checked' : ''}> ${p === 'all' ? 'Todo o período' : '±' + p + ' dias'}</label>`).join('')}
       <select id="f-dept" style="max-width:170px;min-height:32px;padding:4px 8px"><option value="">Todos os setores/responsáveis</option>${departments.map((d) => `<option ${filter.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
-      <select id="f-status" style="max-width:150px;min-height:32px;padding:4px 8px"><option value="">Todos os status</option>${['pending', 'overdue', 'done', 'skipped'].map((x) => `<option value="${x}" ${filter.status === x ? 'selected' : ''}>${STATUS_LABEL[x]}</option>`).join('')}</select>
+      <select id="f-status" style="max-width:150px;min-height:32px;padding:4px 8px"><option value="">Todos os status</option>${['pending', 'overdue', 'done', 'not_done', 'skipped'].map((x) => `<option value="${x}" ${filter.status === x ? 'selected' : ''}>${fStatLbl[x]}</option>`).join('')}</select>
       <select id="f-pop" style="max-width:200px;min-height:32px;padding:4px 8px"><option value="">Todos os POPs de origem</option>${popCodes.map((c) => `<option ${filter.pop === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <span class="hint">Notificações no sistema e por e-mail são enviadas quando uma rotina está próxima do vencimento ou atrasada (RF-012).</span></div>
     <div id="atabs"></div><div id="abody"></div>`;
@@ -54,8 +155,8 @@ Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
   function render(t) {
     const b = main.querySelector('#abody'); tabsC.cur = t; tabsC.render();
     if (t === 'lista') {
-      const cols = [{ key: 'due', label: 'Vencimento', render: (e) => `<b>${fmtDate(e.due_date)}</b>${e.due_date === today ? ' <span class="badge blue">hoje</span>' : ''}`, sortVal: (e) => e.due_date }, { key: 'r', label: 'Rotina', render: (e) => esc(routineOf(e).title) }, { key: 'pop', label: 'POP de origem', render: (e) => { const pop = popOfRoutine(routineOf(e)); return pop ? `<a href="#/documentos/${pop.doc.id}">${esc(pop.doc.code)} <small>${esc(pop.version.revision_code)}</small></a>` : '—'; } }, { key: 'f', label: 'Periodicidade', render: (e) => esc(FREQ_LABEL[routineOf(e).frequency_type] || '') }, { key: 'resp', label: 'Responsável / Setor', render: (e) => esc(routineOf(e).responsible_role || routineOf(e).target_department || '—') }, { key: 'st', label: 'Situação', render: (e) => badge(STATUS_LABEL[e.status] || e.status, STATUS_COLOR[e.status] || 'gray') }, { key: 'ev', label: 'Evidência / RQ', render: (e) => e.form_submission_id ? `<a href="#/registros/${e.form_submission_id}">${badge('RQ assinado', 'green')}</a>` : e.evidence_attachment_id ? badge('evidência anexada', 'blue') : e.notes ? `<span class="hint">${esc(e.notes.slice(0, 40))}</span>` : '—' }, { key: 'a', label: 'Ações', render: (e) => ['pending', 'overdue'].includes(e.status) && !readOnly ? `<button class="btn xs primary" data-exec="${e.id}">Executar</button>` : '' }];
-      b.innerHTML = '<div id="alist"></div>'; const dt = new DataTable('#alist', { columns: cols, rows: execs, pageSize: 25, searchPlaceholder: 'Buscar rotina…', csv: can('agenda', 'R'), empty: 'Nenhuma ocorrência no período selecionado.' }); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec))));
+      const cols = [{ key: 'due', label: 'Vencimento', render: (e) => `<b>${fmtDate(e.due_date)}</b>${e.due_date === today ? ' <span class="badge blue">hoje</span>' : ''}`, sortVal: (e) => e.due_date }, { key: 'r', label: 'Rotina', render: (e) => esc(routineOf(e).title) }, { key: 'pop', label: 'POP de origem', render: (e) => { const pop = popOfRoutine(routineOf(e)); return pop ? `<a href="#/documentos/${pop.doc.id}">${esc(pop.doc.code)} <small>${esc(pop.version.revision_code)}</small></a>` : '—'; } }, { key: 'f', label: 'Periodicidade', render: (e) => esc(FREQ_LABEL[routineOf(e).frequency_type] || '') }, { key: 'resp', label: 'Responsável / Setor', render: (e) => esc(routineOf(e).responsible_role || routineOf(e).target_department || '—') }, { key: 'st', label: 'Situação', render: (e) => `${routineResultBadge(e)}${['pending', 'overdue'].includes(e.status) ? '' : `<div class="hint">${esc(e.executed_by ? userName(e.executed_by) : '—')}${(e.completed_at || e.recorded_at) ? ' · ' + esc(fmtDateTime(e.completed_at || e.recorded_at)) : ''}</div>`}` }, { key: 'ev', label: 'Registro / evidência', render: (e) => e.form_submission_id ? `<a href="#/registros/${e.form_submission_id}">${badge('RQ assinado', 'green')}</a>${e.evidence_attachment_id ? ' ' + badge('evidência indexada', 'blue') : ''}` : e.evidence_attachment_id ? badge('evidência indexada', 'blue', `title="${escAttr(e.evidence_name || 'evidência')}"`) : e.status === 'not_done' ? `<span class="hint" title="${escAttr(e.result_reason || e.notes || '')}">Motivo: ${esc(String(e.result_reason || e.notes || '').slice(0, 60))}</span>` : ['done', 'skipped'].includes(e.status) ? (e.notes ? `<span class="hint" title="${escAttr(e.notes)}">${esc(e.notes.slice(0, 48))}</span>` : '<span class="hint">sem anexo (opcional)</span>') : '—' }, { key: 'a', label: 'Ações', render: (e) => ['pending', 'overdue'].includes(e.status) ? (readOnly ? '' : `<button class="btn xs primary" data-exec="${e.id}">Executar</button>`) : `<button class="btn xs" data-view="${e.id}">Ver histórico</button>` }];
+      b.innerHTML = '<div id="alist"></div>'; const dt = new DataTable('#alist', { columns: cols, rows: execs, pageSize: 25, searchPlaceholder: 'Buscar rotina…', csv: can('agenda', 'R'), empty: 'Nenhuma ocorrência no período selecionado.' }); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec)))); b.querySelectorAll('[data-view]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.view))));
     } else if (t === 'calendario') {
       const base = (q.month || today).slice(0, 7) + '-01'; const first = toDate(base); const y = first.getFullYear(), mo = first.getMonth(); const start = new Date(y, mo, 1); const offset = (start.getDay() + 6) % 7; const gridStart = new Date(y, mo, 1 - offset); const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i); cells.push(d); }
       const byDay = {}; execs.filter((e) => ['pending', 'overdue'].includes(e.status)).forEach((e) => (byDay[e.due_date] = byDay[e.due_date] || []).push(e));
@@ -64,7 +165,7 @@ Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
       b.querySelectorAll('[data-m]').forEach((x) => (x.onclick = () => setQ('month', x.dataset.m))); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec))));
     } else if (t === 'anual') {
       const year = q.year || today.slice(0, 4); const actives = s.routines.filter((r) => r.is_active); const all = s.routine_executions.filter((e) => e.due_date.startsWith(year)); const months = Array.from({ length: 12 }, (_, i) => year + '-' + pad2(i + 1));
-      b.innerHTML = `<div class="row mb8"><b>Visão anual consolidada ${esc(year)}</b><button class="btn sm" data-y="${+year - 1}">‹ ${+year - 1}</button><button class="btn sm" data-y="${+year + 1}">${+year + 1} ›</button><span class="hint">Ocorrências por mês (P = pendente, A = atrasada, C = concluída). ${actives.length} rotinas ativas.</span></div><div class="tbl-wrap"><table class="tbl matrix"><thead><tr><th>Rotina</th><th>Periodicidade</th>${months.map((m) => `<th class="rot">${monthLabel(m)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${actives.map((r) => { const ex = all.filter((e) => e.routine_id === r.id); const c = {}; ex.forEach((e) => (c[e.due_date.slice(0, 7)] = (c[e.due_date.slice(0, 7)] || 0) + 1)); return `<tr><td><a href="#" data-r="${r.id}">${esc(r.title)}</a></td><td>${esc(FREQ_LABEL[r.frequency_type] || '')}</td>${months.map((m) => `<td>${c[m] ? `<span class="badge ${c[m] > 20 ? 'amber' : 'blue'}">${c[m]}</span>` : ''}</td>`).join('')}<td><b>${ex.length}</b></td></tr>`; }).join('') || '<tr><td class="empty" colspan="15">Nenhuma rotina ativa.</td></tr>'}</tbody></table></div><p class="hint mt8">Total de ocorrências no ano: ${all.length} · atrasadas: ${all.filter((e) => e.status === 'overdue').length} · concluídas: ${all.filter((e) => e.status === 'done').length}.</p>`;
+      b.innerHTML = `<div class="row mb8"><b>Visão anual consolidada ${esc(year)}</b><button class="btn sm" data-y="${+year - 1}">‹ ${+year - 1}</button><button class="btn sm" data-y="${+year + 1}">${+year + 1} ›</button><span class="hint">Ocorrências por mês (P = pendente, A = atrasada, C = concluída). ${actives.length} rotinas ativas.</span></div><div class="tbl-wrap"><table class="tbl matrix"><thead><tr><th>Rotina</th><th>Periodicidade</th>${months.map((m) => `<th class="rot">${monthLabel(m)}</th>`).join('')}<th>Total</th></tr></thead><tbody>${actives.map((r) => { const ex = all.filter((e) => e.routine_id === r.id); const c = {}; ex.forEach((e) => (c[e.due_date.slice(0, 7)] = (c[e.due_date.slice(0, 7)] || 0) + 1)); return `<tr><td><a href="#" data-r="${r.id}">${esc(r.title)}</a></td><td>${esc(FREQ_LABEL[r.frequency_type] || '')}</td>${months.map((m) => `<td>${c[m] ? `<span class="badge ${c[m] > 20 ? 'amber' : 'blue'}">${c[m]}</span>` : ''}</td>`).join('')}<td><b>${ex.length}</b></td></tr>`; }).join('') || '<tr><td class="empty" colspan="15">Nenhuma rotina ativa.</td></tr>'}</tbody></table></div><p class="hint mt8">Total de ocorrências no ano: ${all.length} · atrasadas: ${all.filter((e) => e.status === 'overdue').length} · concluídas: ${all.filter((e) => e.status === 'done' && e.result !== 'partial').length} · concluídas parcialmente: ${all.filter((e) => e.result === 'partial').length} · não concluídas: ${all.filter((e) => e.status === 'not_done').length} · ignoradas/não aplicáveis: ${all.filter((e) => e.status === 'skipped').length}.</p>`;
       b.querySelectorAll('[data-y]').forEach((x) => (x.onclick = () => setQ('year', x.dataset.y))); b.querySelectorAll('[data-r]').forEach((x) => (x.onclick = (ev) => { ev.preventDefault(); routineForm(s.routines.find((r) => r.id === x.dataset.r)); }));
     } else {
       const triggers = s.event_triggers.filter((t) => t.is_active); const occ = s.event_occurrences;

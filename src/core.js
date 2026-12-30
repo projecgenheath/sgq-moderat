@@ -245,6 +245,7 @@ const ESIGN_MEANINGS = {
   approve_extraction: 'Aprovo e ativo os itens extraídos por IA deste documento, assumindo responsabilidade técnica pelo conteúdo.',
   sign_doc: 'Aprovo este documento como vigente e assumo a responsabilidade técnica pelo seu conteúdo.',
   sign_rq: 'Confirmo que este registro foi executado conforme o procedimento aplicável e que os dados registrados são verdadeiros.',
+  sign_routine: 'Registro o resultado desta rotina (concluída, concluída parcialmente ou não concluída) e assumo a responsabilidade pelas informações prestadas, incluindo o motivo de eventual não conclusão. Declaro que a evidência anexada é opcional e foi indexada apenas quando aplicável.',
   approve: 'Aprovo e valido este registro.',
   ack: 'Declaro que li, entendi e me comprometo a executar este procedimento.',
   release: 'Libero este lote para venda, atestando sua conformidade.',

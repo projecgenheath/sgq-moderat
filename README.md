@@ -92,6 +92,7 @@ node scripts/test_assistant.mjs    # Assistente IA: contexto, ações confirmada
 node scripts/test_rdc665.mjs       # Conformidade RDC 665: seed/baseline (146 itens), planos, vínculos, permissões, avaliações, IA, CSV/PDF
 node scripts/test_material_flow.mjs  # v2.6.0: volumes/QR, migração de input_lots, aprovação/reprovação, bloqueio de consumo, FEFO, estorno, rastreabilidade
 node scripts/test_responsive.mjs   # v2.6.0: responsividade global (CSS/UI/build), drawer, alvos ≥44px e regressões de loadDemo/NC sem CAPA
+node scripts/test_rotinas.mjs      # v2.6.1: execução de rotinas — resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -420,6 +421,24 @@ Complemento da **v2.6.0** (o módulo Conformidade RDC 665 da v2.5.0 foi preserva
 - **Carga de demonstração (`loadDemo`):** falhava sempre em `POP-010` com “Este envio já foi ativado.” porque `ingest` marcava `job.status='approved'` antes de `activateJob()`. A atribuição prematura foi removida; a demo volta a carregar 7 usuários, 5 documentos, 5 uploads/40 itens, 19 registros, 2 lotes, 3 fornecedores, 3 volumes legados, 146 requisitos RDC, 8 ações, 7 KPIs, 10 equipamentos, 45 logs de manutenção e a NC-001/2026 com CAPA.
 - **NC sem CAPA (`Routes.nc_detalhe`):** abrir uma NC sem plano vinculado quebrava com `Cannot read properties of undefined (reading 'actions')`. Agora a tela abre em modo somente-leitura e cria a CAPA (`CAPA-…`) sob demanda ao adicionar a primeira ação ou concluir uma ação; a demo passou a criar a CAPA da NC-001/2026.
 
+## 3.17) 🔁 Execução de rotinas — resultado, evidência opcional e assinatura (v2.6.1)
+
+Ajuste do fluxo de **Agenda › Executar rotina** (pedido do Alisson; a v2.6.0 de volumes/QR e responsividade foi preservada integralmente). O anexo deixou de ser obrigatório: o responsável registra **qual foi o resultado** e decide se **precisa indexar registro/evidência (Sim/Não)**.
+
+### 3.17.1 O que o pop-up “Executar rotina” pergunta
+- **Resultado (obrigatório escolher):** `✅ Concluída` (realizada integralmente), `🟡 Concluída parcialmente` (parte ficou pendente — observação opcional), `⛔ Não concluída` (**motivo obrigatório**, mínimo 3 caracteres) ou `⏭️ Não aplicável / ignorada` (justificativa obrigatória, mínimo 5 caracteres). Os cartões de resultado são selecionáveis (`.res-opt`) e viram uma coluna em telas ≤640 px.
+- **Registro / evidência — opcional:** a pergunta “Precisa indexar registro/evidência?” vem com **“Não” marcado por padrão** (“Registrar o resultado sem anexar arquivo”). Só ao marcar **“Sim”** aparece o campo de arquivo (PDF, JPG ou PNG até 25 MB). Não é mais possível concluir sem escolher o resultado, e **não é mais exigido anexo** para concluir — em especial para RT/biomédico.
+- **Assinatura eletrônica:** `Concluir` (rótulo dinâmico: *Assinar e concluir*, *Assinar conclusão parcial*, *Assinar não conclusão*) solicita a assinatura do usuário autenticado (PIN de 6 dígitos ou senha) com o significado `sign_routine` (“Registro o resultado desta rotina… incluindo o motivo de eventual não conclusão”). A ocorrência ignorada/não aplicável registra a justificativa com responsável/data/hora **sem** assinatura, mantendo o botão **Ignorar com justificativa** coerente com o novo fluxo.
+- **RQ / formulário digital associado:** o botão *📝 Preencher RQ — …* continua disponível (opcional) e o texto explica que preencher não é obrigatório. Ao assinar o RQ vinculado (`?exec=`), a ocorrência pendente/atrasada é marcada como **Concluída** (`result: 'done'`) sem exigir anexo extra; se a ocorrência já foi registrada (ex.: **Não concluída**), o RQ assinado depois **não sobrescreve** o resultado. Removidos os textos “Anexar evidência assinada” e “Anexe a evidência antes de concluir”.
+
+### 3.17.2 Domínio, histórico e indicadores
+- **`src/domain.js`:** `ROUTINE_RESULT` (rótulos/cores), `routineResultOf(exec)` (deriva de `result` ou de `status`, com compatibilidade para ocorrências legadas), `routineResultBadge(exec)` (pendente/atrasada usam `STATUS_LABEL`; terminais usam o resultado), `skipExecution(exec, why)` e `completeExecution(exec, payload)`.
+- **Validações bloqueantes (nada é alterado em erro):** resultado inválido → 400; `Não concluída` sem motivo (ou <3) → 422; “Sim” para indexar sem arquivo → 422 (“Você escolheu indexar um registro/evidência: anexe o arquivo (PDF ou foto) ou responda ‘Não’.”); assinatura ausente, de outra ocorrência ou de outro usuário → 422; ocorrência já registrada (append-only) → 409; perfil sem `agenda C` (Diretoria, Auditor e auditor temporário) → 403. Quem registra: RT, GQ, Líder e Operador com assinatura própria.
+- **O que é gravado:** `result` (`done`/`partial`/`not_done`/`skipped`), `status` (`not_done` para não concluída; `done` para concluída/parcial; `skipped` para ignorada), `completed_at`/`completed_date`/`recorded_at`, `executed_by`, `signature_id`, `notes`, `result_reason`, `pending_reason`, `evidence_required: false`, `evidence_indexed`, `evidence_attachment_id`/`evidence_name`. Quando há evidência, cria um anexo `entity: 'routine_executions'`, `kind: 'routine_evidence'`, vinculado à rotina e aos `related_rq_codes` (e ao `form_submission_id` quando houver). Auditoria `submit` (antes/depois com resultado, evidência e observação) e `esign` (hash da assinatura); `Não concluída` notifica RT/GQ (“Rotina não concluída”). Tudo em `DB.tx` (atômico, com rollback).
+- **UI (`src/page_agenda.js`):** a Agenda aceita o status `not_done` no filtro e na lista; a coluna *Situação* mostra o badge do resultado + responsável/data/hora; *Registro / evidência* mostra **RQ assinado**, **evidência indexada**, o motivo (não concluída) ou “sem anexo (opcional)”; em ocorrências terminais a ação vira **Ver histórico**, que abre o modal somente-leitura com resultado, responsável, data/hora, motivo/observações, evidência (com download), link do RQ assinado e dados da assinatura (ALCOA+, append-only). A visão anual separa concluídas, concluídas parcialmente, não concluídas e ignoradas/não aplicáveis.
+- **Sem quebra de dados:** ocorrências antigas sem o campo `result` continuam válidas (`done` → Concluída, `skipped` → Ignorada/não aplicável); novas ocorrências já nascem com `result: null` e `evidence_required: false`. Nenhuma coleção ou schema da nuvem foi alterado.
+- **Testes:** `node scripts/test_rotinas.mjs` (domínio + estático: concluir sem evidência, concluir com evidência, indexar “Sim” sem arquivo bloqueia, parcial, não concluída sem/com motivo, assinatura inválida, permissões, ignorada, legado, RQ associado, recorrência/persistência, UI/CSS/docs). O smoke jsdom sobre o build exercita o modal real (seleção do resultado, “Não” padrão, mensagens de erro, fluxo de assinatura e “Ver histórico”). A versão exibida passa a ser **v2.6.1**.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -526,6 +545,11 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   em 17 larguras (320–1440 px). Os testes Python (Playwright/PostgreSQL) seguem sem execução neste
   ambiente; o leitor de QR pela câmera depende de permissão do navegador e não foi exercitado sem
   câmera física (o parsing de token/URL/payload offline foi testado no domínio).
+- Na rodada v2.6.1 (execução de rotinas) a suíte Node inteira foi executada (11 arquivos, todos verdes),
+  incluindo `scripts/test_rotinas.mjs` (domínio + verificações estáticas) e um smoke jsdom do modal
+  “Executar rotina” sobre o build. Os testes Python (Playwright/PostgreSQL) seguem sem execução neste
+  ambiente; a assinatura por PIN/senha foi exercitada com o serviço de assinatura simulado no jsdom,
+  não com um leitor biométrico ou dispositivo físico.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

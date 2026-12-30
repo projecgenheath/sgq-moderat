@@ -115,6 +115,9 @@ node scripts/test_material_flow.mjs
 
 # 11) v2.6.0 — Responsividade global (CSS/UI/build), drawer, alvos ≥44px, regressões loadDemo/NC sem CAPA (Node, estático)
 node scripts/test_responsive.mjs
+
+# 12) v2.6.1 — Execução de rotinas: resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado (Node + estático)
+node scripts/test_rotinas.mjs
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT
@@ -413,7 +416,51 @@ mostra “Matérias-primas recebidas”.
 `test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK ·
 `test_realtime` 14/14 · `test_responsive` (estático, ver acima).
 
+## Execução de rotinas — resultado, evidência opcional e assinatura (v2.6.1) — 30/12/2026
+
+Ajuste do fluxo **Agenda › Executar rotina** (pedido do Alisson). A v2.6.0 (volumes/QR/rastreabilidade e
+responsividade global) e a v2.5.0 (RDC 665) foram preservadas.
+
+### 1) Domínio e persistência — `node scripts/test_rotinas.mjs` (12 blocos de domínio + 5 estáticos = 17 testes)
+
+| Cenário | Verificação | Resultado |
+|---|---|---|
+| Concluir **sem evidência** | RT escolhe `Concluída`, “Precisa indexar registro/evidência?” = **Não** (padrão); status `done`, `result: 'done'`, `evidence_required: false`, `evidence_indexed: false`, `evidence_attachment_id: null`, nenhum anexo criado; responsável (`executed_by`), `completed_at`/`completed_date`/`recorded_at`; `signature_id`; auditoria `submit` (“sem anexo (evidência dispensada pelo responsável)”) e `esign`; indicador de pendentes/atrasadas diminui; nova tentativa → 409. | PASS |
+| Concluir **com evidência** | “Sim” + arquivo: `attachments` com `entity: 'routine_executions'`, `entity_id`, `file_id`, `name`, `size`, `type`, `kind: 'routine_evidence'`, `routine_id`, `rq_codes: ['RQ-010']`, `signature_id`, `uploaded_by`, `result: 'done'`; `evidence_attachment_id`/`evidence_name`/`evidence_indexed: true`; auditoria “com evidência indexada”; nova tentativa não duplica o anexo. | PASS |
+| “Sim” **sem arquivo** | Bloqueia com **422** (“Você escolheu indexar um registro/evidência: anexe o arquivo (PDF ou foto) ou responda ‘Não’.”); ocorrência permanece pendente, sem anexo e sem auditoria. | PASS |
+| **Concluída parcialmente** | `result: 'partial'`, `status: 'done'`, `pending_reason`/`result_reason` = observação (opcional; sem observação também é aceita), responsável/assinatura, badge “Concluída parcialmente” (amber), auditoria “Concluída parcialmente”. | PASS |
+| **Não concluída sem motivo** | Vazio, só espaços ou <3 caracteres → **422** (“Informe o motivo da não conclusão…”); nada alterado (status `pending`, `result: null`, `completed_at: null`, `notes: ''`), nenhuma auditoria, nenhuma ocorrência `not_done`. | PASS |
+| **Não concluída com motivo** | `status: 'not_done'`, `result: 'not_done'`, motivo trimado em `notes` e `result_reason`, responsável, `completed_at`/`completed_date`, `signature_id`, `evidence_required: false`; badge “Não concluída” (red); auditoria com “Motivo: …”; notificação “Rotina não concluída” para RT e GQ (+ `email_outbox`); demais ocorrências intactas; histórico append-only (nova tentativa ou `skipExecution` → 409 “já foi registrada (Não concluída)”). | PASS |
+| **Assinatura inválida** | Sem `signature_id`, assinatura de outra ocorrência ou de outro usuário → **422**; ocorrência intacta; com assinatura própria conclui. | PASS |
+| **Permissões** | RT, GQ, Líder e Operador registram com assinatura própria (cada um vira `executed_by`); Diretoria → **403**; auditor temporário → **403** em `completeExecution` e `skipExecution`; sem sessão → **403** (perfil —); nada alterado nos bloqueios. | PASS |
+| **Não aplicável / ignorada** | `completeExecution({result:'skipped'})` delega a `skipExecution`: justificativa <5 caracteres → **422**; com justificativa grava `status: 'skipped'`, `result: 'skipped'`, `notes`/`result_reason`, `executed_by`, `recorded_at`/`reported_at`/`reported_date`, **sem assinatura** (`signature_id: null`), auditoria `status`; repetição → 409; equivalente ao botão “Ignorar com justificativa”. | PASS |
+| **Ocorrências legadas** | `done`/`skipped` sem campo `result` → `routineResultOf` devolve `done`/`skipped`; badges corretos (Pendente/Atrasado/Concluída/Ignorada); resultado inválido → 400; ocorrência terminal → 409; execução nula → erro “não informada”. | PASS |
+| **RQ associado** | `afterSignEffects` ao assinar RQ vinculado: ocorrência pendente vira `status: 'done'`, `result: 'done'`, `form_submission_id`, `signature_id` do RQ, `verified: true`, `evidence_required: false` e **sem anexo extra**; auditoria “concluída com RQ assinado (evidência opcional)”. Ocorrência já registrada como **Não concluída** **não é sobrescrita** pelo RQ assinado depois (nenhum log alterado). | PASS |
+| **Agenda/recorrência/persistência** | `materializeRoutines` não duplica nem reverte ocorrências registradas (Concluída, parcial, Não concluída, Ignorada) nas mesmas datas; apenas datas novas são criadas como pendentes; snapshot persistido preserva `status`/`result`/`result_reason`/`executed_by`/`signature_id`/`completed_at` e a auditoria; erro em transação não altera a persistência. | PASS |
+| **Estático (UI/CSS/domínio/docs)** | Modal contém `exec-result-card`, radios `exec-result` (`done`/`partial`/`not_done`/`skipped`), pergunta “A rotina foi realizada? Qual o resultado?”, “Precisa indexar registro/evidência?”, radios `exec-ev` com `nao` **checked**, bloco `#ev-upload` oculto, `#ev-file`, `#ev-notes`, `#ev-err`, `exec-sign-hint`, `ESIGN_MEANINGS.sign_routine`, `completeExecution`/`skipExecution`, coluna *Ver histórico*, textos de motivo obrigatório e de “Sim” sem arquivo; **ausência** dos textos antigos “Anexe a evidência (PDF ou foto) antes de concluir”, “Anexar evidência assinada” e “Concluir com assinatura”; “Registro digital (RQ) — opcional”; `ROUTINE_RESULT`/`routineResultOf`/`routineResultBadge`; `STATUS_LABEL.not_done`/`STATUS_COLOR.not_done`; `sign_routine` em `ESIGN_MEANINGS`; CSS `.res-opts`/`.res-opt` (2 colunas → 1 em ≤640 px, rádio sem 44 px forçado, alvo ≥44 px); `afterSignEffects` com condição `['pending','overdue']` e `result = 'done'`; README/ASSUMPTIONS/plano citam v2.6.1, G13 e `test_rotinas.mjs`. | PASS |
+
+### 2) Smoke jsdom do modal sobre o build
+Exercita o modal real “Executar rotina” (aberto por `#/agenda`, botão `Executar`): mostra as 4 opções de
+resultado **sem pré-seleção**, “Não” marcado por padrão em evidência, bloco de upload oculto, rótulo do
+botão “Assinar e registrar”; clicar em confirmar sem resultado exibe erro e não fecha; selecionar
+**Concluída** mantém upload oculto e conclui sem anexo (com assinatura registrada); selecionar
+**Não concluída** exige motivo (erro visível) e salva com motivo; “Ver histórico” abre o modal
+somente-leitura com resultado, responsável, data/hora, motivo, evidência e assinatura.
+
+### 3) Suíte Node completa na rodada v2.6.1 (30/12/2026)
+`test_rotinas` 17/17 (12 domínio + 5 estáticos) · `test_material_flow` 16/16 · `test_rdc665` 17/17 ·
+`test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK ·
+`test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14 · `test_responsive` 24/24.
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.1 (30/12/2026):** a suíte Node inteira passou (11 arquivos). O fluxo de rotinas foi
+  coberto por teste de domínio (12 blocos) + verificações estáticas (5) e por smoke jsdom do modal
+  sobre o build; a assinatura por PIN/senha foi exercitada com o serviço de assinatura simulado no
+  jsdom, não em dispositivo físico. Os testes **Python** (`test_smoke.py`, `test_flows.py`,
+  `test_sql.py`, `test_mobile.py`, `test_preview.py`, `test_supabase.py`, `test_zod.cjs`) **não foram
+  executados** por ausência de Python/PostgreSQL/Playwright/`zod` neste ambiente. O CSS novo dos
+  cartões de resultado (`.res-opts`/`.res-opt`) foi verificado estaticamente e por auditoria de layout
+  no harness; recomenda-se rodar `test_mobile.py`/`test_smoke.py` no CI com Playwright.
 - **Rodada v2.6.0 (30/12/2026):** a suíte Node inteira passou (10 arquivos). Os testes **Python**
   (`test_smoke.py`, `test_flows.py`, `test_sql.py`, `test_mobile.py`, `test_preview.py`,
   `test_supabase.py`, `test_zod.cjs`) **não foram executados** por ausência de Python/PostgreSQL/
