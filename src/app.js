@@ -10,6 +10,15 @@ async function boot() {
   try {
     await idb.open(); await DB.load();
     if (!DB.state.users.length) await seedInitial();
+    /* Catálogo RQ (45 códigos): em estado já carregado (com documentos), cria apenas o que falta
+       (documento RQ ativo + versão R00 + formulário), preserva existentes e preenche vínculos nulos. */
+    if (typeof RQCatalog !== 'undefined' && Array.isArray(DB.state.documents) && DB.state.documents.length) {
+      try {
+        const rqRt = DB.state.users.find((u) => u.role === 'RT' && u.is_active !== false) || null;
+        const rqSum = RQCatalog.ensure(DB.state, { actor: rqRt ? { id: rqRt.id, name: rqRt.full_name, role: rqRt.role } : null });
+        if (rqSum && rqSum.changed) await DB.save();
+      } catch (e) { console.error('Falha ao inicializar catálogo RQ:', e); }
+    }
     if (!DB.state.controlled_copies) DB.state.controlled_copies = [];
     if (!DB.state.event_occurrences) DB.state.event_occurrences = [];
     Auth.init();
@@ -30,7 +39,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.5 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.6 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

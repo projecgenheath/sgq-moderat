@@ -23,6 +23,7 @@ src/assistant_*.js          Assistente IA do SGQ: contexto compacto, catálogo d
 src/rdc665_data.js          Seed oficial do checklist RDC 665/2022 (146 itens da auditoria de out/2023, com baseline e sugestões de plano)
 src/rdc665.js               Domínio da Conformidade RDC 665 (RDC665): seed idempotente, planos, vínculos, cobertura, avaliações, CSV/PDF
 src/page_conformidade_rdc.js  Tela "Conformidade RDC 665" + indicador/botão de cobertura RDC no detalhe do documento
+src/rq_catalog.js           Catálogo RQ (45 registros RQ-001..RQ-045, 447 campos) + RQCatalog.ensure() idempotente e não destrutivo (documento RQ ativo, versão R00, formulário vinculado, vínculos nulos e referências abertas)
 src/material_flow.js        Recebimento de matéria-prima por caixas/volumes (MaterialFlow): recibos, volumes com código/QR único, aprovação/reprovação, consumo FEFO bloqueado, estorno, rótulos e rastreabilidade bidirecional
 src/page_materiais.js       UI de volumes/QR: ficha do volume (#/volumes/:id), aprovação individual/em lote, rótulos PDF A4 (2×4 e 2×2), abas de Fornecedores (volumes, recebimentos, matérias-primas) e consulta de recall
 scripts/                    build do arquivo único + testes automatizados
@@ -97,6 +98,7 @@ node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persisten
 node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas abertas; filtro Situação para histórico; executar remove da lista padrão; persistência
 node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validação via QR Code rolável no celular (body público, classes e saída no boot/login/shell)
 node scripts/test_equipment_intervals.mjs  # v2.6.5: periodicidade padrão dos planos de equipamento, reparo de planos sem intervalo (MAQ3P4), próxima data/status e fallback no SQL público do QR
+node scripts/test_rq_catalog.mjs   # v2.6.6: catálogo das 45 RQs (códigos/chaves/tipos/opções), ensure idempotente, preservação de RQ existente, vínculos/referências, baseline RDC 665 e bundle
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -602,6 +604,39 @@ tivesse sido computado. A v2.6.4 (rolagem pública do QR) e as anteriores foram 
   personalizado, registro legado, registro repetido no mesmo dia, equipamento novo/seed, formulário, SQL público,
   build e documentação. A versão exibida passa a ser **v2.6.5**.
 
+## 3.22) 📋 Catálogo RQ completo: 45 registros da qualidade ativos com formulário (v2.6.6)
+
+Carga idempotente e não destrutiva dos **45 RQs** do catálogo (`RQ-001` a `RQ-045`, 447 campos) no SGQ Moderat.
+Os campos são um **modelo digital proposto a partir dos POPs/MAN-001** (não havia formulários RQ oficiais no estado);
+se alguma RQ exigir ajuste específico de equipamento ou área, a revisão pode ser feita pelo fluxo normal de documentos.
+O baseline RDC 665 (126 C / 7 NC / 1 OBS / 12 NA; 94,0%) e os documentos, versões, rotinas, treinamentos, equipamentos,
+submissões e auditoria existentes foram preservados integralmente.
+
+- **Módulo:** `src/rq_catalog.js` embute o catálogo (meta v1.0) e expõe `RQCatalog.ensure(st)`. Para cada código:
+  - se já existe documento RQ ativo (ex.: `RQ-022`/`RQ-033` do `loadDemo`), **não altera** documento, versão, formulário
+    nem submissões; cria apenas o formulário ativo se faltar;
+  - se não existe, cria documento `doc_type: "RQ"` ativo, versão vigente `R00` (emissão 28/12/2026, validade 28/12/2028)
+    com `structured_json` (metadados, passos e formulário) e `form_template` ativo vinculado (`schema_json.fields` do catálogo);
+  - preenche apenas `related_form_template_id` nulo em rotinas e obrigações ativas com `related_rq_codes` do catálogo e
+    resolve referências abertas de RQ (`unresolved_references`), sem tocar em vínculo não nulo nem em registro já resolvido;
+  - usa IDs determinísticos (documento/versão/formulário/auditoria) para que a mesma carga em dispositivos diferentes
+    convirja sem duplicar registros; a auditoria é append-only.
+- **Modos rápidos e equipamentos:** `RQ-022` (limpeza diária) usa `batch_grid` em paisagem, grade de 31 dias e
+  `grid_category: "Máquina de Costura"` (a tela filtra os equipamentos ativos dessa categoria); `RQ-033` (ajuste pós-venda)
+  usa `single_tap` e resolve o equipamento pela tag `OV.003` na base real (mesmo que esteja `Inativo`), com fallback para
+  equipamento ativo de Pós-Venda/Ajuste quando a tag não existe. Não há vínculo fixo por ID.
+- **Integração:** `RQCatalog.ensure()` roda no `boot()` para estados já carregados (persistindo quando cria algo) e no final
+  de `loadDemo()` antes de `DB.save()`; não roda em `migrateSettings()` para não interferir no merge da nuvem nem nos testes
+  de migração. As RQs aparecem na Lista Mestra (tipo RQ), em Registros (RQs) ordenadas por código e nos chips do checklist
+  RDC 665: as 28 RQs do checklist (e as 45 do catálogo) abrem diretamente o formulário em modo rápido/registro.
+- **Estado real:** a carga foi aplicada no workspace `moderat` com backup prévio (68 documentos = 23 existentes + 45 RQs;
+  45 versões R00 e 45 formulários ativos; 81 referências RQ resolvidas; vínculos nulos de rotinas/obrigações preenchidos).
+- **Arquivos:** `src/rq_catalog.js` (novo), `src/app.js`, `src/seed.js`, `src/page_formularios.js`,
+  `src/page_conformidade_rdc.js`, `scripts/build.mjs`, `scripts/test_rq_catalog.mjs` (novo, 8 testes),
+  `src/ui.js`/`src/app.js` (versão v2.6.6).
+- **Testes:** `node scripts/test_rq_catalog.mjs` cobre catálogo (45 códigos, 447 campos, chaves/tipos/opções),
+  criação/preservação/idempotência, vínculos e referências, fallback de equipamento, baseline RDC 665 e bundle/documentação.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -734,6 +769,11 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
   (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
   pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
+- Na rodada v2.6.6 (catálogo RQ com 45 registros) a suíte Node inteira foi executada (17 arquivos, todos verdes,
+  incluindo o novo `scripts/test_rq_catalog.mjs`). A carga no workspace real `moderat` foi feita por script com backup
+  prévio e PATCH otimista, e verificada por leitura da API administrativa (documentos, versões, formulários, vínculos,
+  referências, baseline RDC e contagens preservadas); os testes Python/Playwright/PostgreSQL seguem sem execução neste
+  ambiente.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

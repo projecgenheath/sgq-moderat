@@ -74,7 +74,7 @@ test('Page Meu Dia: renderPublicQR entra no modo público antes de substituir o 
 test('Build: index.html e SGQ-Moderat.html idênticos, com as regras/funções e versão v2.6.5', () => {
   if (idx !== bundle) throw new Error('index.html e SGQ-Moderat.html divergem — rode o build');
   if (statSync(join(root, 'index.html')).size !== statSync(join(root, 'SGQ-Moderat.html')).size) throw new Error('tamanhos diferentes');
-  for (const k of ['sgq-public-root', 'body.sgq-public', 'enterPublicQRMode', 'exitPublicQRMode', 'overflow-y:visible!important;overflow-x:clip!important', 'v2.6.5 · ALCOA+', 'v2.6.5 · ambiente']) has(bundle, k, 'token ausente no bundle');
+  for (const k of ['sgq-public-root', 'body.sgq-public', 'enterPublicQRMode', 'exitPublicQRMode', 'overflow-y:visible!important;overflow-x:clip!important', 'v2.6.6 · ALCOA+', 'v2.6.6 · ambiente']) has(bundle, k, 'token ausente no bundle');
 });
 test('Documentação: README/ASSUMPTIONS/plano de testes registram a v2.6.4 e a v2.6.5', () => {
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');

@@ -605,7 +605,46 @@ página/console. Capturas em `shots/40-ficha-maq3p4-390.png` e `shots/41-qr-maq3
 `test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK ·
 `test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14. **15 arquivos, todos verdes.**
 
+## Catálogo RQ completo: 45 registros ativos com formulário (v2.6.6) — 30/12/2026
+
+Carga idempotente e não destrutiva das 45 RQs do catálogo (`RQ-001`..`RQ-045`, 447 campos) no SGQ Moderat, com
+documento RQ ativo, versão vigente `R00` e formulário (`form_template`) ativo vinculado, preservando o baseline RDC 665
+e todos os documentos, versões, rotinas, treinamentos, equipamentos, submissões e auditoria existentes. Os campos são
+um modelo digital proposto a partir dos POPs/MAN-001 (não havia formulários RQ oficiais no estado); `RQ-022` usa
+`batch_grid`/grade de 31 dias por categoria `Máquina de Costura` e `RQ-033` usa `single_tap` com vínculo resolvido pela
+tag `OV.003` na base real e fallback para equipamento ativo de Pós-Venda/Ajuste.
+
+### 1) Regressão automatizada — `node scripts/test_rq_catalog.mjs` (8 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| Catálogo | 45 códigos RQ-001..RQ-045 únicos e sequenciais, 447 campos, chaves únicas por RQ, tipos/opções/faixas válidos, orientações, modos rápidos, grade de RQ-022 e tag de RQ-033. | PASS |
+| Criação | Estado existente com POPs/MAN: 45 documentos RQ ativos, 45 versões R00 (28/12/2026 a 28/12/2028) e 45 formulários ativos vinculados; metadados e schema conferem com o catálogo; IDs determinísticos. | PASS |
+| Vínculos | Preenche apenas `related_form_template_id` nulo de rotinas/obrigações ativas e resolve referências abertas de RQ; preserva vínculos não nulos, inativos, referências já resolvidas e não-RQ; trilha append-only com seq único. | PASS |
+| Idempotência | Segunda execução retorna criação/vinculação zero, `changed=false` e estado idêntico. | PASS |
+| Preservação | RQ-022 existente (doc/versão/formulário/submissões) permanece intacto; RQ-033 existente sem formulário recebe apenas o template ativo; sem duplicar documentos ou formulários; nova execução é idempotente. | PASS |
+| Equipamento RQ-033 | Sem OV.003 usa equipamento ativo de Pós-Venda/Ajuste; sem correspondência fica sem vínculo e não falha. | PASS |
+| RDC 665 | 146 itens e baseline 126 C / 7 NC / 1 OBS / 12 NA (94,0%) intactos; `rdc_requirements`/`rdc_actions` inalterados; as 28 RQs do checklist e as 45 do catálogo retornam `rqTarget.kind="doc"` com template ativo e href de registro. | PASS |
+| Integração | `boot()` e `loadDemo()` chamam `RQCatalog.ensure` (e não `migrateSettings()`); ORDER inclui `rq_catalog.js` antes de `seed.js`; `index.html` e `SGQ-Moderat.html` idênticos com catálogo/tokens v2.6.6; documentação atualizada. | PASS |
+
+### 2) Suíte Node completa na rodada v2.6.6 (30/12/2026)
+`test_rq_catalog` 8/8 · `test_pop_reader` 10/10 · `test_agenda_filtros` 13/13 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_equipment_intervals` 10/10 · `test_ingest_cancel` 14/14 ·
+`test_local` OK · `test_material_flow` 16/16 · `test_public_qr_scroll` 10/10 · `test_rdc665` 17/17 ·
+`test_realtime` 14/14 · `test_responsive` 24/24 · `test_rotinas` 17/17 · `test_theme` 21/21.
+**17 arquivos, todos verdes.**
+
+### 3) Estado real da nuvem (workspace `moderat`)
+Carga aplicada por script com backup prévio do JSON e PATCH otimista em `app_state` (sem exposição de segredos),
+verificada pela API administrativa: 68 documentos (23 existentes preservados + 45 RQs ativos), 45 versões R00 e
+45 formulários ativos, 81 referências RQ resolvidas, vínculos nulos de rotinas/obrigações preenchidos, baseline
+RDC 665 e demais coleções preservados; auditoria 813 → 984 logs (+171 append-only).
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.6 (30/12/2026):** a suíte Node inteira passou (17 arquivos, incluindo o novo `test_rq_catalog.mjs`).
+  A carga no estado real foi conferida pela API administrativa do Supabase; testes Python/Playwright/PostgreSQL seguem
+  sem execução neste ambiente. Os campos dos formulários RQ são um modelo digital proposto a partir dos POPs/MAN-001;
+  ajustes específicos de equipamento/área podem ser feitos pela revisão normal de documentos.
 - **Rodada v2.6.5 (30/12/2026):** a suíte Node inteira passou (15 arquivos, incluindo o novo
   `test_equipment_intervals.mjs`). O reparo dos dados e a atualização da função SQL pública foram aplicados no
   projeto Supabase real e conferidos pela API; a gravação de um novo registro via QR público não foi repetida para

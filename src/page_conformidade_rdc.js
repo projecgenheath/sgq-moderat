@@ -30,6 +30,7 @@ function rdcDocDatalistHtml() {
 }
 function rdcRqDatalistHtml() {
   const s = DB.state; const set = new Set();
+  if (typeof RQCatalog !== 'undefined') RQCatalog.codes.forEach((c) => set.add(c));
   RDC665_SEED.forEach((x) => (x.rq_codes || []).forEach((c) => set.add(c)));
   (s.rdc_requirements || []).forEach((x) => (x.rq_codes || []).forEach((c) => set.add(c)));
   (s.routines || []).forEach((x) => (x.related_rq_codes || []).forEach((c) => set.add(c)));

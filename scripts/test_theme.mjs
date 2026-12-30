@@ -278,7 +278,7 @@ test('Build: guarda embutida no <head> antes do CSS e presente no bundle publica
   const iIdxGuard = idx.indexOf('var RELOAD_KEY');
   const iIdxStyle = idx.indexOf('<style>');
   if (!(iIdxGuard > 0 && iIdxStyle > iIdxGuard)) throw new Error('guarda deveria estar antes do <style> em index.html');
-  has(idx, 'v2.6.5 · ALCOA+'); has(idx, 'v2.6.5 · ambiente');
+  has(idx, 'v2.6.6 · ALCOA+'); has(idx, 'v2.6.6 · ambiente');
 });
 
 console.log(`\n${ok} teste(s) OK, ${fails.length} falha(s).`);
