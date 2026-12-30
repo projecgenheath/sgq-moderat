@@ -96,7 +96,7 @@ Routes.qr = { module: 'equipamentos', render: async (p, q, main) => {
   const quick = (label, sub, href, primary) => `<a class="btn big ${primary ? 'primary' : ''}" style="flex:1 1 46%" href="${href}"><span>${label}</span></a>`;
   const cleanPlan = plans.find((x) => x.maintenance_type === 'cleaning_daily'); const sgl = DB.state.form_templates.find((t) => t.is_active && t.quick_mobile_mode === 'single_tap'); const sql = DB.state.form_templates.find((t) => t.is_active && t.quick_mobile_mode === 'batch_grid');
   main.innerHTML = `${crumbs([{ label: 'Equipamentos', href: '#/equipamentos' }, { label: eq.tag_code }])}
-    <div class="card" style="background:var(--primary);color:#fff"><div class="row"><div><h2 style="color:#fff;margin:0">${esc(eq.tag_code)}</h2><div>${esc(eq.name)}</div><small>${esc(eq.department)} · ${esc(eq.category)} · ${badge(STATUS_LABEL[eq.status] || eq.status, STATUS_COLOR[eq.status])}</small></div><span style="font-size:40px;margin-left:auto">🧵</span></div></div>
+    <div class="card" style="background:var(--primary);color:var(--on-solid)"><div class="row"><div><h2 style="color:var(--on-solid);margin:0">${esc(eq.tag_code)}</h2><div>${esc(eq.name)}</div><small>${esc(eq.department)} · ${esc(eq.category)} · ${badge(STATUS_LABEL[eq.status] || eq.status, STATUS_COLOR[eq.status])}</small></div><span style="font-size:40px;margin-left:auto">🧵</span></div></div>
     ${eq.critical_params_json?.temp_min ? `<div class="alert warn mt12">🌡️ Faixa operacional obrigatória: ${eq.critical_params_json.temp_min} a ${eq.critical_params_json.temp_max} ${eq.critical_params_json.unit}. Último valor: ${logs.find((l) => l.measured_value != null) ? logs.find((l) => l.measured_value != null).measured_value + ' ' + eq.critical_params_json.unit : '—'}</div>` : ''}
     <h3 class="mt16">Ações rápidas</h3>
     <div class="row gap6">${can('equipamentos', 'C') && cleanPlan ? quick('🧼 Registrar limpeza', 'hoje', '#/registros/rapido/' + (sql ? sql.id : 'none') + '?eq=' + eq.tag_code, true) : ''}${can('equipamentos', 'C') ? quick('🔧 Registrar manutenção', '', '#/equipamentos/' + eq.id + '/registrar') : ''}${can('formularios', 'C') && sgl && eq.tag_code === 'OV.003' ? quick('👗 Ajuste Pós-Venda', '1 toque', '#/registros/rapido/' + sgl.id + '?eq=' + eq.tag_code) : ''}${can('equipamentos', 'C') ? quick('🚑 Abrir chamado corretivo', 'com OS', '#/equipamentos/' + eq.id + '/registrar?tipo=corrective') : ''}<a class="btn" style="flex:1 1 46%" href="#/equipamentos/${eq.id}">📄 Ficha completa</a></div>
@@ -207,11 +207,11 @@ async function renderPublicQR(token) {
   const cp = eq.critical_params_json || {};
   document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start">
     <div style="width:100%;max-width:600px">
-      <div class="card" style="background:var(--primary);color:#fff;margin-bottom:12px">
+      <div class="card" style="background:var(--primary);color:var(--on-solid);margin-bottom:12px">
         <div class="row" style="align-items:center">
           <div>
             <small style="opacity:.85">SGQ Moderat · Validação via QR Code</small>
-            <h2 style="color:#fff;margin:2px 0">${esc(eq.tag_code)} — ${esc(eq.name)}</h2>
+            <h2 style="color:var(--on-solid);margin:2px 0">${esc(eq.tag_code)} — ${esc(eq.name)}</h2>
             <small>${esc(eq.department || '—')} · ${esc(eq.category || '—')} · ${badge(STATUS_LABEL[eq.status] || eq.status, STATUS_COLOR[eq.status] || 'gray')}</small>
           </div>
         </div>

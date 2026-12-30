@@ -52,11 +52,11 @@ test('CSS: sticky da primeira coluna só em .tbl.sticky-first (FMEA e demais tab
   if (/\.tbl td:first-child\{[^}]*position:sticky/.test(css)) throw new Error('td:first-child sticky sem .sticky-first');
 });
 test('CSS: topbar compacta em larguras intermediárias (≤1240 px some QR/Novo; ≤960 px some ws/env)', () => {
-  const b1240 = block(css, '@media (max-width:1240px){');
+  const b1240 = block(css, '@media (max-width:1240px), (max-device-width:1240px){');
   has(b1240, '#topbar .btn.primary.hide-m,#topbar #btn-qr.hide-m{display:none}');
   has(b1240, '#topbar .ws small{display:none}');
   has(b1240, '#searchbox{flex:1 1 160px;min-width:0}');
-  const b960 = block(css, '@media (max-width:960px){');
+  const b960 = block(css, '@media (max-width:960px), (max-device-width:960px){');
   has(b960, '#topbar .ws,#topbar .env-tag{display:none}');
   if (/max-width:960px\)\s*and\s*\(min-width:901px\)/.test(css)) throw new Error('regra presa a min-width:901px (falha em 900.x px)');
 });
@@ -81,7 +81,7 @@ test('CSS ≤900 px: alvos de toque ≥44 px vencem a especificidade das regras 
   has(css, '.icon-btn{width:44px;height:44px;min-width:44px}');
 });
 test('CSS ≤760 px: ficha do volume em uma coluna e QR menor', () => {
-  match(css, /@media \(max-width:760px\)\{\s*\.mf-ficha\{grid-template-columns:1fr\}/);
+  match(css, /@media \(max-width:760px\), \(max-device-width:760px\)\{\s*\.mf-ficha\{grid-template-columns:1fr\}/);
   has(css, '.mf-qr-box svg{max-width:200px;max-height:200px}');
 });
 test('CSS ≤640 px: busca vira botão 44×44, cards 2 col, ações full-width, filtros RDC e calendário rolável', () => {
@@ -101,7 +101,7 @@ test('CSS ≤640 px: busca vira botão 44×44, cards 2 col, ações full-width, 
   has(css, '.modal .m-foot{padding:10px 14px}');
 });
 test('CSS ≤360 px: cards em 1 coluna e tag de ambiente oculta', () => {
-  match(css, /@media \(max-width:360px\)\{\s*\.mf-stats\{grid-template-columns:1fr\}\s*#topbar \.env-tag\{display:none\}\s*\}/);
+  match(css, /@media \(max-width:360px\), \(max-device-width:360px\)\{\s*\.mf-stats\{grid-template-columns:1fr\}\s*#topbar \.env-tag\{display:none\}\s*\}/);
 });
 test('CSS base v2.6.0: componentes mf-* e rolagem interna (abas, tabelas, calendário, popover)', () => {
   has(css, 'v2.6.0 — Recebimento de matéria-prima por caixas/volumes');
@@ -118,10 +118,10 @@ test('CSS base v2.6.0: componentes mf-* e rolagem interna (abas, tabelas, calend
   has(css, '.mf-qr-box svg{display:block;width:100%;height:auto;max-width:220px}');
   has(css, '.mf-actions{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:6px}');
   has(css, '.mf-actions .btn{width:100%;white-space:normal;text-align:center}');
-  const b1100 = block(css, '@media (max-width:1100px){');
+  const b1100 = block(css, '@media (max-width:1100px), (max-device-width:1100px){');
   has(b1100, '.mf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}');
   has(b1100, '.mf-filters .fld:first-child{grid-column:1/-1}');
-  match(css, /max-width:1380px\)\{\.rdc-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
+  match(css, /max-width:1380px\), \(max-device-width:1380px\)\{\.rdc-filters\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/);
 });
 test('UI: shell tem backdrop após a sidebar e fecha drawer por backdrop, botão, link e Escape', () => {
   has(ui, 'id="sidebar-backdrop"');
@@ -145,9 +145,9 @@ test('UI: tabelas .tbl fora de .tbl-wrap são envolvidas automaticamente (Mutati
   has(ui, "table.tbl");
   has(ui, 'class="card tight dt-colmenu"');
 });
-test('UI/App: versão vigente (v2.6.1) no rodapé da sidebar e na barra de ambiente', () => {
-  has(ui, 'v2.6.1 · ALCOA+');
-  has(app, 'v2.6.1 · ambiente');
+test('UI/App: versão vigente (v2.6.2) no rodapé da sidebar e na barra de ambiente', () => {
+  has(ui, 'v2.6.2 · ALCOA+');
+  has(app, 'v2.6.2 · ambiente');
 });
 test('Agenda: calendário mensal dentro de .cal-wrap (rolagem horizontal em 360 px)', () => {
   has(agenda, 'class="cal-wrap"');
@@ -212,11 +212,11 @@ test('Build: ORDER inclui material_flow.js após domain.js e page_materiais.js a
   if (!(names.indexOf('material_flow.js') > names.indexOf('domain.js'))) throw new Error('material_flow.js deve vir depois de domain.js');
   if (!(names.indexOf('page_materiais.js') > names.indexOf('page_fornecedores_treinamentos.js'))) throw new Error('page_materiais.js deve vir depois de page_fornecedores_treinamentos.js');
 });
-test('Build: index.html e SGQ-Moderat.html idênticos, >1 MB e com tokens v2.6.0/v2.6.1 (CSS, volumes, drawer, sticky-first, resultado de rotina)', () => {
+test('Build: index.html e SGQ-Moderat.html idênticos, >1 MB e com tokens v2.6.0/v2.6.1/v2.6.2 (CSS, volumes, drawer, sticky-first, resultado de rotina, guarda de viewport)', () => {
   const idx = read('index.html'); const main = read('SGQ-Moderat.html');
   if (idx !== main) throw new Error('index.html e SGQ-Moderat.html divergem — rode scripts/build.mjs e scripts/build.mjs index.html');
   if (idx.length < 1000000) throw new Error('bundle pequeno demais: ' + idx.length);
-  for (const k of ['v2.6.1 · ALCOA+', 'v2.6.1 · ambiente', 'sidebar-backdrop', '@media (max-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine']) has(idx, k, 'token ausente no bundle');
+  for (const k of ['v2.6.2 · ALCOA+', 'v2.6.2 · ambiente', 'sidebar-backdrop', '@media (max-width:1240px), (max-device-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine', 'SGQViewport', 'sgq-device-mobile']) has(idx, k, 'token ausente no bundle');
   if (statSync(join(root, 'index.html')).size !== statSync(join(root, 'SGQ-Moderat.html')).size) throw new Error('tamanhos diferentes');
 });
 test('Documentação: README, ASSUMPTIONS e plano de testes registram v2.6.0, volumes/QR e responsividade', () => {

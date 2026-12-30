@@ -118,6 +118,9 @@ node scripts/test_responsive.mjs
 
 # 12) v2.6.1 — Execução de rotinas: resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado (Node + estático)
 node scripts/test_rotinas.mjs
+
+# 13) v2.6.2 — Tema claro padrão/escuro persistente, contraste ≥4,5:1, exceções papel branco, guarda de viewport (site para computador) e build (Node, estático)
+node scripts/test_theme.mjs
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT
@@ -452,7 +455,49 @@ somente-leitura com resultado, responsável, data/hora, motivo, evidência e ass
 `test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 · `test_doc_code` OK ·
 `test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14 · `test_responsive` 24/24.
 
+## Tema escuro legível, tema claro padrão e proteção contra “site para computador” (v2.6.2) — 30/12/2026
+
+Correção do relato do Alisson (“meu celular está no modo dark, não consigo ver nada”). A v2.6.1 (execução de
+rotinas), a v2.6.0 (volumes/QR e responsividade) e a v2.5.0 (RDC 665) foram preservadas.
+
+### 1) Estático — `node scripts/test_theme.mjs` (21 testes)
+
+| Bloco | Verificação | Resultado |
+|---|---|---|
+| Tema padrão e alternância | `THEME.get()` devolve `light` sem `sgq_theme` salvo (mesmo com `prefers-color-scheme: dark` no ambiente), `dark` apenas com `sgq_theme === 'dark'`; `setTheme` persiste e alterna; falha de `localStorage` não quebra; botões `#li-theme` e `#btn-theme` presentes (inclusive na topbar móvel ≤900 px e no layout forçado). | PASS |
+| Tokens e contraste no escuro | `:root` e `[data-theme=dark]` definem `--on-solid`, `--hover`, `--locked-bg`, `--warn-bg/--warn-ink/--warn-line`; pares de contraste calculados ≥4,5:1 para texto/fundo, texto/cartão, texto/gray-l, texto/hover, muted/secundário, botões sólidos (`--on-solid`), alertas, badges, sidebar e herói de login (`#cfe3e0` sobre verde-escuro). | PASS |
+| Superfícies tokenizadas | Inputs, selects, textarea, `select option`, placeholder, botões (`.btn`, primary/danger/success e hovers), `.tbl*`, pager, `#topbar`, `#searchbox kbd`, `.popover`, `.action-list .act`, `.step`, `.split .pane`, `.pane-head`, `.item-card`, células fixas, `.modal`, `.drawer`, `.comment`, `.drop`, `.file-row`, paleta de busca, cartões de KPI, `.calendar`, `.list-group .li`, `.login-card`, `.profile-pick`, `#mobile-bar`, `#storage-warn`, `.bell .count`, `.locked:after`, bolha do assistente usam tokens; nenhum fundo claro fixo remanescente no CSS base; overrides específicos do escuro para `.alert.*`, `.badge.*`, `.step.done/.blocked`, `.btn.danger:hover`. | PASS |
+| Exceções papel branco | `[data-theme=dark] .form-sheet` e `.qr-label` remapeiam tokens locais para papel branco/texto escuro; `.mf-qr-box` branco; `.form-sheet .locked:after` branco translúcido; `@media print` força tokens claros e oculta `#sgq-desktop-warn`. | PASS |
+| Estilos inline | Ingestão (cartão de aviso e abas fixas), sparkline dos KPIs e cartões primários do Meu Dia usam tokens (`--warn-line`, `--card`, `--primary`, `--on-solid`). | PASS |
+| Media queries e CSS forçado | Todas as consultas móveis incluem `(max-device-width:Npx)`; bloco `html.sgq-device-mobile` (coluna única, drawer, `#mobile-bar`, grades 1 coluna, modal folha inferior, popover fixo, tabelas roláveis) e `html.sgq-desktop-warn-on` (deslocamento de `#app`/`#login` e do drawer/backdrop abaixo do aviso). | PASS |
+| `viewport_guard.js` | Tema aplicado antes da pintura; detecção `screen.width <= 900 && innerWidth > 900`; `html.sgq-device-mobile`; reforço do meta viewport; reload único com `sessionStorage.sgq_viewport_reload`; aviso com o texto pedido, `role="alert"`, botões Recarregar/Fechar; Fechar em memória; `MutationObserver`; `window.SGQViewport` com `smallDevice/desktopMode/forcedMobile/ensureNotice/hideNotice`. | PASS |
+| Build | `scripts/build.mjs` lê `viewport_guard.js` e injeta `<script>${guard}</script>` antes do `<style>`; `index.html` e `SGQ-Moderat.html` idênticos com v2.6.2 e tokens. | PASS |
+
+### 2) Chrome real headless (Playwright, 390×844, 980×800 e 1280×800; script temporário não versionado) — 124 verificações
+
+| Seção | Cenário | Resultado |
+|---|---|---|
+| A) Celular 390×844, sistema em modo escuro | Login abre **claro** por padrão; tocar no tema aplica escuro e persiste após recarregar. No escuro: Meu Dia, Agenda, Documentos, Fornecedores, Volumes, Produção, Conformidade RDC, Configurações, Equipamentos, Registros, Ingestão, KPIs, Dossiê, Treinamentos, NC/CAPA, Auditorias e Reclamações — auditoria de contraste ≥4,5:1 em todos os textos visíveis (exceto `#li-theme` sobre o gradiente e emojis), nenhuma superfície branca fixa (exceto folha RQ/QR, sidebar, herói de login e logos) e sem rolagem horizontal. Drawer da sidebar, popover do usuário, busca global, modal (inputs/select/textarea/tabela/badges/alertas/botões), modal real “Executar rotina” (rotina diária criada no seed) e exceções papel branco (`form-sheet`, `qr-label`, `mf-qr-box`) auditados no escuro; fecha por X e Escape. | PASS |
+| B) Celular 390×844 em tema claro | Login, Meu Dia, Agenda, Volumes, Conformidade RDC e Configurações: contraste ≥4,5:1, sem superfícies escuras e sem rolagem horizontal (após ajuste de `--ink-3`/`--ink-4` e do `small` do herói). | PASS |
+| C) “Site para computador” em 980 px (`screen.width = 390`) | Detectado; recarrega exatamente 1 vez e marca `sessionStorage.sgq_viewport_reload`; aviso grande no topo com o texto pedido, fonte ~40 px, botões ~38 px, altura >100 px; login em 1 coluna abaixo do aviso; tema continua claro por padrão; contraste do aviso ≥4,5:1; botão Recarregar recarrega uma única vez e mantém o aviso; após login o layout móvel forçado está ativo (drawer, `#mobile-bar`, 1 coluna, `#btn-theme` visível), `#app` deslocado pela altura do aviso, drawer abre e fecha, aviso é reinserido após `renderShell`; auditoria de contraste no dashboard escuro forçado passa; Fechar remove o aviso, libera o topo e não volta sozinho (inclusive após mutação do `body`), mantendo o tema escuro; Agenda no escuro sem aviso passa. | PASS |
+| D) “Site para computador” em 1280 px (`screen.width = 390`) | Aviso grande + login em 1 coluna (layout móvel forçado), sem laço de recarga. | PASS |
+| E) Desktop normal 1366 px (`screen.width = 1920`), sistema dark | Tema claro por padrão, sem aviso, sem layout forçado. | PASS |
+
+### 3) Suíte Node completa na rodada v2.6.2 (30/12/2026)
+`test_theme` 21/21 · `test_responsive` 24/24 · `test_rotinas` 17/17 · `test_material_flow` 16/16 ·
+`test_rdc665` 17/17 · `test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 ·
+`test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK · `test_realtime` 14/14.
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.2 (30/12/2026):** a suíte Node inteira passou (12 arquivos, incluindo o novo `test_theme.mjs`).
+  A auditoria de tema foi feita em **Chrome real headless** (Playwright) com script temporário **não versionado**
+  (não substitui `test_mobile.py`/`test_smoke.py` no CI); as capturas de tela ficaram fora do repositório.
+  **Samsung Internet em aparelho físico não foi testado** (não havia dispositivo disponível) — a detecção de
+  “site para computador” foi validada simulando `screen.width = 390` com viewport 980/1280 px no Chrome; o
+  comportamento do menu “Site para computador” de cada navegador pode variar. A impressão foi verificada só por
+  regras CSS (`@media print`), não em impressora física; a leitura de QR por câmera também não foi exercitada.
+  Os testes **Python** (`test_smoke.py`, `test_flows.py`, `test_sql.py`, `test_mobile.py`, `test_preview.py`,
+  `test_supabase.py`, `test_zod.cjs`) seguem sem execução neste ambiente (sem Python/PostgreSQL/Playwright/`zod`).
 - **Rodada v2.6.1 (30/12/2026):** a suíte Node inteira passou (11 arquivos). O fluxo de rotinas foi
   coberto por teste de domínio (12 blocos) + verificações estáticas (5) e por smoke jsdom do modal
   sobre o build; a assinatura por PIN/senha foi exercitada com o serviço de assinatura simulado no

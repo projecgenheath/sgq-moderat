@@ -209,7 +209,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.1 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.2 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
@@ -233,7 +233,7 @@ function renderShell() {
   const ap = document.getElementById('app'); const sbEl = document.getElementById('sidebar'); const sbBack = document.getElementById('sidebar-backdrop');
   const closeSide = () => { if (sbEl) sbEl.classList.remove('open'); };
   // Alinhado ao @media (max-width:900px): até 900 px inclusive a sidebar é drawer; acima, recolhe/expande.
-  document.getElementById('open-side').onclick = () => { if (window.innerWidth <= 900) sbEl.classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
+  document.getElementById('open-side').onclick = () => { if (window.innerWidth <= 900 || (window.SGQViewport && window.SGQViewport.forcedMobile && window.SGQViewport.forcedMobile())) sbEl.classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
   document.getElementById('close-side').onclick = closeSide;
   if (sbBack) sbBack.onclick = closeSide;
   sbEl.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', closeSide));

@@ -93,6 +93,7 @@ node scripts/test_rdc665.mjs       # Conformidade RDC 665: seed/baseline (146 it
 node scripts/test_material_flow.mjs  # v2.6.0: volumes/QR, migração de input_lots, aprovação/reprovação, bloqueio de consumo, FEFO, estorno, rastreabilidade
 node scripts/test_responsive.mjs   # v2.6.0: responsividade global (CSS/UI/build), drawer, alvos ≥44px e regressões de loadDemo/NC sem CAPA
 node scripts/test_rotinas.mjs      # v2.6.1: execução de rotinas — resultado, evidência opcional (Sim/Não), motivo obrigatório, assinatura, histórico e RQ associado
+node scripts/test_theme.mjs        # v2.6.2: tema claro padrão/escuro persistente, contraste ≥4,5:1, exceções papel branco, guarda de viewport (site para computador) e build
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -163,7 +164,7 @@ do equipamento. Demais tipos (limpezas, troca de óleo, calibração, verificaç
 anexo opcional. Detalhes em `ASSUMPTIONS.md › D19` e `tests/plano-testes.md`.
 
 ## 3.1) Refinamentos de experiência
-- **Tema claro/escuro** alternável (topo e tela de login), persistente e respeitando a preferência do sistema (`prefers-color-scheme`).
+- **Tema claro/escuro** alternável (topo e tela de login), persistente. O padrão é **claro** (mesmo com o sistema em modo escuro); o escuro só é aplicado quando escolhido manualmente (`sgq_theme = 'dark'`). Ver §3.18 (v2.6.2).
 - **Mini-gráficos de tendência (SVG)** nos cartões de KPI e gráfico mensal com cores do tema.
 - **Aviso de expiração de sessão** 2 minutos antes, com botão "Continuar sessão".
 - Tabelas com contagem de registros, paginação (25/página), busca, ordenação e colunas configuráveis.
@@ -439,6 +440,67 @@ Ajuste do fluxo de **Agenda › Executar rotina** (pedido do Alisson; a v2.6.0 d
 - **Sem quebra de dados:** ocorrências antigas sem o campo `result` continuam válidas (`done` → Concluída, `skipped` → Ignorada/não aplicável); novas ocorrências já nascem com `result: null` e `evidence_required: false`. Nenhuma coleção ou schema da nuvem foi alterado.
 - **Testes:** `node scripts/test_rotinas.mjs` (domínio + estático: concluir sem evidência, concluir com evidência, indexar “Sim” sem arquivo bloqueia, parcial, não concluída sem/com motivo, assinatura inválida, permissões, ignorada, legado, RQ associado, recorrência/persistência, UI/CSS/docs). O smoke jsdom sobre o build exercita o modal real (seleção do resultado, “Não” padrão, mensagens de erro, fluxo de assinatura e “Ver histórico”). A versão exibida passa a ser **v2.6.1**.
 
+## 3.18) 🌗 Tema escuro legível, tema claro padrão e proteção contra “site para computador” (v2.6.2)
+
+Correção do relato do Alisson (“meu celular está no modo dark, não consigo ver nada”) e proteção para quando o
+navegador do celular abre a página como **site para computador**. A v2.6.1 (execução de rotinas) e as anteriores
+foram preservadas integralmente.
+
+### 3.18.1 Causa e correção do tema escuro
+- **Causa:** o `THEME` aplicava `data-theme="dark"` sempre que o sistema estava em modo escuro (inclusive no
+  primeiro acesso, sem escolha salva), mas várias superfícies (inputs, selects, textareas, botões, tabelas,
+  cabeçalhos, cartões, topbar, popovers, modais, drawer, calendário, login, abas, badges, alertas, telas de
+  volumes/QR e Conformidade RDC) tinham fundo claro fixo em CSS ou estilo inline — resultado: texto claro sobre
+  fundo branco.
+- **Tema claro como padrão:** `THEME.get()` (`src/core.js`) só devolve `dark` quando `sgq_theme === 'dark'`; o
+  `src/viewport_guard.js` (injetado no `<head>`, antes do CSS) aplica `data-theme` antes da primeira pintura. A
+  escolha manual continua persistida em `localStorage` (`sgq_theme`). O botão de tema segue acessível no login
+  (`#li-theme`) e, no app, também no celular (`#btn-theme` visível na topbar em ≤900 px e no layout forçado).
+- **Tokens:** novos tokens em `:root` e `[data-theme=dark]` — `--on-solid` (`#fff` / `#06211e`, texto sobre botões
+  sólidos), `--hover` (`#fafcfb` / `#182925`), `--locked-bg` (véu de registro assinado), `--warn-bg/--warn-ink/
+  --warn-line` (cartões de atenção). Todos os fundos claros fixos do CSS base passaram a usar `var(--card)`,
+  `var(--gray-l)`, `var(--hover)`, `var(--bg)` ou `var(--warn-*)`; overrides específicos do escuro cobrem alertas,
+  bordas de badges, `.step.done/.blocked`, `.btn.danger:hover` e bolhas do assistente. `--ink-3`/`--ink-4` foram
+  ajustados para ≥4,5:1 (WCAG AA) no claro e no escuro, e o `small` do herói de login usa `#cfe3e0`.
+- **Exceções que continuam “papel branco” com texto escuro no escuro:** folha de RQ (`.form-sheet`), etiqueta de QR
+  (`.qr-label`) e caixa do QR (`.mf-qr-box`), além da impressão (`@media print` força tokens claros e oculta o aviso
+  de site para computador). A sidebar e o herói verde-escuro do login mantêm suas cores fixas.
+- **Ajustes pontuais:** cartão de aviso e abas fixas da revisão de ingestão, sparkline dos KPIs e cartões primários
+  do Meu Dia passaram a usar tokens do tema.
+
+### 3.18.2 Navegador abrindo como “site para computador”
+- **Detecção:** `src/viewport_guard.js` identifica `screen.width <= 900` (ou `≤1000` com ponteiro grosso) e
+  `window.innerWidth > 900`. Ao detectar, adiciona `html.sgq-device-mobile`, reforça o `<meta name="viewport">`
+  com `width=device-width, initial-scale=1` e recarrega **uma única vez** (trava em `sessionStorage`,
+  `sgq_viewport_reload`, contra laço). Se o navegador insistir no layout de desktop, mostra no topo o aviso grande
+  e escalado (`#sgq-desktop-warn`, `role="alert"`): “Seu navegador está abrindo o SGQ como site para computador.
+  Desative Site para computador / Desktop site no menu do navegador e recarregue.” com os botões **Recarregar**
+  (relê uma vez) e **Fechar** (oculta o aviso só nesta carga da página; não volta em navegações nem após
+  `renderShell`).
+- **Layout móvel forçado (`html.sgq-device-mobile`):** coluna única, sidebar como drawer acionado por `#open-side`
+  (também no layout forçado, via `SGQViewport.forcedMobile()` em `src/ui.js`), `#mobile-bar` visível, grades em uma
+  coluna, modal em folha inferior, popover fixo, busca como ícone, calendário com rolagem e tabelas roláveis. O
+  aviso fica acima do app (`margin-top` em `#app`/`#login`; drawer e backdrop começam abaixo dele) e é reinserido
+  por `MutationObserver` se o `body` for redesenhado.
+- **Media queries:** todas as consultas móveis por largura passaram a valer também por largura de dispositivo —
+  `(max-width:Npx), (max-device-width:Npx)` — para telas que reportam viewport de desktop mesmo com aparelho
+  pequeno. O aviso e as regras de layout forçado são ocultados na impressão.
+
+### 3.18.3 Testes e versão
+- **`node scripts/test_theme.mjs`** (21 testes): tema claro padrão e alternância persistida, tokens e pares de
+  contraste ≥4,5:1 no escuro (incluindo sidebar e herói de login), regras específicas do escuro, superfícies
+  tokenizadas, ausência de fundos claros fixos, exceções papel branco, alertas/bloqueio, estilos inline, media
+  queries móveis + CSS forçado + impressão, `viewport_guard.js` e ordem/tokens do build.
+- **Chrome real (headless, Playwright):** celular 390×844 com `colorScheme: 'dark'` (login claro por padrão,
+  escuro manual persistido, 17 telas + drawer + popover + busca + modal + “Executar rotina” + folha RQ/QR com
+  auditoria de contraste e de superfícies brancas, sem rolagem horizontal); tema claro em 390; modo “site para
+  computador” simulado em 980 e 1280 px (`screen.width = 390`: detecção, reload único, aviso escalado,
+  Recarregar/Fechar, layout forçado, drawer, tema) e desktop normal 1366 px sem aviso. 124 verificações, todas OK.
+- **Suíte Node completa:** 12 arquivos verdes (`test_theme` 21/21, `test_responsive` 24/24, `test_rotinas` 17/17,
+  `test_material_flow` 16/16, `test_rdc665` 17/17, `test_assistant` 20/20, `test_cloud` 10/10,
+  `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14, `test_local` OK,
+  `test_realtime` 14/14). A versão exibida passa a ser **v2.6.2**.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -550,6 +612,12 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   “Executar rotina” sobre o build. Os testes Python (Playwright/PostgreSQL) seguem sem execução neste
   ambiente; a assinatura por PIN/senha foi exercitada com o serviço de assinatura simulado no jsdom,
   não com um leitor biométrico ou dispositivo físico.
+- Na rodada v2.6.2 (tema escuro, tema claro padrão e guarda de “site para computador”) a suíte Node inteira foi
+  executada (12 arquivos, todos verdes, incluindo o novo `scripts/test_theme.mjs`) e a interface foi auditada em
+  **Chrome real headless** (390×844 com `colorScheme: 'dark'`, mais 980 e 1280 px simulando site para computador
+  com `screen.width = 390`, e desktop 1366 px), com 124 verificações verdes e capturas de tela. Os testes Python
+  (Playwright/PostgreSQL) seguem sem execução neste ambiente; **Samsung Internet em aparelho físico não foi
+  testado** (não havia dispositivo disponível), nem a leitura de QR por câmera ou a impressão física.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

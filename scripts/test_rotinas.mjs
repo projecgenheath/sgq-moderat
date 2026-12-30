@@ -314,7 +314,7 @@ staticCheck('CSS: cartões de resultado (2 colunas → 1 coluna ≤640 px), rád
   has(css, '.res-opts.two{grid-template-columns:repeat(2,minmax(0,1fr))}');
   has(css, '.res-opt{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;min-height:44px;margin:0}');
   has(css, '.res-opt.on{border-color:var(--primary);background:var(--primary-ll);box-shadow:0 0 0 1px var(--primary) inset}');
-  has(css, '@media (max-width:640px){\n  .res-opts,.res-opts.two{grid-template-columns:1fr}\n  .res-opt{padding:12px}\n}');
+  has(css, '@media (max-width:640px), (max-device-width:640px){\n  .res-opts,.res-opts.two{grid-template-columns:1fr}\n  .res-opt{padding:12px}\n}');
 });
 staticCheck('RQ associado (afterSignEffects): marca resultado "done" sem exigir anexo e só conclui ocorrências pendentes/atrasadas', () => {
   has(form, "if (e && ['pending', 'overdue'].includes(e.status))");

@@ -8,6 +8,7 @@ const root = join(here, '..');
 const src = join(root, 'src');
 const ORDER = ['vendor/qrcode.js', 'core.js', 'supabase.js', 'ui.js', 'pdf.js', 'parsers.js', 'ai.js', 'ingestion.js', 'seed.js', 'domain.js', 'material_flow.js', 'rdc665_data.js', 'rdc665.js', 'assistant_context.js', 'assistant_actions.js', 'assistant_ai.js', 'assistant_ui.js', 'page_meudia.js', 'page_ingestao.js', 'page_conformidade_rdc.js', 'page_documentos.js', 'page_agenda.js', 'page_formularios.js', 'page_equip.js', 'page_producao.js', 'page_fornecedores_treinamentos.js', 'page_materiais.js', 'page_nc.js', 'page_reclamacoes_auditorias.js', 'page_kpis_dossie.js', 'page_admin.js', 'app.js'];
 const css = readFileSync(join(src, 'style.css'), 'utf8');
+const guard = readFileSync(join(src, 'viewport_guard.js'), 'utf8');
 const js = ["'use strict';", ...ORDER.map((f) => `/* ===== ${f} ===== */\n` + readFileSync(join(src, f), 'utf8'))].join('\n');
 const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -21,6 +22,9 @@ const html = `<!DOCTYPE html>
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="SGQ Moderat — Sistema Web de Gestão da Qualidade (RDC Anvisa 665/2022) com Ingestão Inteligente de Documentos por IA, trilha de auditoria ALCOA+, assinatura eletrônica, agenda de rotinas, equipamentos com QR Code e Dossiê de inspeção.">
 <title>SGQ Moderat — Sistema de Gestão da Qualidade</title>
+<script>
+${guard}
+</script>
 <style>
 ${css}
 </style>

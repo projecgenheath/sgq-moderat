@@ -297,7 +297,9 @@ function sigHTML(entity, id) { const s = signatureFor(entity, id); return s ? `<
 
 /* ---------- Tema claro/escuro ---------- */
 const THEME = {
-  get() { let saved = null; try { saved = localStorage.getItem('sgq_theme'); } catch (e) {} if (saved === 'dark' || saved === 'light') return saved; try { return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch (e) { return 'light'; } },
+  /* v2.6.2: sem preferência salva o padrão é CLARO (não segue o modo escuro do sistema operacional).
+     O tema escuro só é ativado quando o usuário escolhe manualmente no botão 🌙/☀️ (sgq_theme='dark'). */
+  get() { let saved = null; try { saved = localStorage.getItem('sgq_theme'); } catch (e) {} return saved === 'dark' ? 'dark' : 'light'; },
   apply() { try { document.documentElement.dataset.theme = this.get() === 'dark' ? 'dark' : 'light'; } catch (e) {} },
   toggle() { const next = this.get() === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('sgq_theme', next); } catch (e) {} this.apply(); return next; }
 };
