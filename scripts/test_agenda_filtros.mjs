@@ -298,11 +298,11 @@ staticCheck('Sem quebra de calendário/visão anual/obrigações sob demanda e c
   has(agenda, 'const byDay = {}; openExecs.forEach((e) => (byDay[e.due_date] = byDay[e.due_date] || []).push(e));');
 });
 
-staticCheck('Versão/build/documentação: v2.6.7 nos fontes, bundle idêntico com o filtro e docs atualizados', () => {
-  has(src('ui.js'), 'v2.6.7 · ALCOA+'); has(src('app.js'), 'v2.6.7 · ambiente');
+staticCheck('Versão/build/documentação: v2.6.8 nos fontes, bundle idêntico com o filtro e docs atualizados', () => {
+  has(src('ui.js'), 'v2.6.8 · ALCOA+'); has(src('app.js'), 'v2.6.8 · ambiente');
   const idx = read('index.html'); const bundle = read('SGQ-Moderat.html');
   if (idx !== bundle) throw new Error('index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['v2.6.7 · ALCOA+', 'v2.6.7 · ambiente', 'AGENDA_SITUATIONS', 'Abertas (pendentes e atrasadas)', 'Concluídas (total/parcial)', 'Não concluídas', 'Ignoradas / não aplicáveis', 'Histórico: exibindo', 'Voltar às abertas', "label: 'Ver histórico'"]) has(bundle, k, 'token ausente no bundle');
+  for (const k of ['v2.6.8 · ALCOA+', 'v2.6.8 · ambiente', 'AGENDA_SITUATIONS', 'Abertas (pendentes e atrasadas)', 'Concluídas (total/parcial)', 'Não concluídas', 'Ignoradas / não aplicáveis', 'Histórico: exibindo', 'Voltar às abertas', "label: 'Ver histórico'"]) has(bundle, k, 'token ausente no bundle');
   const readme = read('README.md'); const assump = read('ASSUMPTIONS.md'); const plano = read('tests/plano-testes.md');
   has(readme, '3.19'); has(readme, 'v2.6.3'); has(readme, 'test_agenda_filtros.mjs'); has(readme, 'Abertas (pendentes e atrasadas)');
   has(assump, 'v2.6.3'); has(assump, 'G21'); has(assump, 'test_agenda_filtros.mjs');

@@ -127,7 +127,7 @@ const AssistantContext = {
     const pend = {}; const highlights = [];
     if (can('documentos', 'V')) { const alerts = documentAlerts(); pend.documents_expiring = alerts.length; alerts.slice(0, 3).forEach((a) => highlights.push(`${a.doc.code} ${a.doc.title}: ${a.level === 'expired' ? 'vencido' : 'vence em ' + a.left + ' dia(s)'}`)); }
     if (can('nc_capa', 'V')) {
-      const openN = s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status)); const openC = s.capas.filter((c) => !['closed'].includes(c.status));
+      const openN = s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status) && !ncIsVoid(n)); const openC = s.capas.filter((c) => !['closed'].includes(c.status) && !capaIsVoid(c));
       pend.non_conformities_open = openN.length; pend.capas_open = openC.length; openN.slice(0, 3).forEach((n) => highlights.push(`${n.code || 'NC'}: ${asstClip(n.description || '', 90)} (${STATUS_LABEL[n.status] || n.status})`));
     }
     if (can('conformidade_rdc', 'V') && typeof RDC665 !== 'undefined' && Array.isArray(s.rdc_requirements) && s.rdc_requirements.length) {
@@ -182,10 +182,10 @@ const AssistantContext = {
     /* --- NCs e CAPA --- */
     if (can('nc_capa', 'V')) {
       const ncText = (n) => [n.code, n.description, n.severity, n.status, n.origin_type, n.containment, n.root_cause].join(' ');
-      const rankedN = this.rank(s.non_conformities, ncText, tokens, whole, (a, b) => (['closed', 'resolved'].includes(a.status) ? 1 : 0) - (['closed', 'resolved'].includes(b.status) ? 1 : 0));
+      const rankedN = this.rank(s.non_conformities, ncText, tokens, whole, (a, b) => (!ncIsOpen(a) ? 1 : 0) - (!ncIsOpen(b) ? 1 : 0));
       add('non_conformities', 0.09, rankedN, (n) => ({ id: n.id, code: n.code, description: asstClip(n.description || '', 240), severity: n.severity || '', status: n.status || '', origin_type: n.origin_type || '', containment: asstClip(n.containment || '', 160), root_cause: asstClip(n.root_cause || '', 160), created_at: n.created_at || null }), s.non_conformities.length, { non_conformities_open: s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status)).length });
       const capaText = (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return [nc.code, nc.description, c.status, (c.action_plan || []).map((a) => a.description || a.what || '').join(' ')].join(' '); };
-      add('capas', 0.05, this.rank(s.capas, capaText, tokens, whole, (a, b) => (a.status === 'closed' ? 1 : 0) - (b.status === 'closed' ? 1 : 0)), (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return { id: c.id, nc_code: nc.code || null, nc_description: asstClip(nc.description || '', 160), status: c.status || '', due_date: c.due_date || null, efficacy_check_date: c.efficacy_check_date || null, actions_count: (c.action_plan || []).length }; }, s.capas.length, { capas_open: s.capas.filter((c) => c.status !== 'closed').length });
+      add('capas', 0.05, this.rank(s.capas, capaText, tokens, whole, (a, b) => (!capaIsOpen(a) ? 1 : 0) - (!capaIsOpen(b) ? 1 : 0)), (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return { id: c.id, nc_code: nc.code || null, nc_description: asstClip(nc.description || '', 160), status: c.status || '', due_date: c.due_date || null, efficacy_check_date: c.efficacy_check_date || null, actions_count: (c.action_plan || []).length }; }, s.capas.length, { capas_open: s.capas.filter((c) => c.status !== 'closed').length });
     }
 
     /* --- fornecedores --- */

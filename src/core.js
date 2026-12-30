@@ -156,9 +156,9 @@ const S = () => DB.state.settings;
 
 /* ---------- Trilha de auditoria (append-only) ---------- */
 const AUDIT_APPEND_ONLY = true;
-function audit(action, entity, id, before, after, reason) {
-  const u = Auth.current();
-  DB.state.audit_logs.push({ id: uid(), seq: DB.state.audit_logs.length + 1, actor_user_id: u ? u.id : null, actor_name: u ? u.full_name : 'Sistema', actor_role: u ? u.role : null, action, entity_name: entity, entity_id: id, before_json: before === undefined ? null : JSON.stringify(before), after_json: after === undefined ? null : JSON.stringify(after), reason: reason || null, created_at: nowUTC(), sp_time: spNowISO(), ip_address: 'local' });
+function audit(action, entity, id, before, after, reason, actor) {
+  const u = actor || Auth.current();
+  DB.state.audit_logs.push({ id: uid(), seq: DB.state.audit_logs.length + 1, actor_user_id: u ? (u.id || null) : null, actor_name: u ? (u.full_name || 'Sistema') : 'Sistema', actor_role: u ? (u.role || null) : null, action, entity_name: entity, entity_id: id, before_json: before === undefined ? null : JSON.stringify(before), after_json: after === undefined ? null : JSON.stringify(after), reason: reason || null, created_at: nowUTC(), sp_time: spNowISO(), ip_address: 'local' });
 }
 /* Sem nenhuma função de UPDATE/DELETE para audit_logs: a trilha é append-only por construção (RNF-001, RF-047). */
 

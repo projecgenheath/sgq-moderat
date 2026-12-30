@@ -675,7 +675,34 @@ ativo da RQ-038 (`00000000-0000-4000-8000-300000000038`) e na cópia da versão 
 `Requisito / procedimento violado`; 1 log append-only novo (`rqseed-audit-fix-RQ-038-00000000-0000-4000-8000-300000000038`,
 auditoria 984 → 985). Nenhum outro campo, documento, versão, formulário, submissão, requisito RDC ou log existente foi alterado.
 
+## Meu Dia consistente e baixa lógica de NC/CAPA automáticas (v2.6.8) — 30/12/2026
+
+| Caso | Verificação | Resultado |
+|------|-------------|-----------|
+| Ingestão IA no Meu Dia | `ingestionQueue()` (última versão viva por upload): 22 uploads vivos, 25 jobs `ready_review` antigos de uploads já aprovados não contam; Rascunhos de IA 0, sem ação "revisar IA", fluxo Enviados 22 · Extração IA 0 · Revisão do RT 0 · Ativados 22 · Ciência 0/7. | PASS |
+| Equipamentos ativos | `equipmentIsActive` exclui `Inativo` e `is_active === false` de contadores, `equipmentCriticalAlerts()` e KPI de calibração; `equipmentPlanSummary()` conta equipamentos ativos distintos: 15 (0 atrasados · 15 vencem em breve); `planStatus()` do inativo inalterado para ficha/QR. | PASS |
+| Baixa lógica NC/CAPA | `reconcileAutoOverdueNCs()` baixa 35 NCs + 35 CAPAs `auto_overdue` de equipamentos inativados (status `voided`, sem exclusão física), 70 eventos `void` na trilha com motivo/TAG/RN-003; idempotente na 2ª execução; NCs manuais, de equipamento ativo e fechadas preservadas. | PASS |
+| Reativação | `setEquipmentStatus(..., 'Inativo')` baixa na hora; `checkOverdueOrdersForNC()` não recria para inativo, não duplica para ativo e, após reativação com ordem ainda vencida, abre nova NC (a baixada não bloqueia o `exists`); nova inativação baixa a nova. | PASS |
+| UI/versão/build/docs | Lista de NCs oculta baixadas por padrão com "Mostrar baixadas"; ficha em leitura com banner de baixa; `STATUS_LABEL`/`humanAction` para `voided`/`void`; v2.6.8 nos fontes; `index.html` e `SGQ-Moderat.html` idênticos; README/ASSUMPTIONS/plano de testes atualizados. | PASS |
+
+### 2) Suíte Node completa na rodada v2.6.8 (30/12/2026)
+`test_meudia_consistencia` 9/9 (novo) · `test_agenda_filtros` 13/13 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_equipment_intervals` 10/10 · `test_ingest_cancel` 14/14 ·
+`test_local` OK · `test_material_flow` 16/16 · `test_pdf_layout` 7/7 · `test_pop_reader` 10/10 ·
+`test_public_qr_scroll` 10/10 · `test_rdc665` 17/17 · `test_realtime` 14/14 · `test_responsive` 24/24 ·
+`test_rotinas` 17/17 · `test_rq_catalog` 9/9 · `test_theme` 21/21. **19 arquivos, todos verdes.**
+
+### 3) Estado real da nuvem (workspace `moderat`)
+Backup prévio do `app_state` e PATCH condicional por `updated_at`: 35 NCs e 35 CAPAs automáticas (`auto_overdue`) de
+equipamentos inativados receberam baixa lógica (`status: "voided"` + metadados da baixa) e 70 eventos append-only
+`action: "void"` (35 `non_conformities` + 35 `capas`), com ator `Sistema (reconciliação automática)` e motivo citando a
+TAG do equipamento e a RN-003. Nenhum registro foi excluído fisicamente; demais coleções preservadas (Documentos 0,
+Reclamações 0, Treinamentos 7, Rotinas 54/54, 22 uploads vivos, 58 jobs, 28 equipamentos, 85 planos).
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.8 (30/12/2026):** a suíte Node inteira passou (19 arquivos, incluindo o novo `test_meudia_consistencia.mjs`
+  com 9 blocos). A baixa lógica no estado real foi conferida pela API administrativa do Supabase; testes
+  Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
 - **Rodada v2.6.7 (30/12/2026):** a suíte Node inteira passou (17 arquivos; `test_rq_catalog.mjs` com 9 blocos). A correção
   no estado real foi conferida pela API administrativa do Supabase; testes Python/Playwright/PostgreSQL seguem sem
   execução neste ambiente.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Testes do catálogo RQ (v2.6.7, sem navegador):
+/* Testes do catálogo RQ (v2.6.8, sem navegador):
    - catálogo embutido: 45 códigos RQ-001..RQ-045 únicos/sequenciais, 447 campos,
      chaves únicas por RQ, tipos/opções/faixas válidos, orientações e modos rápidos;
    - RQCatalog.ensure(st): cria documento RQ ativo + versão vigente R00 + formulário
@@ -397,7 +397,7 @@ await check('Baseline RDC 665 intacto (146 itens; 126 C / 7 NC / 1 OBS / 12 NA; 
 });
 
 /* ---------- 8. integração no app/build/UI e documentação ---------- */
-await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui rq_catalog.js; bundle idêntico com catálogo/tokens; docs v2.6.7', async () => {
+await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui rq_catalog.js; bundle idêntico com catálogo/tokens; docs v2.6.8', async () => {
   const app = src('app.js'), seed = src('seed.js'), core = src('core.js'), form = src('page_formularios.js'), conf = src('page_conformidade_rdc.js');
   const build = src('../scripts/build.mjs');
   assert.ok(/if \(!DB\.state\.users\.length\) await seedInitial\(\);[\s\S]{0,700}RQCatalog\.ensure\(DB\.state/.test(app), 'boot deve chamar RQCatalog.ensure em estado carregado');
@@ -418,10 +418,10 @@ await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui
   assert.ok(/const tpls = s\.form_templates\.filter\(\(t\) => t\.is_active\)\.sort\(/.test(form), 'Registros (RQs) deve ordenar por código do documento');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   assert.equal(idx, bundle, 'index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.7 · ALCOA+', 'v2.6.7 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
+  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.8 · ALCOA+', 'v2.6.8 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');
   for (const [n, txt] of [['README.md', readme], ['ASSUMPTIONS.md', assump], ['tests/plano-testes.md', plano]]) {
-    assert.ok(txt.includes('2.6.7'), n + ': versão 2.6.7 ausente');
+    assert.ok(txt.includes('2.6.8'), n + ': versão 2.6.8 ausente');
     assert.ok(txt.includes('test_rq_catalog.mjs'), n + ': test_rq_catalog.mjs ausente');
   }
 });

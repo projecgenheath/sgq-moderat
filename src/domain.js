@@ -174,10 +174,29 @@ function allMaintenanceTypes() { const set = new Map(); DB.state.equipment_maint
 function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'na'; if (!plan.next_due_at) return 'pend'; const d = daysBetween(todayISO(), plan.next_due_at); if (d < 0) return 'late'; if (!plan.last_done_at) return 'pend'; if (d <= (S().due_soon_days || 15)) return 'warn'; return 'ok'; }
 const equipmentLogs = (eqId) => DB.state.equipment_maintenance_logs.filter((l) => l.equipment_id === eqId).sort((a, b) => (b.executed_date || '').localeCompare(a.executed_date || ''));
 function equipmentCell(eq, type) { const plan = DB.state.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === type); const st = planStatus(plan); const last = plan && plan.last_done_at ? fmtDate(plan.last_done_at) : '—'; const next = plan && plan.next_due_at ? fmtDate(plan.next_due_at) : '—'; return { st, last, next, plan }; }
-function equipmentCriticalAlerts() { const out = []; DB.state.equipment.forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
+/* Equipamento operacional: inativado no cadastro (status "Inativo") ou removido logicamente
+   (is_active === false) não entra em contadores, alertas críticos nem KPIs. A ficha e o QR do
+   equipamento inativo continuam usando planStatus() normalmente (histórico preservado). */
+const equipmentIsActive = (eq) => !!eq && eq.is_active !== false && eq.status !== 'Inativo';
+/* Resumo por EQUIPAMENTO ATIVO (não por plano): um equipamento com vários planos vence em breve
+   conta uma única vez; se tiver plano atrasado, entra só em "late". */
+function equipmentPlanSummary() {
+  const late = new Set(), warn = new Set(); const s = DB.state;
+  const active = new Map((s.equipment || []).filter(equipmentIsActive).map((e) => [e.id, e]));
+  (s.equipment_maintenance_plans || []).forEach((p) => {
+    const eq = active.get(p.equipment_id); if (!eq) return;
+    const st = planStatus(p);
+    if (st === 'late') late.add(eq.id); else if (st === 'warn') warn.add(eq.id);
+  });
+  late.forEach((id) => warn.delete(id));
+  return { late: late.size, warn: warn.size, lateIds: [...late], warnIds: [...warn] };
+}
+function equipmentCriticalAlerts() { const out = []; DB.state.equipment.filter(equipmentIsActive).forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
 /* Altera o status do equipamento com trilha de auditoria e notificação (RN-006 e reativação). */
 async function setEquipmentStatus(eq, st, why) {
   await DB.tx(() => { const before = eq.status; eq.status = st; audit('status', 'equipment', eq.id, { status: before }, { status: st }, why); notify(usersWithRole('RT', 'LIDER').map((u) => u.id), 'Status de equipamento alterado', `${eq.tag_code} — ${eq.name}: ${st}. ${why}`, { severity: st === 'Interditado' ? 'critical' : 'info', link: '#/equipamentos/' + eq.id }); });
+  /* Inativação: as NCs automáticas de ordem vencida deste equipamento perdem o objeto e recebem baixa lógica. */
+  if (st === 'Inativo' && typeof reconcileAutoOverdueNCs === 'function') await reconcileAutoOverdueNCs({ equipmentId: eq.id });
 }
 /* Plano "Manutenção Corretiva" por evento: criado sob demanda no primeiro registro
    (quebra/ajuste não agendado) — sem intervalo, portanto sem próxima data. */
@@ -269,7 +288,7 @@ function formPDF(sub) {
 /* ---------- KPIs (RF-041, RF-042) ---------- */
 function autoMetrics(s) {
   const complaints = s.complaints; const answered = complaints.filter((c) => c.responded_at); const onTime = answered.filter((c) => !c.notivisa_deadline || c.responded_at.slice(0, 10) <= c.notivisa_deadline);
-  const inst = s.equipment.filter((e) => /medi[çc][ãa]o|instrumento/i.test(e.category || '')); const instOk = inst.filter((e) => s.equipment_maintenance_plans.some((p) => p.equipment_id === e.id && p.maintenance_type === 'calibration' && planStatus(p) === 'ok'));
+  const inst = s.equipment.filter((e) => equipmentIsActive(e) && /medi[çc][ãa]o|instrumento/i.test(e.category || '')); const instOk = inst.filter((e) => s.equipment_maintenance_plans.some((p) => p.equipment_id === e.id && p.maintenance_type === 'calibration' && planStatus(p) === 'ok'));
   const closed = s.non_conformities.filter((n) => n.status === 'closed'); const closedOk = closed.filter((n) => n.efficacy_verified_at);
   const sup = s.suppliers.filter((x) => x.is_active !== false); const supAvg = sup.length ? sum(sup, (x) => x.annual_score || 0) / sup.length : null;
   const batches = s.production_batches.filter((b) => b.produced_qty); const rework = sum(batches, (b) => b.reworked_qty || 0); const total = sum(batches, (b) => b.produced_qty || 0);
@@ -297,6 +316,51 @@ async function recalcAutoKpis() { const s = DB.state; const defs = autoMetrics(s
 
 /* ---------- NC / CAPA / Mudanças (RF-032 a RF-034, RN-011) ---------- */
 const NC_STAGES = [['open', 'Abertura'], ['contained', 'Contenção imediata'], ['investigating', 'Investigação de causa raiz'], ['action', 'Plano de ação'], ['executing', 'Execução'], ['verifying', 'Verificação de eficácia'], ['closed', 'Encerramento']];
+/* Baixa lógica (RN-003 — nunca exclusão física): NC/CAPA "voided" sai de abertas, críticas,
+   KPIs e filas, mas permanece consultável na lista (histórico) e na trilha de auditoria. */
+const NC_VOID_STATUS = 'voided';
+const NC_CLOSED_STATUSES = ['closed', 'resolved'];
+const ncIsVoid = (n) => !!n && [NC_VOID_STATUS, 'cancelled'].includes(n.status);
+const ncIsOpen = (n) => !!n && !NC_CLOSED_STATUSES.includes(n.status) && !ncIsVoid(n);
+const capaIsVoid = (c) => !!c && [NC_VOID_STATUS, 'cancelled'].includes(c.status);
+const capaIsOpen = (c) => !!c && !NC_CLOSED_STATUSES.includes(c.status) && !capaIsVoid(c) && (() => { const nc = by(DB.state.non_conformities, c.nc_id); return !nc || !ncIsVoid(nc); })();
+const isAutoOverdueNC = (n) => String((n && n.notes) || '').startsWith('auto_overdue:');
+/* Reconciliação idempotente: toda NC automática de ordem vencida ainda aberta cujo equipamento
+   foi inativado (ou não existe mais) recebe baixa lógica, junto com a CAPA aberta vinculada.
+   Cada baixa gera evento próprio na trilha append-only (ação "void"), com motivo e vínculo. */
+async function reconcileAutoOverdueNCs(opts = {}) {
+  const s = DB.state; if (!s) return 0;
+  const equipmentId = opts.equipmentId || null;
+  const targets = [];
+  (s.non_conformities || []).forEach((n) => {
+    if (!ncIsOpen(n) || !isAutoOverdueNC(n)) return;
+    if (equipmentId && n.equipment_id !== equipmentId) return;
+    const eq = by(s.equipment, n.equipment_id);
+    if (eq && equipmentIsActive(eq)) return;
+    targets.push({ n, eq });
+  });
+  if (!targets.length) return 0;
+  const actorName = opts.actorName || 'Sistema (reconciliação automática)';
+  await DB.tx(() => {
+    const now = nowUTC();
+    targets.forEach(({ n, eq }) => {
+      if (!ncIsOpen(n) || !isAutoOverdueNC(n)) return; // proteção contra duplicidade em corrida
+      const linked = (s.capas || []).filter((c) => c.nc_id === n.id && capaIsOpen(c));
+      const eqTxt = eq ? `${eq.tag_code} (${eq.name}) — equipamento inativado no cadastro (status ${eq.status})` : 'equipamento ausente do cadastro';
+      const ncReason = `Baixa lógica da NC automática ${n.code} (${n.notes}): ${eqTxt}; a ordem de execução vencida perdeu o objeto. Cancelada por reconciliação do sistema — registro preservado para auditoria (RN-003).`;
+      const prev = n.status;
+      Object.assign(n, { status: NC_VOID_STATUS, voided_at: now, voided_by: (Auth.current() || {}).id || null, voided_by_name: actorName, void_reason: opts.reason || ncReason, void_kind: 'auto_overdue_equipment_inactive', void_previous_status: prev });
+      audit('void', 'non_conformities', n.id, { status: prev, severity: n.severity }, { status: NC_VOID_STATUS, void_kind: n.void_kind, equipment_id: n.equipment_id, equipment_tag: eq ? eq.tag_code : null, equipment_status: eq ? eq.status : null, capas_baixadas: linked.map((c) => c.code) }, n.void_reason, { full_name: actorName, role: 'SISTEMA', id: null });
+      linked.forEach((c) => {
+        const cp = c.status;
+        const cpReason = `Baixa lógica da CAPA ${c.code} vinculada à NC ${n.code}: ${eqTxt}; a ordem de execução vencida perdeu o objeto. Cancelada por reconciliação do sistema — registro preservado para auditoria (RN-003).`;
+        Object.assign(c, { status: NC_VOID_STATUS, voided_at: now, voided_by: (Auth.current() || {}).id || null, voided_by_name: actorName, void_reason: cpReason, void_kind: 'auto_overdue_equipment_inactive', void_previous_status: cp });
+        audit('void', 'capas', c.id, { status: cp }, { status: NC_VOID_STATUS, void_kind: c.void_kind, nc_id: n.id, nc_code: n.code, equipment_tag: eq ? eq.tag_code : null }, cpReason, { full_name: actorName, role: 'SISTEMA', id: null });
+      });
+    });
+  });
+  return targets.length;
+}
 function nextNCCode() { return `NC-${seq('nc')}/${todayISO().slice(0, 4)}`; }
 const capaOf = (nc) => DB.state.capas.find((c) => c.nc_id === nc.id);
 async function createNC({ origin_type, description, severity, equipment_id, batch_id, complaint_id, opened_by, photos, source }) {
@@ -304,16 +368,18 @@ async function createNC({ origin_type, description, severity, equipment_id, batc
   await DB.tx(() => { s.non_conformities.push(nc); const capa = { id: uid(), nc_id: nc.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }; s.capas.push(capa); audit('create', 'non_conformities', nc.id, null, { code: nc.code, severity, origin: origin_type, source }, 'Não Conformidade aberta'); notify(usersWithRole('RT', 'GQ').map((u) => u.id), severity === 'Crítica' || severity === 'Alta' ? 'NC crítica aberta' : 'Nova Não Conformidade', `${nc.code}: ${description.slice(0, 90)}`, { severity: severity === 'Crítica' ? 'critical' : 'info', link: '#/nc-capas/' + nc.id }); });
   return nc;
 }
-const capasOpen = () => DB.state.capas.filter((c) => !['closed'].includes(c.status));
+const capasOpen = () => DB.state.capas.filter(capaIsOpen);
 async function checkOverdueOrdersForNC() {
   const s = DB.state; if (!s || !Auth.current()) return 0;
+  await reconcileAutoOverdueNCs();
   const today = todayISO(); let created = 0;
   const plans = (s.equipment_maintenance_plans || []).filter((p) => p.is_applicable !== false && p.interval_days > 0 && p.next_due_at && p.next_due_at < today);
   for (const pl of plans) {
     const eq = by(s.equipment, pl.equipment_id);
-    if (!eq || eq.is_active === false || eq.status === 'Inativo') continue;
+    if (!eq || !equipmentIsActive(eq)) continue;
     const key = `auto_overdue:${pl.id}:${pl.next_due_at}`;
-    const exists = (s.non_conformities || []).some((n) => n.notes === key);
+    /* Uma NC automática baixada (equipamento inativado) não impede nova abertura se o equipamento for reativado ainda com a ordem vencida. */
+    const exists = (s.non_conformities || []).some((n) => n.notes === key && !ncIsVoid(n));
     if (exists) continue;
     const sev = (pl.maintenance_type === 'calibration' || pl.maintenance_type === 'thermal_check') ? 'Crítica' : 'Alta';
     await createNC({
@@ -350,7 +416,7 @@ const fmeaBand = (v) => { const b = S().fmea_bands || { medium: 100, high: 200 }
 /* ---------- Revisão Gerencial (RF-043) ---------- */
 function compileManagementReview(period) {
   const s = DB.state; const [y, m] = period.split('-'); const inMonth = (iso) => iso && iso.slice(0, 7) === period;
-  return { period, kpis: s.kpis.filter((k) => k.is_active).map((k) => ({ code: k.code, name: k.name, target: k.target_value, current: kpiCurrent(k).value })), audits: s.audits.filter((a) => a.status !== 'reported' || inMonth(((signatureFor('audits', a.id) || {}).signed_at || '').slice(0, 10))), ncs: s.non_conformities.filter((n) => inMonth(n.opened_at.slice(0, 7)) || n.status !== 'closed').map((n) => ({ code: n.code, severity: n.severity, status: n.status })), capas: s.capas.filter((c) => c.status !== 'closed'), complaints: s.complaints.filter((c) => inMonth(c.received_at.slice(0, 7)) || c.status !== 'answered'), changes: s.change_controls.filter((c) => c.status !== 'closed'), suppliers: s.suppliers.filter((x) => x.is_active !== false).map((x) => ({ name: x.name, score: x.annual_score, status: x.qualification_status, license_expiry: x.license_expiry })), trainings: { pending: s.training_acknowledgments.filter((a) => a.status === 'pending').length, done: s.training_acknowledgments.filter((a) => a.status === 'signed').length } };
+  return { period, kpis: s.kpis.filter((k) => k.is_active).map((k) => ({ code: k.code, name: k.name, target: k.target_value, current: kpiCurrent(k).value })), audits: s.audits.filter((a) => a.status !== 'reported' || inMonth(((signatureFor('audits', a.id) || {}).signed_at || '').slice(0, 10))), ncs: s.non_conformities.filter((n) => !ncIsVoid(n) && (inMonth(n.opened_at.slice(0, 7)) || ncIsOpen(n))).map((n) => ({ code: n.code, severity: n.severity, status: n.status })), capas: s.capas.filter(capaIsOpen), complaints: s.complaints.filter((c) => inMonth(c.received_at.slice(0, 7)) || c.status !== 'answered'), changes: s.change_controls.filter((c) => c.status !== 'closed'), suppliers: s.suppliers.filter((x) => x.is_active !== false).map((x) => ({ name: x.name, score: x.annual_score, status: x.qualification_status, license_expiry: x.license_expiry })), trainings: { pending: s.training_acknowledgments.filter((a) => a.status === 'pending').length, done: s.training_acknowledgments.filter((a) => a.status === 'signed').length } };
 }
 async function createTempAccess({ name, registry, expires_at }) {
   require('documentos', 'V', 'Criar acesso temporário de auditor'); require('dossie', 'V', 'Criar acesso temporário de auditor');

@@ -4,16 +4,22 @@
    ============================================================ */
 Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   require('meu_dia', 'V'); const s = DB.state; const u = Auth.current() || Auth.display(); const role = Auth.isTempAuditor() ? 'AUDITOR' : u.role;
+  /* Reconciliação idempotente antes de contar: NCs automáticas de equipamentos inativados recebem baixa lógica. */
+  if (typeof reconcileAutoOverdueNCs === 'function') await reconcileAutoOverdueNCs();
   materializeRoutines(s, S().horizon_days);
   const today = todayISO(); const week = addDays(today, 7); const isOper = role === 'OPERADOR';
-  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
+  /* Mesma regra da página Ingestão IA (ingestionQueue): só a versão mais recente e viva de cada upload conta.
+     Jobs ready_review antigos de uploads já aprovados são histórico (substituídos), não rascunhos pendentes. */
+  const queue = ingestionQueue();
+  const reviews = queue.map((x) => x.current).filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
   const myExecs = isOper ? s.routine_executions.filter((e) => e.executed_by === u.id && e.status === 'done').length : null;
   const execs = s.routine_executions.filter((e) => ['pending', 'overdue'].includes(e.status) && e.due_date <= week).filter((e) => { const r = routineOf(e); if (isOper) return r && (r.target_department === u.department || !r.target_department); return true; });
   const late = execs.filter((e) => e.status === 'overdue').length; const soon = execs.filter((e) => e.status === 'pending').length;
-  let eqWarn = 0, eqLate = 0; s.equipment_maintenance_plans.forEach((p) => { const st = planStatus(p); if (st === 'warn') eqWarn++; if (st === 'late') eqLate++; });
+  /* Equipamentos: só equipamentos ativos e contagem por equipamento distinto (não por plano). */
+  const eqSum = equipmentPlanSummary(); const eqWarn = eqSum.warn, eqLate = eqSum.late;
   const expiring = s.documents.filter((d) => d.status === 'active').map((d) => ({ d, left: activeVersionOf(d) ? daysToExpire(activeVersionOf(d)) : null })).filter((x) => x.left != null && x.left <= 60);
   const expired = expiring.filter((x) => x.left <= 0).length;
-  const ncs = s.non_conformities.filter((n) => n.status !== 'closed'); const critNc = ncs.filter((n) => ['Crítica', 'Alta'].includes(n.severity));
+  const ncs = s.non_conformities.filter(ncIsOpen); const critNc = ncs.filter((n) => ['Crítica', 'Alta'].includes(n.severity));
   const compl = s.complaints.filter((c) => c.status !== 'answered' && c.status !== 'recall_done'); const critCompl = complaintsCritical();
   const acks = s.training_acknowledgments.filter((a) => a.status === 'pending' && (isOper ? a.user_id === u.id : true)); const ackLate = acks.filter((a) => a.due_date < today).length;
   /* ---- itens fixados por criticidade sanitária (RN-001) ---- */
@@ -25,7 +31,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   if (can('agenda', 'C') && !Auth.isTempAuditor()) execs.filter((e) => !isOper || true).slice(0, 6).forEach((e) => { const r = routineOf(e); if (!r) return; const pop = popOfRoutine(r); acts.push({ ico: e.status === 'overdue' ? '🔴' : '📅', sev: e.status === 'overdue' ? 'high' : 'mid', text: `Rotina: ${r.title}${pop ? ' (' + pop.doc.code + ')' : ''} — vence ${fmtDate(e.due_date)}`, href: '#/agenda?exec=' + e.id, btn: e.status === 'overdue' ? 'Tratar' : 'Executar' }); });
   s.routine_executions.filter((e) => e.status === 'done' && e.form_submission_id && !e.verified).filter((e) => { const r = routineOf(e); return r && /confer|verific|aprova/i.test(r.title); }).slice(0, 4).forEach((e) => acts.push({ ico: '✍️', sev: 'mid', text: `Conferência mensal pendente de assinatura do RT — ${routineOf(e).title}`, href: '#/registros/' + e.form_submission_id, btn: 'Assinar' }));
   s.form_submissions.filter((f) => f.status === 'draft' && f.submitted_by === u.id).slice(0, 5).forEach((f) => { const t = templateVersionOf(f); acts.push({ ico: '📝', sev: 'mid', text: `Rascunho de registro: ${t ? t.name : 'RQ'} aguardando assinatura`, href: '#/registros/' + f.id, btn: 'Finalizar' }); });
-  if (can('nc_capa', 'A')) s.capas.filter((c) => c.status === 'verifying' || (c.status === 'executing' && c.efficacy_due_date && today >= c.efficacy_due_date)).slice(0, 5).forEach((c) => acts.push({ ico: '🧪', sev: 'high', text: `CAPA ${c.code}: verificação de eficácia ${c.efficacy_due_date && today >= c.efficacy_due_date ? 'vencida' : 'agendada'} (${fmtDate(c.efficacy_due_date)})`, href: '#/nc-capas/' + c.nc_id, btn: 'Verificar' }));
+  if (can('nc_capa', 'A')) s.capas.filter((c) => capaIsOpen(c) && (c.status === 'verifying' || (c.status === 'executing' && c.efficacy_due_date && today >= c.efficacy_due_date))).slice(0, 5).forEach((c) => acts.push({ ico: '🧪', sev: 'high', text: `CAPA ${c.code}: verificação de eficácia ${c.efficacy_due_date && today >= c.efficacy_due_date ? 'vencida' : 'agendada'} (${fmtDate(c.efficacy_due_date)})`, href: '#/nc-capas/' + c.nc_id, btn: 'Verificar' }));
   if (can('documentos', 'A')) documentAlerts().filter((a) => a.level === 'alert').forEach((a) => acts.push({ ico: '📄', sev: a.left <= 15 ? 'high' : 'mid', text: `${a.doc.code} ${a.doc.title} vence em ${a.left} dias`, href: '#/documentos/' + a.doc.id, btn: 'Abrir' }));
   if (can('reclamacoes', 'C')) compl.filter((c) => !critCompl.includes(c)).slice(0, 5).forEach((c) => acts.push({ ico: '📩', sev: 'mid', text: `Reclamação ${c.code} — ${STATUS_LABEL[c.status] || c.status}`, href: '#/reclamacoes/' + c.id, btn: 'Tratar' }));
   if (can('treinamentos', 'A')) acks.filter((a) => a.user_id === u.id).forEach((a) => { const v = by(s.document_versions, a.document_version_id); const d = v && docOfVersion(v); acts.push({ ico: '🎓', sev: a.due_date < today ? 'high' : 'mid', text: `Ciência pendente: ${d ? d.code + ' ' + d.title : 'documento'} ${v ? v.revision_code : ''}`, href: '#/treinamentos', btn: 'Ler e assinar' }); });
@@ -39,8 +45,9 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   acts.sort((a, b) => (sevRank[a.sev] ?? 2) - (sevRank[b.sev] ?? 2));
   const card = (cls, lbl, val, sub, href) => `<div class="stat ${cls} card" data-href="${href}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const recent = s.audit_logs.slice(-8).reverse();
-  const flowJobs = s.extraction_jobs.filter((j) => j.status !== 'cancelled'); const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
-  const ncCounts = NC_STAGES.map(([k, l]) => [l, s.non_conformities.filter((n) => n.status === k).length]);
+  /* Fluxo por upload (uma linha por envio vivo = última versão), igual à fila da Ingestão IA. */
+  const flowCurrent = queue.map((x) => x.current);
+  const flow = [['Enviados', flowCurrent.length], ['Extração IA', flowCurrent.filter((j) => ['queued', 'processing', 'failed'].includes(j.status)).length], ['Revisão do RT', reviews.length], ['Ativados', flowCurrent.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
   main.innerHTML = `${crumbs([{ label: 'Meu Dia' }])}
     ${pinned.length ? `<div class="alert err mb12"><div><b>Itens críticos fixados (RN-001 — risco à segurança do paciente e autuação)</b>${pinned.map((x) => `<div class="row mt8"><span>${x.ico}</span><span class="grow">${esc(x.text)}</span><a class="btn xs danger" href="${x.href}">${x.btn}</a></div>`).join('')}</div></div>` : ''}
     ${q.demo === '1' ? `<div class="alert info mb12">🧪 Carregar o conjunto de demonstração? Isso cria usuários de teste, documentos (POP-010, RQ-022, POP-021, RQ-033, MAN-001) via ingestão, registros e históricos. <button class="btn sm primary" id="btn-demo" style="margin-left:8px">Carregar demonstração</button></div>` : ''}
@@ -48,7 +55,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
     <div class="grid4">
       ${can('ingestao', 'V') && role !== 'AUDITOR' ? card(reviews.length ? 'warn' : 'ok', 'Rascunhos de IA', reviews.length, reviews.length ? 'para revisar' : 'tudo revisado', '#/ingestao') : ''}
       ${card(late ? 'late' : soon ? 'warn' : 'ok', 'Rotinas hoje / 7 dias', execs.length, late ? `${late} atrasada(s), ${soon} no prazo` : `${soon} no prazo`, '#/agenda')}
-      ${can('equipamentos', 'V') ? card(eqLate ? 'late' : eqWarn ? 'warn' : 'ok', 'Equipamentos', eqWarn + eqLate, `${eqLate} atrasado(s) · ${eqWarn} vence(m) em breve`, '#/equipamentos') : ''}
+      ${can('equipamentos', 'V') ? card(eqLate ? 'late' : eqWarn ? 'warn' : 'ok', 'Equipamentos', eqLate + eqWarn, `${eqLate} atrasado(s) · ${eqWarn} vence(m) em breve`, '#/equipamentos') : ''}
       ${can('documentos', 'V') ? card(expired ? 'late' : expiring.length ? 'warn' : 'ok', 'Documentos a vencer', expiring.length, `${expired} vencido(s) · janela de 60 dias`, '#/documentos') : ''}
       ${can('nc_capa', 'V') ? card(critNc.length ? 'late' : ncs.length ? 'warn' : 'ok', 'NCs / CAPAs abertas', ncs.length, `${critNc.length} crítica(s)`, '#/nc-capas') : ''}
       ${can('reclamacoes', 'V') ? card(critCompl.length ? 'late' : compl.length ? 'warn' : 'ok', 'Reclamações pendentes', compl.length, `${critCompl.length} grave(s) / notificável(is)`, '#/reclamacoes') : ''}

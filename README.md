@@ -99,6 +99,7 @@ node scripts/test_agenda_filtros.mjs  # v2.6.3: Agenda abre só com tarefas aber
 node scripts/test_public_qr_scroll.mjs  # v2.6.4: página pública de validação via QR Code rolável no celular (body público, classes e saída no boot/login/shell)
 node scripts/test_equipment_intervals.mjs  # v2.6.5: periodicidade padrão dos planos de equipamento, reparo de planos sem intervalo (MAQ3P4), próxima data/status e fallback no SQL público do QR
 node scripts/test_rq_catalog.mjs   # v2.6.7: catálogo das 45 RQs (códigos/chaves/tipos/opções), ensure idempotente, preservação de RQ existente, vínculos/referências, correção conservadora do typo da RQ-038, baseline RDC 665 e bundle
+node scripts/test_meudia_consistencia.mjs  # v2.6.8: Meu Dia sem fantasmas (fila de ingestão), equipamentos ativos distintos, alertas críticos/KPI sem inativos e baixa lógica idempotente de NC/CAPA auto_overdue com auditoria
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -659,6 +660,35 @@ A correção foi incorporada ao catálogo embutido (`src/rq_catalog.js`) e ao bu
   idempotência da correção.
 - **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.7**; `index.html` e `SGQ-Moderat.html` idênticos.
 
+## 3.24) 🩺 Meu Dia sem números fantasmas: fila de ingestão, equipamentos ativos e baixa lógica de NC/CAPA (v2.6.8)
+
+Correção de consistência do painel **Meu Dia** com as telas de origem (o trabalho de PDF/IA da v2.6.7+ foi preservado):
+
+- **Ingestão IA:** o painel passa a usar a mesma regra de `ingestionQueue()` (última versão **viva** por upload).
+  Jobs `ready_review` antigos de uploads já aprovados são histórico substituído, não rascunhos pendentes.
+  No estado real: **Rascunhos de IA = 0**, nenhuma ação de "revisar IA", fluxo por upload
+  **Enviados 22 · Extração IA 0 · Revisão do RT 0 · Ativados 22** e **Ciência da equipe 0/7**.
+- **Equipamentos:** `equipmentIsActive()` (status ≠ `Inativo` e `is_active !== false`) filtra contadores,
+  `equipmentCriticalAlerts()` e o KPI de calibração (`calibration_on_time`). Novo `equipmentPlanSummary()`
+  conta **equipamentos ativos distintos** (não planos): no estado real, **15** (0 atrasados · 15 vencem em breve)
+  em vez de contar planos de equipamentos inativados. `planStatus()` não mudou: a ficha e o QR de um
+  equipamento inativo continuam mostrando o status do plano (histórico preservado).
+- **NC/CAPA automáticas (`auto_overdue`):** baixa **lógica** (status `voided`, sem exclusão física — RN-003) das
+  NCs/CAPAs vinculadas a equipamentos inativados, com `voided_at`, `voided_by`, `void_reason`, `void_kind`,
+  `void_previous_status` e um evento append-only na trilha de auditoria (ação `void`, ator `Sistema`,
+  motivo com TAG do equipamento e RN-003). `reconcileAutoOverdueNCs()` é idempotente e roda ao abrir o
+  Meu Dia/NC e em `setEquipmentStatus(..., 'Inativo')`. As baixadas saem de abertas, críticas, KPIs,
+  revisão gerencial e da lista padrão de NCs; ficam consultáveis em **NCs › Mostrar baixadas** e na ficha
+  (banner de baixa, somente leitura). `checkOverdueOrdersForNC()` ignora NCs baixadas no `exists`, então
+  reativar o equipamento com ordem ainda vencida abre nova NC automática; nova inativação baixa a nova.
+- **Não alterados:** Documentos a vencer 0 (65 ativos com validade 2028-12-28; POP-001 R02 e POP-020 R02 sem
+  `expiry_date`), Reclamações 0, Treinamentos 7 (0 atrasadas, vencimento 2027-01-14) e Rotinas 54/54.
+- **Estado real:** aplicada a baixa lógica das 35 NCs e 35 CAPAs automáticas de equipamentos inativados no
+  workspace `moderat`, com backup prévio, PATCH condicional por `updated_at` e conferência pela API.
+- **Testes:** `node scripts/test_meudia_consistencia.mjs` (novo) cobre o cenário real, reconciliação
+  idempotente, auditoria, alertas críticos, KPI, ficha/QR e reativação/inativação; suíte Node inteira verde.
+- **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.8**; `index.html` e `SGQ-Moderat.html` idênticos.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -791,6 +821,10 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
   (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
   pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
+- Na rodada v2.6.8 (Meu Dia sem números fantasmas + baixa lógica de NC/CAPA automáticas) a suíte Node inteira foi
+  executada (19 arquivos, todos verdes, incluindo o novo `scripts/test_meudia_consistencia.mjs` com 9 blocos). O estado
+  real foi conferido pela API administrativa e as 35 NCs + 35 CAPAs automáticas de equipamentos inativados receberam
+  baixa lógica com trilha de auditoria; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
 - Na rodada v2.6.7 (correção do rótulo da RQ-038) a suíte Node inteira foi executada (17 arquivos, todos verdes,
   incluindo `scripts/test_rq_catalog.mjs` com 9 blocos). A correção no estado real foi aplicada por script com backup
   prévio e PATCH otimista, e conferida pela API administrativa; os testes Python/Playwright/PostgreSQL seguem sem
