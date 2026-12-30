@@ -286,7 +286,55 @@ certificado opcional; a calibração continua exigindo certificado RBC/INMETRO p
 
 **Verificação manual no navegador (29/12/2026, build local servido em HTTP):** login RT, barra visível acima do upload com placeholder e 4 sugestões; busca local de "POP-000 revisão" retornou documento, rotinas e ingestões com links; pergunta real "Resuma o POP-000..." respondeu com fontes e consumo; pedido real "Crie uma rotina semanal..." gerou cartão com diff e botões (proposta **cancelada**, nenhuma rotina criada, `routines.length` 2 → 2); "Limpar conversa" ocultou o painel. Depois do deploy do `ai-proxy` v2, nova pergunta real respondeu sem erros de rede (caminho `messages`). O `ai-proxy` versão 2 está ACTIVE e sem JWT devolve 401 com a mensagem orientando login na nuvem.
 
+## Conformidade RDC 665/2022 (v2.5.0) — `node scripts/test_rdc665.mjs` (17/17, Node 22 sem navegador)
+
+Executado em 30/12/2026 sobre o código-fonte (harness que carrega `core.js`, `ui.js`, `pdf.js`, `ai.js`,
+`ingestion.js`, `domain.js`, `rdc665_data.js`, `rdc665.js`, `assistant_context.js`, `assistant_ai.js` e
+`page_conformidade_rdc.js` em memória, com `IndexedDB`/rede simulados).
+
+| Caso | O que verifica | Evidência |
+|------|----------------|-----------|
+| CT-064 Seed idempotente e baseline | 146 itens únicos (`rdc665-req-001`…`146`), baseline 126 C / 7 NC / 1 OBS / 12 NA, NCs exatas (22, 24, 25, 26, 39, 76, 86), OBS 14, NA 35/55/57/75/80/82/137–142, itens 137–142 sem vínculo documental; `ensure()` repetido não duplica nem altera edições | "seed idempotente: 146 itens únicos…" |
+| CT-065 Dedupe e backfill | Duplicata antiga do mesmo id é descartada mantendo a versão mais recente; item legado sem `current`/`baseline` recebe backfill sem sobrescrever edição local; histórico preservado | "ensure remove duplicatas…" |
+| CT-066 Migração de estado antigo | `migrateSettings` cria `rdc_*` e baseline em estado sem essas chaves, preservando as demais coleções e `meta.rdc665` | "migrateSettings cria coleções…" |
+| CT-067 Planos das 7 NCs + 1 OBS | 8 planos `PA-665-nnn` (`rdc_actions`) com origem, ocorrência, responsável e plano sugeridos do seed, tratamento `Aberta`; itens sem NC/OBS não geram plano | "7 NCs + 1 OBS viram 8 planos rastreáveis…" |
+| CT-068 Validação do checklist | NC/OBS/Pendente sem responsável ou plano são recusados (400); status/prazo inválidos recusados; nada muda | "saveRequirement valida NC/OBS/Pendente…" |
+| CT-069 Salvar NC e persistir | Salvar NC com responsável, prazo, evidência e plano persiste no estado, cria plano automático, histórico (`status`, `prazo`, `plano`…) e auditoria; recarregar do JSON persistido mantém tudo e o baseline intacto | "salvar NC com responsável, prazo, evidência e plano…" |
+| CT-070 Tratamento do plano e permissão A | `Concluída`/`Validada` exigem evidência de eficácia; GQ edita (E) mas recebe 403 ao validar; Diretoria (só A) recebe 403 ao editar campos e consegue validar plano `Concluída` (`Validada`) | "tratamento do plano: Concluída/Validada…" |
+| CT-071 Filtros e dashboard | Status, capítulo, seção, responsável, texto livre (inclui "NCs abertas"), somente NCs/OBS/NA/abertos/pendentes e documento; `chapterStats` (8 capítulos, soma 146); % = C/(C+NC+OBS) | "filtros: status, capítulo, seção…" |
+| CT-072 Vínculos editáveis | Adicionar/remover POP/MAN e RQ grava `doc_codes`/`rq_codes`, histórico `vinculo` e auditoria; baseline e vínculos originais preservados; código inválido recusado (400) | "vínculos editáveis POP/MAN/RQ…" |
+| CT-073 Cobertura por documento | Ativos POP/MAN + códigos citados sem documento ativo; `total` 146, `linked`, % entre vinculados; documento sem vínculo com "—"; badge/botão gerados com o link `#/conformidade-rdc?tab=checklist&doc=CODIGO` | "cobertura por documento: ativos POP/MAN + códigos citados…" |
+| CT-074 RQ pendente | RQ sem documento ativo/template → `rqTarget().kind === 'pending'` com orientação e rotinas da Agenda; com rotina aponta para a Agenda; com RQ ativo/template aponta para o registro | "rqTarget: RQ sem documento ativo = registro esperado/pendente…" |
+| CT-075 Permissões | Matriz `conformidade_rdc` para RT/DIRETORIA/GQ/LÍDER/OPERADOR/AUDITOR; auditor temporário só V/R (`can('conformidade_rdc','R')` verdadeiro, `E/C/A` falsos); `require` audita `access.denied` | "matriz de permissões conformidade_rdc…" |
+| CT-076 Avaliações internas | 146 resultados por ciclo (`AV-RDC-AAAA-001`), aplicar atualiza status atual (NC→C, C→Pendente), última avaliação e histórico `avaliacao`, cria plano para novo pendente, audita e **nunca altera o baseline**; pré-validação atômica recusa ciclo com pendência sem responsável/plano sem alterar nada; reaplicar gera 409; segundo ciclo preserva o primeiro | "avaliação interna: 146 resultados por item…" |
+| CT-077 Exportação CSV/PDF | CSV com BOM UTF-8, separador `;`, 147 linhas, colunas de baseline e atual; PDF começa com `%PDF-`, termina com `%%EOF`, > 5 KB, contém resumo/capítulos/planos; `exportCSV`/`exportPDF` via UI (stubs) devolvem nomes datados; pacote do Dossiê (`buildDocCoverageReport`) com CSV e PDF | "exportação CSV (BOM, ;, 146 linhas…) e PDF…" |
+| CT-078 Assistente IA — contexto RDC | Seções `rdc665_actions`, `rdc665_requirements`, `rdc665_doc_coverage` e `totals.rdc665` presentes; "Quais NCs da RDC 665 estão abertas?" lidera com NCs/planos abertos; "O que o POP-004 cobre da RDC 665?" traz POP-004 e os 9 itens vinculados em `doc_coverage`; "Como está a conformidade por capítulo?" traz os 8 capítulos; totais refletem avaliação aplicada (NC 7→5, C 126→128, baseline 7 NC preservado, 1 avaliação, 7 planos abertos); nenhum segredo no contexto | "Assistente IA: seções rdc665_actions/…" |
+| CT-079 Assistente IA — sugestões, busca e prompt | 3 sugestões RDC em `ASSISTANT_SUGGESTIONS`; busca local devolve `#/conformidade-rdc`, `?item=22` (uma vez), `?tab=planos` para "NC RDC 665" e item vinculado a POP-004 para "POP-004 RDC 665"; `asstSystemPrompt` cita as seções RDC, a regra de % e os links permitidos | "Assistente IA: sugestões RDC, busca local com deep links…" |
+| CT-080 Sem regressão | `DB.empty()` mantém todas as chaves originais + `rdc_requirements`/`rdc_actions`/`rdc_evaluations`; defaults intactos | "sem regressão: DB.empty mantém todas as chaves originais…" |
+
+**Verificação de UI com jsdom (30/12/2026, `index.html` gerado + snapshot real da nuvem, 22 documentos
+ativos, 146 requisitos recém-semeados):** render das 4 abas; dashboard `94,0% · 7 NC · 1 OBS · 12 NA ·
+8 planos · 8 capítulos`; 146 itens (25 por página, "Página 2 de 6"); filtro *Somente NCs* → #22, #24,
+#25, #26, #39, #76, #86; clique em capítulo; busca "POP-004" (14 itens, por vínculo e texto); modal do
+item #22 com baseline, 3 vínculos, histórico e atividade; adicionar vínculo POP-021 e salvar prazo +
+tratamento `Em andamento` (histórico `vinculo`, `prazo`, `tratamento`; baseline inalterado); plano do
+#24 `Em andamento` e recusa de `Concluída` sem eficácia; nova avaliação interna (146 linhas) salva e
+aplicada (#22 → C, #1 → Pendente, baseline #22 continua NC, código `AV-RDC-2026-001`); cobertura com
+POP-021 passando a vinculado; detalhe do POP-004 com badge "RDC 665: 9 req. · 55,6%" e botão "✅ Ver
+requisitos RDC relacionados (9)" (`#/conformidade-rdc?tab=checklist&doc=POP-004`); deep links
+`?item=86` e `?doc=POP-004`; auditor temporário vê CSV/PDF e não vê "Nova avaliação". Com o roteador
+real: menu "✅ Conformidade RDC 665", `#/conformidade-rdc?tab=checklist&doc=POP-004` → 9 itens,
+`?item=22` → modal, chip POP-004 → `#/documentos/<id>` com o botão de cobertura. Sem erros de runtime
+do app (apenas o `crypto.subtle` ausente no jsdom, contornado com `webcrypto` no teste de rota).
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.5.0 (30/12/2026):** a suíte Node foi executada integralmente (`test_assistant` 20/20,
+  `test_cloud` 10/10, `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14,
+  `test_local` OK, `test_rdc665` 17/17, `test_realtime` 14/14). Os testes **Python** (`test_smoke.py`,
+  `test_flows.py`, `test_sql.py`, `test_mobile.py`, `test_zod.cjs`) **não foram executados nesta
+  rodada** porque o ambiente não tinha Python/PostgreSQL nem `zod` instalados; a verificação de UI
+  equivalente para o módulo novo foi feita com jsdom (acima), não com Playwright. Rodar a suíte Python
+  completa no ambiente de sempre antes de promover o build a produção.
 - Provedores externos de IA **não** foram chamados (sem credenciais): testou-se contrato, mascaramento, bloqueio e motor local. A **IA SGQ (nuvem)** foi validada com a chave real da empresa em 29/12/2026 (respostas de leitura e proposta de rotina cancelada).
 - OCR foi testado com uma foto de documento sintético (qualidade 0,94); fotos muito ruins ficam em confiança baixa por design.
 - `test_sql.py` usa PostgreSQL 16 embutido (sem pgcrypto/pgmq), simulando `authenticated` com `request.jwt.claim.sub`; no Supabase a sessão vem do JWT real.

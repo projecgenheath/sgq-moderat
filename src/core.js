@@ -96,7 +96,8 @@ const DB = {
       non_conformities: [], capas: [], change_controls: [], complaints: [], audits: [], risk_assessments: [], kpis: [], management_reviews: [], input_lots: [], deliveries: [],
       electronic_signatures: [], audit_logs: [], notifications: [], email_outbox: [], comments: [], attachments: [],
       document_uploads: [], extraction_jobs: [], extracted_items: [], extraction_approvals: [], unresolved_references: [], ai_usage: [],
-      temp_access: [], deliveries: [], controlled_copies: [], event_occurrences: [], settings: null
+      temp_access: [], deliveries: [], controlled_copies: [], event_occurrences: [], settings: null,
+      rdc_requirements: [], rdc_actions: [], rdc_evaluations: []
     };
   },
   async load() {
@@ -145,6 +146,7 @@ function migrateSettings(st) {
   }
   s.ai = Object.assign(defaultSettings().ai, s.ai || {});
   if (s.ai.provider === 'cloud') s.ai.api_key = '';
+  if (typeof RDC665 !== 'undefined') { try { RDC665.ensure(st); } catch (e) { console.error('Falha ao inicializar Conformidade RDC 665:', e); } }
   return st;
 }
 const S = () => DB.state.settings;
@@ -172,6 +174,10 @@ const PERM = {
   ingestao: { RT: 'VCEAX', DIRETORIA: 'V', GQ: 'VCE', LIDER: '', OPERADOR: '', AUDITOR: 'V', note: { AUDITOR: 'somente histórico', OPERADOR: 'sem acesso', LIDER: 'sem acesso' } },
   meu_dia: { RT: 'VR', DIRETORIA: 'VR', GQ: 'VR', LIDER: 'V', OPERADOR: 'V', AUDITOR: '' },
   documentos: { RT: 'VCEAXR', DIRETORIA: 'VAR', GQ: 'VCER', LIDER: 'V', OPERADOR: 'V', AUDITOR: 'VR' },
+  /* Conformidade RDC 665/2022: V=visualizar E=editar status/responsável/prazo/evidência/observação/plano/vínculos
+     C=criar avaliação interna (reauditoria) A=validar plano de ação (eficácia) R=exportar CSV/PDF. Sem arquivar (X).
+     Os perfis GQ/AUDITOR não validam eficácia (A é exclusivo de RT/Diretoria); auditor temporário acessa só V/R. */
+  conformidade_rdc: { RT: 'VCEAR', DIRETORIA: 'VAR', GQ: 'VCER', LIDER: 'V', OPERADOR: 'V', AUDITOR: 'VR', note: { AUDITOR: 'somente visualizar/exportar', LIDER: 'somente visualizar', OPERADOR: 'somente visualizar', GQ: 'sem aprovar plano (A)' } },
   agenda: { RT: 'VCEAXR', DIRETORIA: 'VR', GQ: 'VCER', LIDER: 'VCE', OPERADOR: 'VC', AUDITOR: 'VR' },
   equipamentos: { RT: 'VCEAXR', DIRETORIA: 'VR', GQ: 'VCER', LIDER: 'VCE', OPERADOR: 'VC', AUDITOR: 'VR' },
   formularios: { RT: 'VCEAXR', DIRETORIA: 'VR', GQ: 'VCER', LIDER: 'VCE', OPERADOR: 'VC', AUDITOR: 'VR' },
@@ -186,14 +192,14 @@ const PERM = {
   admin: { RT: 'VCEAX', DIRETORIA: '', GQ: '', LIDER: '', OPERADOR: '', AUDITOR: '', note: { DIRETORIA: 'configurações são do RT; senha/PIN pelo menu do usuário' } }
 };
 const MODULES = [
-  ['meu_dia', 'Meu Dia', '🏠'], ['ingestao', 'Ingestão IA', '✨'], ['documentos', 'Documentos e Lista Mestra', '📄'], ['agenda', 'Agenda e Rotinas', '📅'],
+  ['meu_dia', 'Meu Dia', '🏠'], ['ingestao', 'Ingestão IA', '✨'], ['documentos', 'Documentos e Lista Mestra', '📄'], ['conformidade_rdc', 'Conformidade RDC 665', '✅'], ['agenda', 'Agenda e Rotinas', '📅'],
   ['equipamentos', 'Equipamentos e QR', '🧵'], ['formularios', 'Registros (RQs)', '📝'], ['producao', 'Produção (DHR)', '🧶'], ['fornecedores', 'Fornecedores', '🚚'],
   ['treinamentos', 'Treinamentos', '🎓'], ['nc_capa', 'NCs, CAPA e Mudanças', '⚠️'], ['reclamacoes', 'Reclamações', '📩'], ['auditorias', 'Auditorias e Riscos', '🔍'],
   ['kpis', 'Indicadores KPI', '📈'], ['dossie', 'Dossiê Anvisa', '📦'], ['admin', 'Configurações', '⚙️']
 ];
 const moduleName = (k) => (MODULES.find((m) => m[0] === k) || [k, k, ''])[1];
 function permFor(module, role) { return (PERM[module] && PERM[module][role]) || ''; }
-function can(module, letter) { const u = Auth.current(); if (!u) return false; if (Auth.isTempAuditor()) { return letter === 'V' || letter === 'R' ? permFor(module, 'AUDITOR').includes(letter) : false; } return permFor(module, u.role).includes(letter); }
+function can(module, letter) { if (Auth.isTempAuditor()) { return letter === 'V' || letter === 'R' ? permFor(module, 'AUDITOR').includes(letter) : false; } const u = Auth.current(); if (!u) return false; return permFor(module, u.role).includes(letter); }
 function require(module, letter, what) {
   if (can(module, letter)) return;
   audit('access.denied', 'permissoes', module, null, { module, letter, what }, what);

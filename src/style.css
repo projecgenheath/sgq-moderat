@@ -551,3 +551,64 @@ tr.clickable{transition:background .12s}
 [data-theme=dark] .rt-pill[data-status=offline]{border-color:#7f1d1d}
 @media print{ .rt-pill,.cloud-refresh-chip{display:none!important} }
 @media (max-width:720px){ .cloud-refresh-chip{font-size:12px;padding:6px 12px} }
+
+/* ============================================================
+   Conformidade RDC 665/2022 — dashboard, checklist, planos,
+   avaliações internas e cobertura por documento
+   ============================================================ */
+.rdc-chapters{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:8px}
+.rdc-chapter{display:flex;flex-direction:column;gap:4px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;cursor:pointer;font:inherit;color:var(--ink);box-shadow:var(--shadow)}
+.rdc-chapter:hover{border-color:var(--primary)}
+.rdc-ch-name{font-weight:600;font-size:12.5px;line-height:1.25}
+.rdc-ch-pct{font-size:18px;font-weight:700;line-height:1.1}
+.rdc-ch-sub{font-size:11px;color:var(--ink-3)}
+.rdc-bar{display:block;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.rdc-bar-fill{display:block;height:100%;border-radius:999px;background:var(--primary)}
+.rdc-bar-fill.ok{background:var(--green)}.rdc-bar-fill.warn{background:var(--amber)}.rdc-bar-fill.late{background:var(--red)}
+.rdc-pctbar{display:flex;align-items:center;gap:8px}.rdc-pctbar .rdc-bar{flex:1;min-width:70px}
+.rdc-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(5,minmax(130px,1fr)) auto;gap:8px;align-items:center}
+@media (max-width:1100px){.rdc-filters{grid-template-columns:1fr 1fr}}
+@media (max-width:640px){.rdc-filters{grid-template-columns:1fr}}
+.rdc-tbl td{vertical-align:top}
+.rdc-row td:first-child{box-shadow:inset 4px 0 0 transparent}
+.rdc-row-c td:first-child{box-shadow:inset 4px 0 0 var(--green)}
+.rdc-row-nc td:first-child{box-shadow:inset 4px 0 0 var(--red)}
+.rdc-row-obs td:first-child{box-shadow:inset 4px 0 0 var(--amber)}
+.rdc-row-pendente td:first-child,.rdc-row-analise td:first-child{box-shadow:inset 4px 0 0 var(--blue)}
+.rdc-row-na td:first-child{box-shadow:inset 4px 0 0 var(--ink-4)}
+.rdc-row-nc td{background:rgba(185,28,28,.055)}
+.rdc-row-obs td{background:rgba(180,83,9,.06)}
+.rdc-row-pendente td,.rdc-row-analise td{background:rgba(29,78,216,.055)}
+.rdc-row-na td{color:var(--ink-3)}
+[data-theme=dark] .rdc-row-nc td{background:rgba(248,113,113,.09)}
+[data-theme=dark] .rdc-row-obs td{background:rgba(251,191,36,.08)}
+[data-theme=dark] .rdc-row-pendente td,[data-theme=dark] .rdc-row-analise td{background:rgba(96,165,250,.09)}
+.rdc-tbl tr.rdc-row:hover td{background:var(--primary-ll)}
+[data-theme=dark] .rdc-tbl tr.rdc-row:hover td{background:#182925}
+.rdc-st{font-weight:600}
+.rdc-overdue{color:var(--red);font-weight:600}
+.rdc-chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0}
+.rdc-chip-wrap{display:inline-flex;align-items:center;border:1px solid var(--line-2);border-radius:999px;background:var(--gray-l);overflow:hidden}
+.rdc-chip{border:0;background:transparent;font:inherit;font-size:11.5px;font-weight:600;padding:2px 7px;cursor:pointer;color:var(--ink);line-height:1.5}
+.rdc-chip:hover{color:var(--primary);text-decoration:underline}
+.rdc-chip.rq{color:var(--purple)}
+.rdc-chip.pending{color:var(--amber)}
+.rdc-chip-x{border:0;border-left:1px solid var(--line-2);background:transparent;font-size:10px;padding:2px 6px;cursor:pointer;color:var(--ink-3);line-height:1.6}
+.rdc-chip-x:hover{color:var(--red);background:var(--red-l)}
+.rdc-links-row{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:6px}
+.rdc-links-lbl{font-size:12px;font-weight:600;color:var(--ink-2);min-width:140px;padding-top:3px}
+.rdc-req-text{font-size:14.5px;line-height:1.5;font-weight:500}
+.rdc-readonly{padding:8px 10px;border:1px dashed var(--line-2);border-radius:7px;background:var(--gray-l);min-height:36px;white-space:pre-wrap;font-size:13px;color:var(--ink)}
+.rdc-detail h4{margin-top:14px}
+.rdc-full{grid-column:1/-1}
+.rdc-plan{border-top:3px solid var(--line-2)}
+.rdc-plan-late,.rdc-plan-red{border-top-color:var(--red)}
+.rdc-plan-amber{border-top-color:var(--amber)}
+.rdc-plan-blue{border-top-color:var(--blue)}
+.rdc-plan-green{border-top-color:var(--green)}
+.rdc-plan-text{font-size:13px;line-height:1.45}
+.rdc-ul{margin:4px 0 0 18px;padding:0}
+.rdc-ul li{margin:2px 0}
+.rdc-ev-tbl select,.rdc-ev-tbl input{min-height:30px;padding:4px 6px;font-size:12px}
+.rdc-detail + .hint{margin-top:6px}
+@media print{.rdc-filters,.rdc-chapters,.page-head .row{display:none!important}}

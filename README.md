@@ -20,7 +20,11 @@ schemas/ingestion.schema.json  Contrato JSON Schema 2020-12 da saída do LLM
 schemas/ingestion.zod.ts    Mesmo contrato em Zod (TypeScript)
 src/                        Código-fonte modular (core, ui, pdf, parsers, ai, ingestion, seed, domain, páginas)
 src/assistant_*.js          Assistente IA do SGQ: contexto compacto, catálogo de ações confirmáveis, cérebro (prompt/JSON/consumo) e interface
+src/rdc665_data.js          Seed oficial do checklist RDC 665/2022 (146 itens da auditoria de out/2023, com baseline e sugestões de plano)
+src/rdc665.js               Domínio da Conformidade RDC 665 (RDC665): seed idempotente, planos, vínculos, cobertura, avaliações, CSV/PDF
+src/page_conformidade_rdc.js  Tela "Conformidade RDC 665" + indicador/botão de cobertura RDC no detalhe do documento
 scripts/                    build do arquivo único + testes automatizados
+scripts/test_rdc665.mjs     Testes da Conformidade RDC 665 (seed/baseline, planos, vínculos, permissões, avaliações, IA, exports)
 scripts/test_assistant.mjs  Testes do Assistente IA (IA simulada, sem API real)
 scripts/test_cloud.mjs      Testes unitários da nuvem (REST simulado)
 scripts/test_realtime.mjs   Testes do tempo real e do merge de 3 vias (WebSocket simulado)
@@ -40,8 +44,11 @@ ASSUMPTIONS.md              Todas as suposições técnicas adotadas
    (5 documentos, 7 usuários, 10 equipamentos com planos, auditoria, FMEA, fornecedores).
    O conteúdo é **ilustrativo**: os procedimentos reais da fábrica entram pelo upload com IA.
 4. Menu: Ingestão IA · Documentos e Lista Mestra · Agenda · Equipamentos e QR · Registros (RQs) ·
-   Produção · Fornecedores · Treinamentos · NCs/CAPA/Mudanças · Reclamações · Auditorias/FMEA ·
+   Conformidade RDC 665 · Produção · Fornecedores · Treinamentos · NCs/CAPA/Mudanças · Reclamações · Auditorias/FMEA ·
    KPIs e Revisão Gerencial · Dossiê Anvisa · Configurações.
+5. **Conformidade RDC 665/2022:** o checklist oficial de auditoria (146 itens, out/2023) já vem
+   carregado no estado (baseline preservado, situação atual editável, planos das 7 NCs + 1 OBS,
+   vínculos com POP/MAN/RQ e cobertura por documento) — ver seção 3.15.
 
 Principais fluxos para experimentar (amostras em `exemplos/`):
 - **Ingestão:** arraste `POP-010_Manutencao_R04.docx` → modo Diff com R03 → revisar lado a lado → assinar como RT.
@@ -78,6 +85,8 @@ cp .env.example .env    # preencha DATABASE_URL, SUPABASE_*, AI_*, SMTP_*
 node scripts/test_local.mjs        # extrator local
 node scripts/test_ingest_cancel.mjs  # exclusão lógica da fila de ingestão (RN-003/CT-013)
 node scripts/test_assistant.mjs    # Assistente IA: contexto, ações confirmadas, revisão RT, permissões e erros
+node scripts/test_rdc665.mjs       # Conformidade RDC 665: seed/baseline (146 itens), planos, vínculos, permissões, avaliações, IA, CSV/PDF
+node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
 python3 scripts/test_smoke.py     # E2E — 72 verificações
@@ -253,6 +262,127 @@ o contexto é um recorte compacto (18.000 caracteres por padrão), então detalh
 longos podem exigir abrir o documento pelo link; as ações são as cinco do catálogo acima (não cria
 NC/CAPA, não assina por outro usuário, não exclui nada); a IA não executa nada sem confirmação.
 
+## 3.15) ✅ Conformidade RDC 665/2022 — checklist, planos de ação, avaliações internas e cobertura por documento (v2.5.0)
+
+**Onde fica:** menu **✅ Conformidade RDC 665** (`#/conformidade-rdc`). A tela tem quatro abas —
+*Checklist RDC 665*, *Planos de ação (NC/OBS)*, *Avaliações internas* e *Cobertura por documento* —
+e aceita links diretos: `#/conformidade-rdc?item=22` (abre o item), `?tab=planos`,
+`?tab=avaliacoes`, `?tab=docs`, `?tab=checklist&doc=POP-004` (filtra pelos requisitos vinculados ao
+documento).
+
+**Base oficial (seed idempotente).** O checklist de auditoria de **outubro/2023** (146 itens,
+`src/rdc665_data.js`) é carregado no estado em `rdc_requirements` (id `rdc665-req-001`…`rdc665-req-146`),
+com **baseline imutável** em `r.baseline` (status, ocorrência/NC, evidência 2023, data 25/10/2023,
+documentos e RQs originais): **126 C · 7 NC · 1 OBS · 12 NA** (NCs 22/004-23, 24/005-23, 25/005-23,
+26/005-23, 39/006-23, 76/007-23, 86/008-23; OBS 14; NA 35, 55, 57, 75, 80, 82, 137–142; itens
+137–142 sem vínculo documental). A **situação atual** fica em `r.current` (status C/NC/OBS/NA/Pendente/
+Em análise, responsável, prazo, evidência atual, observação, plano de ação, status do tratamento,
+evidência de eficácia e última avaliação) e os vínculos editáveis em `r.doc_codes`/`r.rq_codes`.
+`RDC665.ensure()` roda na migração (`migrateSettings`) e em cada render: remove duplicatas do mesmo
+id (mantém a versão mais recente), faz backfill sem sobrescrever edição local e grava
+`meta.rdc665` (`seed_version`, `baseline_date`, `baseline_items: 146`). Nada do baseline é apagado
+quando o status atual muda — o detalhe do item mostra sempre o baseline e o histórico (*timeline*
+append-only) registra cada alteração com autor, data, de → para e observação. As coleções novas
+(`rdc_requirements`, `rdc_actions`, `rdc_evaluations`) entram no `DB.empty()`, no backup JSON, no
+IndexedDB offline e no `app_state` da nuvem (merge/Realtime por `id`/`updated_at`).
+
+**Dashboard e filtros.** Cards clicáveis: % de conformidade atual (e do baseline), conformes, não
+conformes, observações, não aplicáveis, pendentes/em análise, planos em aberto e avaliações internas.
+**% de conformidade = C / (C + NC + OBS)** — NA não entra no denominador (baseline: 126/134 =
+**94,0%**). Há barras por capítulo (clique filtra) e filtros combináveis por capítulo, seção, status,
+responsável, texto livre (nº, artigo, requisito, NC, evidência, documento, sinônimos como "NCs
+abertas") e atalhos *Somente NCs*, *Somente OBS*, *Somente N/A*, *Somente NCs/OBS/Pendentes/Em
+análise*, *Somente NC/OBS/Pendente (com plano)*, *Somente Pendentes/Em análise*; a tabela é paginada
+(25/50/100/todos) com destaque visual por status e contador "N de 146 requisitos · filtro: …".
+
+**Detalhe/edição do item.** Modal com requisito, artigo, capítulo/seção, baseline oficial (status,
+ocorrência, evidência 2023, vínculos originais e plano sugerido no seed), **vínculos atuais** em
+chips clicáveis (POP/MAN → abre o documento; RQ → abre o registro/formulário ou, se ainda não há
+documento ativo nem formulário, explica que é *registro esperado (pendente)*, lista as rotinas da
+Agenda que o geram e indica onde tratar), campos da situação atual (status, responsável com
+sugestões, prazo, status do tratamento, evidência atual, observação, plano de ação, evidência de
+eficácia), histórico e botão *Atividade / Comentários / Anexos* (trilha ALCOA+). Adicionar/remover
+vínculo grava histórico (`vinculo`) e auditoria. Validações: **NC/OBS/Pendente exigem responsável e
+plano de ação**; `Concluída`/`Validada` exigem **evidência de eficácia**; `Validada` exige perfil com
+permissão **A**. Toda gravação é transacional (`DB.tx`) e auditada (`rdc_requirements`).
+
+**Planos de ação (NCs e OBS).** As 7 NCs e a 1 OBS do baseline já nascem como planos rastreáveis
+`PA-665-nnn` (`rdc_actions`), com responsável e plano sugeridos no seed e situação `Aberta`; qualquer
+item que passe a NC/OBS/Pendente ganha plano automaticamente ao ser salvo/avaliado. A aba *Planos de
+ação* mostra cards com origem (NC/OBS/ocorrência), plano, responsável, prazo (alerta de vencido),
+situação do requisito vs. baseline, evidência de eficácia, vínculos e o select de tratamento
+**Aberta → Em andamento → Concluída → Validada** (concluir/validar sem eficácia é recusado; validar
+exige **A**; perfil só com **A**, como a Diretoria, apenas valida planos `Concluída`). Planos de itens
+do baseline continuam visíveis mesmo que o status atual fique conforme.
+
+**Avaliações internas (histórico de ciclos).** *Nova avaliação interna* registra data, tipo
+(Auditoria interna / Reavaliação / Verificação de eficácia), título, auditor, notas e o resultado
+dos **146 itens** (pré-preenchido com o status atual; filtre por nº/artigo/texto/status ou "mostrar
+somente alterados"). O ciclo nasce `Registrada` (código `AV-RDC-AAAA-NNN`) e pode ser **aplicado**
+na criação ou depois (botão *Aplicar ao status atual*, com confirmação): o status atual e a última
+avaliação de cada item são atualizados, o histórico recebe um evento `avaliacao`, o ciclo vira
+`Aplicada` e o baseline de out/2023 **nunca** é alterado; ciclos anteriores ficam preservados.
+Pré-validação atômica: se algum resultado NC/OBS/Pendente não tiver responsável/plano (nem sugestão
+do seed), nada é aplicado e a mensagem indica os itens; reaplicar o mesmo ciclo é bloqueado (409).
+
+**Cobertura por documento.** No detalhe de cada POP/MAN (Documentos e Lista Mestra) aparecem o
+indicador **"RDC 665: N req. · % / NC / OBS"** e o botão **✅ Ver requisitos RDC relacionados (N)**,
+que abre o checklist filtrado por aquele documento. A aba *Cobertura por documento* lista os POP/MAN
+ativos e eventuais códigos citados sem documento ativo, com nº de requisitos vinculados, C/NC/OBS/NA/
+pendentes, % de conformidade entre os vinculados e alerta para documentos ativos ainda sem vínculo
+(no estado real de 30/12/2026: 22 documentos ativos, 21 com vínculo; POP-021 sem vínculo). O grafo de
+referências (docs/RQs citados nos POPs) é usado para pré-preencher os chips; vínculos atuais podem
+ser adicionados/removidos no item.
+
+**Assistente IA.** O contexto compacto ganhou as seções `rdc665_actions`, `rdc665_requirements` e
+`rdc665_doc_coverage` (condicionadas a `can('conformidade_rdc','V')`) e o resumo `totals.rdc665`
+(totais, baseline, % por capítulo, NCs/OBS abertas, pendências e cobertura por documento com os itens
+de cada um). Com perguntas focadas em RDC/pendências/capítulos as seções RDC recebem mais espaço no
+orçamento de 18.000 caracteres e os itens NC/OBS/abertos sobem no ranking; buscas como "POP-004 RDC
+665", "NC RDC 665" e "item 22" devolvem links diretos (`#/conformidade-rdc?item=22`,
+`?tab=planos`, `?tab=checklist&doc=POP-004`). Sugestões novas na barra do Assistente: *"Quais NCs da
+RDC 665 estão abertas?"*, *"O que o POP-004 cobre da RDC 665?"* e *"Como está a conformidade por
+capítulo?"*. O prompt de sistema orienta o uso das seções, da regra de % e dos links; não há novas
+ações de escrita da IA para o checklist (edição é na tela).
+
+**Dossiê e exportações.** *KPIs e Revisão Gerencial › Dossiê* ganhou a parte **Conformidade RDC
+665/2022** (`07_Conformidade_RDC_665/Checklist_RDC665_2022.pdf` e `checklist_rdc665_2022.csv`). Na
+tela do checklist, **⬇ Exportar CSV** (UTF-8 com BOM, separador `;`, 146 linhas + cabeçalho: status
+atual e baseline, evidências, responsável, prazo, plano, tratamento, eficácia, vínculos, última
+avaliação) e **⬇ Exportar PDF** (resumo, capítulos, tabela e planos) exportam o filtro atual quando
+há um; use **Imprimir** do navegador (Ctrl+P) para impressão limpa.
+
+**Permissões (matriz `conformidade_rdc` em `src/core.js`):**
+
+| Perfil | Permissões | Na prática |
+|--------|------------|------------|
+| RT | `VCEAR` | vê, edita o checklist, cria/aplica avaliações, valida planos (`Validada`) e exporta |
+| DIRETORIA | `VAR` | vê, valida planos `Concluída` (sem editar outros campos) e exporta |
+| GQ | `VCER` | vê, edita, cria/aplica avaliações e exporta; não valida (`Validada`) |
+| LÍDER / OPERADOR | `V` | somente visualiza (sem exportar/editar/avaliar) |
+| AUDITOR | `VR` | visualiza e exporta/CSV/PDF (somente leitura) |
+
+O **auditor temporário** (`Auth.isTempAuditor()`) só recebe `V`/`R` — na prática, visualiza e
+exporta, sem editar/criar/validar. **Correção incluída em `can()` (`src/core.js`):** antes, a
+checagem de auditor temporário era inalcançável (`Auth.current()` é nulo nessa sessão) e o auditor
+temporário não conseguia nem visualizar módulos; agora `can()` devolve `V`/`R` conforme a matriz
+`AUDITOR` de cada módulo.
+
+**Testes:** `node scripts/test_rdc665.mjs` — **17/17** (detalhes em `tests/plano-testes.md`).
+Além dele, toda a suíte Node foi reexecutada sem regressão (`test_assistant` 20/20, `test_cloud`
+10/10, `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14, `test_local` OK,
+`test_realtime` 14/14) e a tela foi exercitada com jsdom sobre o `index.html` gerado e o snapshot
+real da nuvem (render das 4 abas, filtros, modal/gravação, vínculo, avaliação aplicada, cobertura no
+detalhe do POP-004, rota `#/conformidade-rdc`, deep links e auditor temporário).
+
+**Limitações conhecidas:** os RQs sem documento ativo/formulário publicado no estado atual (0
+`form_templates`) aparecem como *registro esperado (pendente)* — não são criados automaticamente; o
+contexto do Assistente é compacto (18.000 caracteres por padrão), então listas longas podem ser
+resumidas pelo ranking e pelos totais `totals.rdc665`; o checklist não tem exclusão (apenas
+atualização); a tela não edita o texto do requisito (é o texto oficial do seed). A suíte Python
+(Playwright/PostgreSQL) não foi executada nesta rodada porque o ambiente não tem Python — ver
+`tests/plano-testes.md › Limitações dos testes`.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -350,6 +480,9 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
 - PDF/ZIP são gerados por código próprio (Helvetica/WinAnsi, ZIP sem compressão).
 - Demonstração é local (um navegador); multiusuário, criptografia em repouso e NTP vêm do Supabase em produção.
 - A integração com o ERP SGC Litos é por planilha CSV/XLSX (sem API).
+- Na rodada v2.5.0 (Conformidade RDC 665) a suíte Node foi executada integralmente, mas os testes
+  Python (Playwright/PostgreSQL) não rodaram neste ambiente (sem Python); os fluxos novos de UI foram
+  verificados com jsdom sobre o build e o snapshot real da nuvem.
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

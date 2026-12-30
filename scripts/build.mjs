@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
 const src = join(root, 'src');
-const ORDER = ['vendor/qrcode.js', 'core.js', 'supabase.js', 'ui.js', 'pdf.js', 'parsers.js', 'ai.js', 'ingestion.js', 'seed.js', 'domain.js', 'assistant_context.js', 'assistant_actions.js', 'assistant_ai.js', 'assistant_ui.js', 'page_meudia.js', 'page_ingestao.js', 'page_documentos.js', 'page_agenda.js', 'page_formularios.js', 'page_equip.js', 'page_producao.js', 'page_fornecedores_treinamentos.js', 'page_nc.js', 'page_reclamacoes_auditorias.js', 'page_kpis_dossie.js', 'page_admin.js', 'app.js'];
+const ORDER = ['vendor/qrcode.js', 'core.js', 'supabase.js', 'ui.js', 'pdf.js', 'parsers.js', 'ai.js', 'ingestion.js', 'seed.js', 'domain.js', 'rdc665_data.js', 'rdc665.js', 'assistant_context.js', 'assistant_actions.js', 'assistant_ai.js', 'assistant_ui.js', 'page_meudia.js', 'page_ingestao.js', 'page_conformidade_rdc.js', 'page_documentos.js', 'page_agenda.js', 'page_formularios.js', 'page_equip.js', 'page_producao.js', 'page_fornecedores_treinamentos.js', 'page_nc.js', 'page_reclamacoes_auditorias.js', 'page_kpis_dossie.js', 'page_admin.js', 'app.js'];
 const css = readFileSync(join(src, 'style.css'), 'utf8');
 const js = ["'use strict';", ...ORDER.map((f) => `/* ===== ${f} ===== */\n` + readFileSync(join(src, f), 'utf8'))].join('\n');
 const html = `<!DOCTYPE html>
