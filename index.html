@@ -320,6 +320,78 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .doc-table{margin:6px 12px;border-collapse:collapse;font-size:12px}
 .doc-table td,.doc-table th{border:1px solid var(--line);padding:3px 6px}
 .doc-table tr.hit td{background:#fef9c3}
+
+/* ---------- leitor de POP/MAN/RQ: folha de leitura limpa, sem sobreposição ---------- */
+.pop-reader{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;min-width:0}
+.pop-top{display:flex;align-items:center;justify-content:space-between;gap:12px 18px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--primary-ll),var(--card))}
+.pop-top-main{display:flex;gap:12px;align-items:flex-start;min-width:0;flex:1 1 320px}
+.pop-top-ico{width:38px;height:38px;border-radius:10px;background:var(--primary);color:var(--on-solid);display:inline-flex;align-items:center;justify-content:center;font-size:18px;flex:0 0 auto;box-shadow:0 2px 6px rgba(15,118,110,.25)}
+.pop-top-title{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pop-top-title b{font-size:14.5px;color:var(--ink);line-height:1.3}
+.pop-top-title .hint{line-height:1.45}
+.pop-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex:0 1 auto}
+.pop-progress{display:flex;flex-direction:column;gap:5px;min-width:160px}
+.pop-progress-txt{font-size:12px;color:var(--ink-2);font-weight:600;white-space:nowrap}
+.pop-progress-bar{display:block;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.pop-progress-bar>i{display:block;height:100%;width:0;background:var(--primary);border-radius:999px;transition:width .2s ease}
+.pop-sheet{max-width:1060px;margin:0 auto;padding:26px 32px 34px;font-size:14.5px;line-height:1.65;color:var(--ink)}
+.pop-sheet>*:first-child{margin-top:0}
+.pop-h1{display:flex;align-items:center;font-size:13.5px;font-weight:700;letter-spacing:.045em;text-transform:uppercase;color:var(--ink);margin:30px 0 10px;padding:0 0 7px 10px;border-left:3px solid var(--primary);border-bottom:1px solid var(--line);line-height:1.35}
+.pop-h2{font-size:14.5px;font-weight:700;color:var(--primary-d);margin:20px 0 4px;line-height:1.4}
+.pop-step{display:flex;align-items:flex-start;gap:10px;padding:9px 10px;margin:0 -10px;border-radius:8px;cursor:pointer;transition:background .15s;line-height:1.65}
+.pop-step:hover{background:var(--gray-l)}
+.pop-step input[type=checkbox]{flex:0 0 auto;margin-top:3px;width:18px;height:18px;cursor:pointer;accent-color:var(--primary)}
+.pop-num{flex:0 0 auto;min-width:24px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;font-size:12.5px;color:var(--primary);padding-top:2px;user-select:none}
+.pop-text{flex:1 1 auto;min-width:0;white-space:pre-line;overflow-wrap:break-word}
+.pop-step:has(input:checked){background:var(--primary-ll)}
+.pop-step:has(input:checked) .pop-text{color:var(--ink-3)}
+.pop-step:has(input:checked) .pop-num{color:var(--ink-3)}
+.pop-para{margin:0;padding:7px 0;line-height:1.65}
+.pop-para+.pop-para{padding-top:2px}
+.pop-para+.pop-h2,.pop-step+.pop-h2,.pop-para+.pop-h1,.pop-step+.pop-h1,.pop-table-wrap+.pop-h2,.pop-refs+.pop-h1{margin-top:22px}
+.pop-reader.bare{border:0;border-radius:0;box-shadow:none;background:transparent}
+.pop-reader.bare .pop-sheet{max-width:none;padding:6px 4px 12px;font-size:14px;line-height:1.6}
+.pop-reader.bare .pop-h1{margin-top:18px;font-size:12.5px}
+.pop-reader.bare .pop-h1:first-child{margin-top:4px}
+.pop-reader.bare .pop-h2{font-size:14px;margin-top:14px}
+.pop-reader.bare .pop-table-wrap{margin:8px 0 14px}
+.pop-reader.bare .pop-table{font-size:12px}
+.pop-reader.bare .pop-refs{margin:6px 0 10px}
+[data-theme=dark] .pop-top{background:linear-gradient(180deg,var(--primary-ll),var(--card))}
+[data-theme=dark] .pop-table tbody tr:nth-child(even) td{background:rgba(45,212,191,.05)}
+[data-theme=dark] .pop-step:has(input:checked){background:rgba(45,212,191,.09)}
+[data-theme=dark] .pop-table-title th{background:var(--primary-l);color:#7ee7d8}
+.pop-link{color:var(--primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}
+.pop-refs{list-style:none;margin:8px 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.pop-refs li{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;color:var(--ink-2);max-width:100%;overflow-wrap:anywhere}
+.pop-refs li:before{content:"\1F4C4";font-size:12px}
+.pop-refs a{color:var(--primary);font-weight:600}
+.pop-refs a:hover{text-decoration:underline}
+.pop-table-wrap{margin:12px 0 22px;border:1px solid var(--line);border-radius:10px;overflow-x:auto;background:var(--card);-webkit-overflow-scrolling:touch;max-width:100%}
+.pop-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.55}
+.pop-table th,.pop-table td{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:break-word;word-break:normal}
+.pop-table th{overflow-wrap:normal}
+.pop-table thead th{font-weight:600;font-size:12px;color:var(--ink-2);background:var(--gray-l);letter-spacing:.01em}
+.pop-table .pop-table-title th{background:var(--primary-l);color:var(--primary-d);font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:11px 14px;border-bottom:1px solid var(--line-2)}
+.pop-table tbody td{color:var(--ink)}
+.pop-table tbody tr:nth-child(even) td{background:var(--primary-ll)}
+.pop-table tbody tr:last-child td{border-bottom:0}
+.pop-table td.pop-empty{color:var(--ink-4);text-align:center}
+.pop-note{margin:12px 0 18px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--primary);border-radius:8px;background:var(--gray-l);font-size:13.5px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere}
+@media (max-width:640px){
+  .pop-top{padding:12px 14px}
+  .pop-top-ico{width:34px;height:34px;font-size:16px}
+  .pop-tools{width:100%;justify-content:space-between}
+  .pop-progress{flex:1 1 160px}
+  .pop-sheet{padding:18px 16px 26px;font-size:14px}
+  .pop-h1{margin-top:24px;font-size:12.5px}
+  .pop-h2{font-size:14px}
+  .pop-step{gap:8px;padding:8px 6px;margin:0 -6px}
+  .pop-num{min-width:20px;font-size:12px}
+  .pop-table{font-size:12.5px}
+  .pop-table th,.pop-table td{padding:9px 10px}
+  .pop-refs li{width:100%}
+}
 .item-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px;background:var(--card)}
 .item-card.selected{border-color:var(--primary);box-shadow:0 0 0 2px #0f766e33}
 .item-card.added{border-left:4px solid var(--green)}.item-card.modified{border-left:4px solid #f59e0b}.item-card.removed{border-left:4px solid var(--red)}
@@ -5163,7 +5235,8 @@ async function parseDocx(buf) {
     if (tag === 'p') {
       pIdx++; const st = child.getElementsByTagNameNS(W_NS, 'pStyle')[0]; const style = st ? st.getAttributeNS(W_NS, 'val') || '' : ''; const ol = child.getElementsByTagNameNS(W_NS, 'outlineLvl')[0];
       const text = textOf(child); if (!text) continue;
-      const isHead = /heading|title|ttulo|cabecalho|subttulo/i.test(style) || (ol && +ol.getAttributeNS(W_NS, 'val') < 9);
+      // Parágrafos longos com estilo de título no Word (textos de norma, definições, escopo) são corpo de texto.
+      const isHead = text.length <= 110 && !/[.;!?]$/.test(text) && (/heading|title|ttulo|cabecalho|subttulo/i.test(style) || (ol && +ol.getAttributeNS(W_NS, 'val') < 9));
       blocks.push({ id: 'p' + pIdx, type: isHead ? 'h' : 'p', level: ol ? +ol.getAttributeNS(W_NS, 'val') + 1 : 1, text });
     } else if (tag === 'tbl') {
       tIdx++; const rows = [...child.children].filter((c) => c.localName === 'tr').map((tr) => [...tr.children].filter((c) => c.localName === 'tc').map((tc) => [...tc.children].filter((c) => c.localName === 'p').map((p) => textOf(p)).filter(Boolean).join(' / ')));
@@ -5176,11 +5249,23 @@ async function parseDocx(buf) {
   // (ex.: word/header2.xml) e no rodapé; o header1 costuma ser apenas a capa/primeira página.
   const hfBlocks = [];
   const hfNames = Object.keys(z.entries).filter((n) => /^word\/(header|footer)\d*\.xml$/.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  // Extrai cabeçalho/rodapé preservando a separação entre células da tabela (ex.: "PROCEDIMENTO | N.: POP-019 | Revisão: 03")
+  // e remove códigos de campo do Word (PAGE / NUMPAGES) que às vezes vazam como texto literal.
+  const hfTextOf = (root) => {
+    const parts = [];
+    const collect = (el) => { for (const c of [...(el.children || [])]) { const tag = c.localName;
+      if (tag === 'tbl') { for (const tr of [...c.children].filter((x) => x.localName === 'tr')) { const cells = [...tr.children].filter((x) => x.localName === 'tc').map((tc) => [...tc.children].filter((x) => x.localName === 'p').map((p) => textOf(p)).filter(Boolean).join(' ')).filter(Boolean); if (cells.length) parts.push(cells.join(' | ')); } }
+      else if (tag === 'p') { const t = textOf(c); if (t) parts.push(t); }
+      else if (tag === 'sdt' || tag === 'sdtContent' || tag === 'hdr' || tag === 'ftr' || tag === 'txbxContent') collect(c);
+    } };
+    collect(root);
+    return parts.join(' | ').replace(/\b(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION|DATE|TIME)\b\s*\\\*\s*(?:ARABIC|ROMAN|MERGEFORMAT|ALPHABETIC)\b\s*/gi, '').replace(/\s+/g, ' ').replace(/\s*\|\s*/g, ' | ').trim();
+  };
   for (const name of hfNames) {
     const raw = await z.extract(name); if (!raw) continue;
-    const ht = textOf(new DOMParser().parseFromString(xmlText(raw), 'application/xml').documentElement); if (!ht) continue;
+    const ht = hfTextOf(new DOMParser().parseFromString(xmlText(raw), 'application/xml').documentElement); if (!ht) continue;
     const base = name.split('/').pop().replace('.xml', '');
-    hfBlocks.push({ id: base, type: 'h', level: 0, text: (base.startsWith('header') ? 'Cabeçalho: ' : 'Rodapé: ') + ht });
+    hfBlocks.push({ id: base, type: 'h', level: 0, role: base.startsWith('header') ? 'header' : 'footer', text: (base.startsWith('header') ? 'Cabeçalho: ' : 'Rodapé: ') + ht });
   }
   if (hfBlocks.length) blocks.unshift(...hfBlocks);
   const approxPages = Math.max(1, Math.ceil(blocks.reduce((a, b) => a + (b.type === 'table' ? b.rows.length * 0.3 : 0.08), 0)));
@@ -5302,6 +5387,70 @@ async function extractContent(file, limits) {
   else res = await ocrImage(file, name);
   if (!res.blocks.length) throw new AppError('Nenhum texto pôde ser lido do arquivo. Se for uma foto, envie uma imagem mais nítida e completa.');
   res.kind = kind; res.ext = ext; return res;
+}
+
+/* ============================================================
+   LEITURA LIMPA DO CONTEÚDO EXTRAÍDO (POP/MAN/RQ)
+   Os blocos brutos guardam o texto fiel da extração (inclusive cabeçalhos
+   e rodapés repetidos, usados para detectar código/revisão). Para leitura
+   humana, removemos essas faixas, reclassificamos parágrafos longos que
+   vieram com estilo de título e organizamos tabelas (linha de título
+   mesclada + linha de cabeçalho + linhas de dados).
+   ============================================================ */
+function docFlowIsMetaBlock(b) {
+  if (!b) return true;
+  const id = String(b.id || ''), text = String(b.text || '').trim();
+  if (b.type !== 'table' && b.type !== 'row' && /^(header|footer)/i.test(id)) return true;
+  return /^(Cabeçalho|Rodapé)\s*:/i.test(text);
+}
+function docFlowTableHasHeader(row, cols, titled) {
+  if (titled) return true;
+  if (cols >= 3) return true;
+  if (cols === 2) {
+    const a = String(row[0] || '').trim(), b = String(row[1] || '').trim();
+    if (!a) return false;
+    if (!b) return true;
+    return /^(atividad|fun[çc][ãa]o|[áa]rea|cargo|nome|registro|documento|c[óo]digo|item|tipo|par[âa]metro|requisito|etapa|descri[çc][ãa]o|n[º°o]|data|respons[áa]vel|insumo|equipamento|processo)/i.test(a) || /^(fun[çc][ãa]o|[áa]rea|respons[áa]vel|descri[çc][ãa]o|registro)/i.test(b);
+  }
+  return false;
+}
+function docFlowNormalize(blocks) {
+  const list = Array.isArray(blocks) ? blocks : []; const out = [];
+  list.forEach((b, idx) => {
+    if (!b || docFlowIsMetaBlock(b)) return;
+    if (b.type === 'table') {
+      const clean = (c) => String(c == null ? '' : c).replace(/[ \t]+/g, ' ').replace(/ *\r?\n */g, '\n').trim();
+      const raw = (b.rows || []).map((r) => (Array.isArray(r) ? r : [r]).map(clean)).filter((r) => r.length && r.some(Boolean));
+      if (!raw.length) return;
+      const cols = Math.max(...raw.map((r) => r.length));
+      if (cols <= 1) { const text = raw.map((r) => r.filter(Boolean).join(' ')).filter(Boolean).join('\n'); if (text) out.push({ kind: 'note', idx, text }); return; }
+      let title = null, rows = raw;
+      if (rows[0].length === 1 && cols > 1) { title = rows[0][0] || null; rows = rows.slice(1); }
+      let header = null;
+      if (rows.length && docFlowTableHasHeader(rows[0], cols, !!title)) { header = rows[0]; rows = rows.slice(1); }
+      const fit = (r) => { const x = r.slice(0, cols); while (x.length < cols) x.push(''); return x; };
+      out.push({ kind: 'table', idx, title, header: header ? fit(header) : null, rows: rows.map(fit), cols });
+      return;
+    }
+    const text = String(b.text == null ? '' : b.text).replace(/[ \t]+/g, ' ').trim(); if (!text) return;
+    if (b.type === 'h') {
+      const isRef = text.length <= 100 && /^(POP|MAN|RQ|RDC|LEI|ISO|ANVISA|IN\s)/i.test(text);
+      if (isRef) { out.push({ kind: 'ref', idx, text }); return; }
+      const heading = text.length <= 90 && !/[.;!?]$/.test(text);
+      if (heading) { out.push({ kind: 'heading', idx, level: text === text.toUpperCase() ? 1 : 2, text }); return; }
+    }
+    out.push({ kind: 'para', idx, text });
+  });
+  // Os passos executáveis ficam na seção de detalhamento do procedimento; objetivo, referências,
+  // definições, registros etc. são texto de leitura e não recebem caixa de marcação.
+  const DET = /^(DETALHAMENTO|DESCRI[ÇC][ÃA]O\s+DO\s+PROCESSO|PROCEDIMENTO|ROTINA|PASSOS|MODO\s+DE\s+FAZER)\b/i;
+  let inSteps = false, marked = 0;
+  out.forEach((it) => {
+    if (it.kind === 'heading') { if (DET.test(it.text)) inSteps = true; else if (it.level === 1) inSteps = false; }
+    if (it.kind === 'para' && inSteps) { it.step = true; marked++; }
+  });
+  if (!marked) out.forEach((it) => { if (it.kind === 'para') it.step = true; });
+  return out;
 }
 
 /* ===== ai.js ===== */
@@ -6285,7 +6434,22 @@ function archiveDocument(docId, reason) {
 function documentPDF(doc, watermark, version) {
   const v = version || activeVersionOf(doc) || versionsOf(doc)[0]; const d = new PDFDoc({ orientation: 'portrait', title: `${doc.code} ${doc.title}`, watermark: watermark ? (watermark.startsWith('controlada') ? 'CÓPIA CONTROLADA' : 'CÓPIA NÃO CONTROLADA PARA CONSULTA') : '', header: pdfHeader(`${DOC_TYPES[doc.doc_type]}: ${doc.code} — ${doc.title}`, `Área: ${doc.area || '—'} · Emissão ${fmtDate(v.issue_date)} · Validade ${fmtDate(v.expiry_date)} · Elaborado por: ${(v.responsible_roles || [])[0] || '—'}${watermark && watermark.startsWith('controlada') ? ' · Cópia controlada — ' + watermark.slice(10) : ''}`, v.revision_code) });
   d.heading('Cabeçalho do documento'); d.table([{ label: 'Código', w: 1 }, { label: 'Título', w: 3 }, { label: 'Revisão', w: 1 }, { label: 'Emissão', w: 1 }, { label: 'Validade', w: 1 }], [[doc.code, doc.title, v.revision_code, fmtDate(v.issue_date), fmtDate(v.expiry_date)]]);
-  d.heading('Conteúdo estruturado (trechos do documento original)'); const blocks = v.structured_steps_json || []; blocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table(b.rows[0].map((_, i) => ({ label: String(b.rows[0][i] || ''), w: 1 })), b.rows.slice(1, 40), { size: 7.5 }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
+  const rawBlocks = v.structured_steps_json || [], flow = typeof docFlowNormalize === 'function' ? docFlowNormalize(rawBlocks) : null;
+  d.heading(flow ? 'Conteúdo do documento' : 'Conteúdo estruturado (trechos do documento original)');
+  if (flow) {
+    const cellPdf = (c) => String(c == null ? '' : c).split(/\s+\/\s+|\r?\n/).map((x) => x.trim()).filter(Boolean).join('\n');
+    flow.slice(0, 400).forEach((it) => {
+      if (it.kind === 'heading') d.heading(it.text, it.level === 1 ? 10.5 : 9.5);
+      else if (it.kind === 'table') {
+        if (it.title) d.heading(it.title, 9.5);
+        if (it.header) d.table(it.header.map((label) => ({ label: String(label || '').replace(/\s+/g, ' '), w: 1 })), it.rows.slice(0, 60).map((r) => r.map(cellPdf)), { size: 7.5, zebra: true });
+        else it.rows.forEach((r) => d.text(r.filter(Boolean).join('  |  '), { size: 8.5, gap: 2 }));
+      }
+      else if (it.kind === 'note') d.text(it.text, { size: 8.5, gap: 4 });
+      else if (it.kind === 'ref') d.text('• ' + it.text, { size: 9, gap: 1 });
+      else d.text(it.text, { size: 9, gap: 3 });
+    });
+  } else rawBlocks.slice(0, 400).forEach((b) => { if (b.type === 'h') d.heading(b.text, b.level <= 1 ? 10.5 : 9.5); else if (b.type === 'table') d.table((b.rows[0] || []).map((_, i) => ({ label: String(b.rows[0][i] || ''), w: 1 })), b.rows.slice(1, 40), { size: 7.5 }); else if (b.type === 'row') d.text(b.text, { size: 9 }); else d.text(b.text, { size: 9, gap: 2 }); });
   d.heading('Aprovação'); const vs = v.approval_signature_id ? by(DB.state.electronic_signatures, v.approval_signature_id) : null; d.signatures(vs ? [{ name: vs.user_full_name, role: vs.user_role_name || vs.user_role, registry: vs.user_registry, meaning: vs.meaning, when: spDateTime(vs.signed_at) + ' (UTC-3) · via ' + (vs.auth_method === 'pin' ? 'PIN' : 'senha'), hash: vs.content_sha256 }] : [{ name: '________________________________', role: 'Responsável Técnico', when: 'Pendente de assinatura eletrônica' }]); return d.build();
 }
 
@@ -9841,12 +10005,22 @@ Routes.documento_detalhe = { module: 'documentos', render: async (p, q, main) =>
   let checks = {};
   const renderTab = (t) => {
     const b = main.querySelector('#dbody');
-    if (t === 'content') b.innerHTML = `<div class="card"><div class="row mb8"><b>Protocolo estruturado</b><span class="hint"> — marque os passos durante a execução (marcações de orientação; a prova formal é o RQ assinado)</span></div>${blocks.map((bl, i) => bl.type === 'table' ? `<table class="doc-table"><thead><tr>${(bl.rows[0] || []).map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(bl.rows.slice(1) || []).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : `<label class="chk" style="align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-chk="${i}" ${checks[i] ? 'checked' : ''}> <span style="${bl.type === 'h' ? 'font-weight:600;font-size:15px' : ''}">${bl.type === 'h' ? '' : (i + 1) + '. '}${esc(bl.text)}</span></label>`).join('') || '<p class="muted">Sem conteúdo estruturado.</p>'}</div>`;
+    if (t === 'content') {
+      b.innerHTML = popContentHTML(blocks, { checks, checklist: doc.doc_type !== 'MAN' });
+      const reader = b.querySelector('.pop-reader');
+      if (reader) {
+        const boxes = [...reader.querySelectorAll('[data-chk]')]; const total = boxes.length;
+        const bar = reader.querySelector('[data-pop-progress]'), txt = reader.querySelector('[data-pop-progress-txt]');
+        const sync = () => { const done = boxes.filter((c) => c.checked).length; const pct = total ? Math.round((done / total) * 100) : 0; if (bar) bar.style.width = pct + '%'; if (txt) txt.textContent = `${done} de ${total} ${total === 1 ? 'passo marcado' : 'passos marcados'}`; };
+        boxes.forEach((c) => { c.checked = !!checks[c.dataset.chk]; c.onchange = () => { checks[c.dataset.chk] = c.checked; sync(); }; });
+        const clr = reader.querySelector('[data-pop-clear]'); if (clr) clr.onclick = () => { checks = {}; boxes.forEach((c) => { c.checked = false; }); sync(); };
+        sync();
+      }
+    }
     else if (t === 'versions') b.innerHTML = `<table class="tbl"><thead><tr><th>Revisão</th><th>Situação</th><th>Emissão</th><th>Validade</th><th>Origem</th><th>Assinatura de aprovação</th><th></th></tr></thead><tbody>${vers.map((x) => `<tr><td><b>${esc(x.revision_code)}</b></td><td>${badge(STATUS_LABEL[x.status] || x.status, STATUS_COLOR[x.status] || 'gray')}${x.obsoleted_at ? `<div class="hint">obsoleta em ${fmtDateTime(x.obsoleted_at)}</div>` : ''}</td><td>${fmtDate(x.issue_date)}</td><td>${fmtDate(x.expiry_date)}</td><td>${x.source_upload_id ? 'Ingestão IA' : x.manual ? 'Cadastro manual' : '—'}</td><td>${sigHTML('document_versions', x.id)}</td><td>${can('documentos', 'R') ? `<button class="btn xs" data-verpdf="${x.id}">PDF</button>` : ''}</td></tr>`).join('')}</tbody></table><p class="hint mt8">Revisões obsoletas ficam ocultas para o uso diário, mas permanecem visíveis aqui e na trilha de auditoria (RN-003).</p>${copies.length ? `<h4 class="mt12">Cópias controladas</h4><table class="tbl"><tbody>${copies.map((c) => `<tr><td><b>${esc(c.number)}</b></td><td>${esc(c.place)} · ${esc(c.dest)}</td><td>${badge(c.status === 'collect' ? 'A recolher (revisão obsoleta)' : 'Emitida', c.status === 'collect' ? 'red' : 'green')}</td></tr>`).join('')}</tbody></table>` : ''}`;
     else if (t === 'links') b.innerHTML = `${pendingRefs.length ? `<div class="alert warn">⚠️ Referências pendentes (documento citado ainda não enviado): ${pendingRefs.map((r) => `<b>${esc(r.referenced_code)}</b> (${esc(REL_LABEL[r.relation_type] || r.relation_type)}) ${can('ingestao', 'C') ? `<a class="btn xs" href="#/ingestao">Enviar agora</a>` : ''}`).join('')}</div>` : ''}<table class="tbl"><thead><tr><th>Código</th><th>Relação</th><th>Estado</th><th></th></tr></thead><tbody>${(sj.cross_references || []).map((c) => { const t = activeDocByCode(c.target_code); return `<tr><td><b>${esc(c.target_code)}</b></td><td>${esc(REL_LABEL[c.relation] || c.relation)}</td><td>${t ? badge('Cadastrado — vínculo ativo', 'green') : badge('Aguardando envio', 'amber')}</td><td>${t ? `<a class="btn xs" href="#/documentos/${t.id}">Abrir</a>` : ''}</td></tr>`; }).join('') || '<tr><td class="empty">Nenhum vínculo registrado.</td></tr>'}</tbody></table>${(() => { const incoming = s.documents.filter((x) => x.id !== doc.id && ((activeVersionOf(x) || {}).structured_json || {}).cross_references && ((activeVersionOf(x) || {}).structured_json || {}).cross_references.some((c) => c.target_code === doc.code)); return incoming.length ? `<h4 class="mt12">Citado por</h4><table class="tbl"><tbody>${incoming.map((x) => `<tr><td><a href="#/documentos/${x.id}"><b>${esc(x.code)}</b></a></td><td>${esc(x.title)}</td></tr>`).join('')}</tbody></table>` : ''; })()}`;
     else if (t === 'routines') b.innerHTML = routines.length ? `<table class="tbl"><thead><tr><th>Rotina</th><th>Periodicidade</th><th>Responsável</th><th>RQ</th><th>Próximas ocorrências</th></tr></thead><tbody>${routines.map((r) => { const ex = s.routine_executions.filter((e) => e.routine_id === r.id && ['pending', 'overdue'].includes(e.status)).slice(0, 3); return `<tr><td>${esc(r.title)}</td><td>${esc(FREQ_LABEL[r.frequency_type] || r.frequency_type)}</td><td>${esc(r.responsible_role || '—')}</td><td>${(r.related_rq_codes || []).map(esc).join(', ') || '—'}</td><td>${ex.map((e) => `${fmtDate(e.due_date)} ${e.status === 'overdue' ? badge('atrasada', 'red') : ''}`).join('<br>') || '—'}</td></tr>`; }).join('')}</tbody></table><p class="hint mt8">Cada ocorrência guarda o vínculo com a versão exata do POP de origem (RN-004).</p>` : '<p class="muted">Nenhuma rotina gerada a partir deste documento (MAN/RQ ou POP sem rotinas).</p>';
     else if (t === 'training') { b.innerHTML = (sj.training_targets || []).length ? `<p>Públicos definidos: ${(sj.training_targets || []).map((t) => badge(t.role_or_area, 'blue')).join(' ')}</p>` : ''; b.innerHTML += ack.length ? `<table class="tbl"><thead><tr><th>Colaborador</th><th>Setor</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${ack.map((a) => { const usr = userById(a.user_id); return `<tr><td>${esc(usr ? usr.full_name : '—')}</td><td>${esc(usr ? usr.department : '')}</td><td>${fmtDate(a.due_date)}</td><td>${badge(STATUS_LABEL[a.status] || a.status, a.status === 'signed' ? 'green' : a.due_date < todayISO() ? 'red' : 'amber')}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">Sem pendências de ciência para esta revisão.</p>'; }
-    b.querySelectorAll('[data-chk]').forEach((c) => (c.onchange = () => { checks[c.dataset.chk] = c.checked; }));
     b.querySelectorAll('[data-verpdf]').forEach((btn) => (btn.onclick = () => { require('documentos', 'R'); const vv = by(s.document_versions, btn.dataset.verpdf); savePDF(documentPDF(doc, 'consulta', vv), sanitizeFileName(doc.code + '_' + doc.title + '_' + vv.revision_code + '_copia_nao_controlada.pdf')); }));
   };
   const tabs = new Tabs('#dtabs', tabsL, renderTab); renderTab('content');
@@ -9858,6 +10032,66 @@ Routes.documento_detalhe = { module: 'documentos', render: async (p, q, main) =>
   main.querySelector('#act').onclick = () => openActivity('documents', doc.id, doc.code + ' — ' + doc.title);
 } };
 function askReason(label) { return new Promise((res) => { const m = modal({ title: 'Justificativa', body: `<label class="fld">${esc(label)}<textarea id="why"></textarea></label>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Confirmar</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = () => { close(); res(null); }; b.parentElement.querySelector('[data-a=ok]').onclick = () => { const v = b.querySelector('#why').value.trim(); if (v.length < 5) { toast('Informe uma justificativa (mínimo 5 caracteres).', 'warn'); return; } close(); res(v); }; } }); }); }
+
+/* ============================================================
+   LEITOR DO CONTEÚDO (POP/MAN/RQ) — HTML limpo e legível
+   Usa docFlowNormalize (parsers.js) para remover cabeçalho/rodapé
+   repetidos, corrigir títulos que na verdade são parágrafos e
+   montar tabelas com título mesclado, cabeçalho e linhas de dados.
+   ============================================================ */
+function popInlineHTML(text) {
+  const s = esc(String(text == null ? '' : text));
+  return s.replace(/\bhttps?:\/\/[^\s<]+/gi, (raw) => {
+    const m = /^(.*?)([)\].,;:!?]+)?$/.exec(raw); const url = m[1], tail = m[2] || '';
+    return `<a class="pop-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${tail}`;
+  }).replace(/\r?\n/g, '<br>');
+}
+function popCellHTML(text) {
+  return String(text == null ? '' : text).split(/\s+\/\s+|\r?\n/).map((p) => p.trim()).filter(Boolean).map(popInlineHTML).join('<br>');
+}
+function popTableHTML(t) {
+  const minW = t.cols >= 4 ? ` style="min-width:${Math.min(t.cols * 140, 920)}px"` : '';
+  let html = `<div class="pop-table-wrap"><table class="pop-table"${minW}>`;
+  if (t.title || t.header) html += `<thead>${t.title ? `<tr class="pop-table-title"><th colspan="${t.cols}">${popInlineHTML(t.title)}</th></tr>` : ''}${t.header ? `<tr>${t.header.map((c) => `<th>${popCellHTML(c)}</th>`).join('')}</tr>` : ''}</thead>`;
+  html += `<tbody>${t.rows.map((r) => `<tr>${r.map((c) => c ? `<td>${popCellHTML(c)}</td>` : '<td class="pop-empty">—</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
+  return html;
+}
+function popRefHTML(text) {
+  const m = /^((?:POP|MAN|RQ)\s*[-–]\s*\d{3})\s*[-–]?\s*(.*)$/i.exec(text);
+  if (!m) return `<li>${popInlineHTML(text)}</li>`;
+  const code = m[1].replace(/\s+/g, '').replace('–', '-').toUpperCase(); const rest = m[2] || '';
+  let doc = null; try { if (typeof activeDocByCode === 'function') doc = activeDocByCode(code); } catch (e) { doc = null; }
+  if (doc && doc.id) return `<li><a href="#/documentos/${doc.id}"><b>${esc(code)}</b>${rest ? ' — ' + esc(rest) : ''}</a></li>`;
+  return `<li><b>${esc(code)}</b>${rest ? ' — ' + esc(rest) : ''}</li>`;
+}
+function popContentHTML(blocks, opts = {}) {
+  const flow = typeof docFlowNormalize === 'function' ? docFlowNormalize(blocks) : [];
+  const showChk = opts.checklist !== false;
+  const total = showChk ? flow.filter((it) => it.kind === 'para' && it.step).length : 0;
+  const tools = total ? `<div class="pop-tools"><div class="pop-progress" role="status" aria-live="polite"><span class="pop-progress-txt" data-pop-progress-txt>0 de ${total} passos marcados</span><span class="pop-progress-bar" aria-hidden="true"><i data-pop-progress style="width:0%"></i></span></div>${opts.bare ? '' : '<button type="button" class="btn sm ghost" data-pop-clear>Limpar marcações</button>'}</div>` : '';
+  const header = opts.bare ? '' : `<div class="pop-top"><div class="pop-top-main"><span class="pop-top-ico" aria-hidden="true">📖</span><div class="pop-top-title"><b>Protocolo estruturado</b><span class="hint">${total ? 'Marque os passos durante a execução — marcações de orientação; a prova formal é o RQ assinado.' : 'Conteúdo do documento organizado para leitura.'}</span></div></div>${tools}</div>`;
+  const openReader = `<div class="pop-reader${opts.bare ? ' bare' : ''}">${header}`;
+  if (!flow.length) return `${openReader}<article class="pop-sheet"><p class="muted">Sem conteúdo estruturado.</p></article></div>`;
+  const checks = opts.checks || {}; let step = 0, body = '', refsOpen = false;
+  const closeRefs = () => { if (refsOpen) { body += '</ul>'; refsOpen = false; } };
+  flow.forEach((it) => {
+    if (it.kind !== 'ref') closeRefs();
+    if (it.kind === 'heading') { body += `<h4 class="pop-h${it.level}">${esc(it.text)}</h4>`; }
+    else if (it.kind === 'para') {
+      if (showChk && it.step) {
+        step++;
+        body += `<label class="pop-step"><input type="checkbox" data-chk="${it.idx}" ${checks[it.idx] ? 'checked' : ''}><span class="pop-num" aria-hidden="true">${step}.</span><span class="pop-text">${popInlineHTML(it.text)}</span></label>`;
+      } else {
+        body += `<p class="pop-para"><span class="pop-text">${popInlineHTML(it.text)}</span></p>`;
+      }
+    }
+    else if (it.kind === 'ref') { if (!refsOpen) { body += '<ul class="pop-refs">'; refsOpen = true; } body += popRefHTML(it.text); }
+    else if (it.kind === 'note') { body += `<div class="pop-note">${popInlineHTML(it.text)}</div>`; }
+    else if (it.kind === 'table') { body += popTableHTML(it); }
+  });
+  closeRefs();
+  return `${openReader}<article class="pop-sheet">${body}</article></div>`;
+}
 
 /* ===== page_agenda.js ===== */
 /* ============================================================
@@ -10586,7 +10820,7 @@ Routes.treinamentos = { module: 'treinamentos', render: async (p, q, main) => {
 } };
 function ackUI(ack) {
   require('treinamentos', 'A', 'Assinar ciência de documento'); const s = DB.state; const v = by(s.document_versions, ack.document_version_id); const d = v && docOfVersion(v); if (!v) throw new AppError('Revisão não encontrada.');
-  modal({ title: `Ciência: ${d.code} — ${d.title} (${v.revision_code})`, size: 'lg', body: `<p class="hint">Leia o conteúdo da revisão vigente e confirme com assinatura eletrônica (PIN):</p><div style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px">${(v.structured_steps_json || []).map((bl) => bl.type === 'h' ? `<h4>${esc(bl.text)}</h4>` : `<p>${esc(bl.text)}</p>`).join('') || '<p class="muted">Sem conteúdo estruturado.</p>'}</div>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Lí e assino a ciência</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; b.parentElement.querySelector('[data-a=ok]').onclick = async () => { try { const sig = await requestSignature({ meaning: ESIGN_MEANINGS.ack, entity: 'training_acknowledgments', id: ack.id, content: { version: v.id, user: ack.user_id }, title: 'Assinar ciência — ' + d.code }); await DB.tx(() => { ack.status = 'signed'; ack.acknowledged_at = nowUTC(); ack.signature_id = sig.id; const usr = userById(ack.user_id); if (usr) usr.onboarding_pending = s.training_acknowledgments.some((a) => a.user_id === usr.id && a.status === 'pending'); audit('esign', 'training_acknowledgments', ack.id, { status: 'pending' }, { status: 'signed' }, `Ciência de ${d.code} ${v.revision_code} assinada`); }); close(); toast('Ciência registrada com assinatura.', 'ok'); route(); } catch (e) { if (e.code !== 499) toast(e.message, 'err'); } }; } });
+  modal({ title: `Ciência: ${d.code} — ${d.title} (${v.revision_code})`, size: 'lg', body: `<p class="hint">Leia o conteúdo da revisão vigente e confirme com assinatura eletrônica (PIN):</p><div style="max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px">${typeof popContentHTML === 'function' ? popContentHTML(v.structured_steps_json || [], { checklist: false, bare: true }) : ((v.structured_steps_json || []).map((bl) => `<p>${esc(bl.text || '')}</p>`).join('') || '<p class="muted">Sem conteúdo estruturado.</p>')}</div>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Lí e assino a ciência</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; b.parentElement.querySelector('[data-a=ok]').onclick = async () => { try { const sig = await requestSignature({ meaning: ESIGN_MEANINGS.ack, entity: 'training_acknowledgments', id: ack.id, content: { version: v.id, user: ack.user_id }, title: 'Assinar ciência — ' + d.code }); await DB.tx(() => { ack.status = 'signed'; ack.acknowledged_at = nowUTC(); ack.signature_id = sig.id; const usr = userById(ack.user_id); if (usr) usr.onboarding_pending = s.training_acknowledgments.some((a) => a.user_id === usr.id && a.status === 'pending'); audit('esign', 'training_acknowledgments', ack.id, { status: 'pending' }, { status: 'signed' }, `Ciência de ${d.code} ${v.revision_code} assinada`); }); close(); toast('Ciência registrada com assinatura.', 'ok'); route(); } catch (e) { if (e.code !== 499) toast(e.message, 'err'); } }; } });
 }
 function trainingForm(tr) {
   require('treinamentos', 'C', tr ? 'Editar treinamento' : 'Novo treinamento'); const s = DB.state;

@@ -69,12 +69,22 @@ Routes.documento_detalhe = { module: 'documentos', render: async (p, q, main) =>
   let checks = {};
   const renderTab = (t) => {
     const b = main.querySelector('#dbody');
-    if (t === 'content') b.innerHTML = `<div class="card"><div class="row mb8"><b>Protocolo estruturado</b><span class="hint"> — marque os passos durante a execução (marcações de orientação; a prova formal é o RQ assinado)</span></div>${blocks.map((bl, i) => bl.type === 'table' ? `<table class="doc-table"><thead><tr>${(bl.rows[0] || []).map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(bl.rows.slice(1) || []).map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : `<label class="chk" style="align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-chk="${i}" ${checks[i] ? 'checked' : ''}> <span style="${bl.type === 'h' ? 'font-weight:600;font-size:15px' : ''}">${bl.type === 'h' ? '' : (i + 1) + '. '}${esc(bl.text)}</span></label>`).join('') || '<p class="muted">Sem conteúdo estruturado.</p>'}</div>`;
+    if (t === 'content') {
+      b.innerHTML = popContentHTML(blocks, { checks, checklist: doc.doc_type !== 'MAN' });
+      const reader = b.querySelector('.pop-reader');
+      if (reader) {
+        const boxes = [...reader.querySelectorAll('[data-chk]')]; const total = boxes.length;
+        const bar = reader.querySelector('[data-pop-progress]'), txt = reader.querySelector('[data-pop-progress-txt]');
+        const sync = () => { const done = boxes.filter((c) => c.checked).length; const pct = total ? Math.round((done / total) * 100) : 0; if (bar) bar.style.width = pct + '%'; if (txt) txt.textContent = `${done} de ${total} ${total === 1 ? 'passo marcado' : 'passos marcados'}`; };
+        boxes.forEach((c) => { c.checked = !!checks[c.dataset.chk]; c.onchange = () => { checks[c.dataset.chk] = c.checked; sync(); }; });
+        const clr = reader.querySelector('[data-pop-clear]'); if (clr) clr.onclick = () => { checks = {}; boxes.forEach((c) => { c.checked = false; }); sync(); };
+        sync();
+      }
+    }
     else if (t === 'versions') b.innerHTML = `<table class="tbl"><thead><tr><th>Revisão</th><th>Situação</th><th>Emissão</th><th>Validade</th><th>Origem</th><th>Assinatura de aprovação</th><th></th></tr></thead><tbody>${vers.map((x) => `<tr><td><b>${esc(x.revision_code)}</b></td><td>${badge(STATUS_LABEL[x.status] || x.status, STATUS_COLOR[x.status] || 'gray')}${x.obsoleted_at ? `<div class="hint">obsoleta em ${fmtDateTime(x.obsoleted_at)}</div>` : ''}</td><td>${fmtDate(x.issue_date)}</td><td>${fmtDate(x.expiry_date)}</td><td>${x.source_upload_id ? 'Ingestão IA' : x.manual ? 'Cadastro manual' : '—'}</td><td>${sigHTML('document_versions', x.id)}</td><td>${can('documentos', 'R') ? `<button class="btn xs" data-verpdf="${x.id}">PDF</button>` : ''}</td></tr>`).join('')}</tbody></table><p class="hint mt8">Revisões obsoletas ficam ocultas para o uso diário, mas permanecem visíveis aqui e na trilha de auditoria (RN-003).</p>${copies.length ? `<h4 class="mt12">Cópias controladas</h4><table class="tbl"><tbody>${copies.map((c) => `<tr><td><b>${esc(c.number)}</b></td><td>${esc(c.place)} · ${esc(c.dest)}</td><td>${badge(c.status === 'collect' ? 'A recolher (revisão obsoleta)' : 'Emitida', c.status === 'collect' ? 'red' : 'green')}</td></tr>`).join('')}</tbody></table>` : ''}`;
     else if (t === 'links') b.innerHTML = `${pendingRefs.length ? `<div class="alert warn">⚠️ Referências pendentes (documento citado ainda não enviado): ${pendingRefs.map((r) => `<b>${esc(r.referenced_code)}</b> (${esc(REL_LABEL[r.relation_type] || r.relation_type)}) ${can('ingestao', 'C') ? `<a class="btn xs" href="#/ingestao">Enviar agora</a>` : ''}`).join('')}</div>` : ''}<table class="tbl"><thead><tr><th>Código</th><th>Relação</th><th>Estado</th><th></th></tr></thead><tbody>${(sj.cross_references || []).map((c) => { const t = activeDocByCode(c.target_code); return `<tr><td><b>${esc(c.target_code)}</b></td><td>${esc(REL_LABEL[c.relation] || c.relation)}</td><td>${t ? badge('Cadastrado — vínculo ativo', 'green') : badge('Aguardando envio', 'amber')}</td><td>${t ? `<a class="btn xs" href="#/documentos/${t.id}">Abrir</a>` : ''}</td></tr>`; }).join('') || '<tr><td class="empty">Nenhum vínculo registrado.</td></tr>'}</tbody></table>${(() => { const incoming = s.documents.filter((x) => x.id !== doc.id && ((activeVersionOf(x) || {}).structured_json || {}).cross_references && ((activeVersionOf(x) || {}).structured_json || {}).cross_references.some((c) => c.target_code === doc.code)); return incoming.length ? `<h4 class="mt12">Citado por</h4><table class="tbl"><tbody>${incoming.map((x) => `<tr><td><a href="#/documentos/${x.id}"><b>${esc(x.code)}</b></a></td><td>${esc(x.title)}</td></tr>`).join('')}</tbody></table>` : ''; })()}`;
     else if (t === 'routines') b.innerHTML = routines.length ? `<table class="tbl"><thead><tr><th>Rotina</th><th>Periodicidade</th><th>Responsável</th><th>RQ</th><th>Próximas ocorrências</th></tr></thead><tbody>${routines.map((r) => { const ex = s.routine_executions.filter((e) => e.routine_id === r.id && ['pending', 'overdue'].includes(e.status)).slice(0, 3); return `<tr><td>${esc(r.title)}</td><td>${esc(FREQ_LABEL[r.frequency_type] || r.frequency_type)}</td><td>${esc(r.responsible_role || '—')}</td><td>${(r.related_rq_codes || []).map(esc).join(', ') || '—'}</td><td>${ex.map((e) => `${fmtDate(e.due_date)} ${e.status === 'overdue' ? badge('atrasada', 'red') : ''}`).join('<br>') || '—'}</td></tr>`; }).join('')}</tbody></table><p class="hint mt8">Cada ocorrência guarda o vínculo com a versão exata do POP de origem (RN-004).</p>` : '<p class="muted">Nenhuma rotina gerada a partir deste documento (MAN/RQ ou POP sem rotinas).</p>';
     else if (t === 'training') { b.innerHTML = (sj.training_targets || []).length ? `<p>Públicos definidos: ${(sj.training_targets || []).map((t) => badge(t.role_or_area, 'blue')).join(' ')}</p>` : ''; b.innerHTML += ack.length ? `<table class="tbl"><thead><tr><th>Colaborador</th><th>Setor</th><th>Vencimento</th><th>Situação</th></tr></thead><tbody>${ack.map((a) => { const usr = userById(a.user_id); return `<tr><td>${esc(usr ? usr.full_name : '—')}</td><td>${esc(usr ? usr.department : '')}</td><td>${fmtDate(a.due_date)}</td><td>${badge(STATUS_LABEL[a.status] || a.status, a.status === 'signed' ? 'green' : a.due_date < todayISO() ? 'red' : 'amber')}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">Sem pendências de ciência para esta revisão.</p>'; }
-    b.querySelectorAll('[data-chk]').forEach((c) => (c.onchange = () => { checks[c.dataset.chk] = c.checked; }));
     b.querySelectorAll('[data-verpdf]').forEach((btn) => (btn.onclick = () => { require('documentos', 'R'); const vv = by(s.document_versions, btn.dataset.verpdf); savePDF(documentPDF(doc, 'consulta', vv), sanitizeFileName(doc.code + '_' + doc.title + '_' + vv.revision_code + '_copia_nao_controlada.pdf')); }));
   };
   const tabs = new Tabs('#dtabs', tabsL, renderTab); renderTab('content');
@@ -86,3 +96,63 @@ Routes.documento_detalhe = { module: 'documentos', render: async (p, q, main) =>
   main.querySelector('#act').onclick = () => openActivity('documents', doc.id, doc.code + ' — ' + doc.title);
 } };
 function askReason(label) { return new Promise((res) => { const m = modal({ title: 'Justificativa', body: `<label class="fld">${esc(label)}<textarea id="why"></textarea></label>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Confirmar</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = () => { close(); res(null); }; b.parentElement.querySelector('[data-a=ok]').onclick = () => { const v = b.querySelector('#why').value.trim(); if (v.length < 5) { toast('Informe uma justificativa (mínimo 5 caracteres).', 'warn'); return; } close(); res(v); }; } }); }); }
+
+/* ============================================================
+   LEITOR DO CONTEÚDO (POP/MAN/RQ) — HTML limpo e legível
+   Usa docFlowNormalize (parsers.js) para remover cabeçalho/rodapé
+   repetidos, corrigir títulos que na verdade são parágrafos e
+   montar tabelas com título mesclado, cabeçalho e linhas de dados.
+   ============================================================ */
+function popInlineHTML(text) {
+  const s = esc(String(text == null ? '' : text));
+  return s.replace(/\bhttps?:\/\/[^\s<]+/gi, (raw) => {
+    const m = /^(.*?)([)\].,;:!?]+)?$/.exec(raw); const url = m[1], tail = m[2] || '';
+    return `<a class="pop-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>${tail}`;
+  }).replace(/\r?\n/g, '<br>');
+}
+function popCellHTML(text) {
+  return String(text == null ? '' : text).split(/\s+\/\s+|\r?\n/).map((p) => p.trim()).filter(Boolean).map(popInlineHTML).join('<br>');
+}
+function popTableHTML(t) {
+  const minW = t.cols >= 4 ? ` style="min-width:${Math.min(t.cols * 140, 920)}px"` : '';
+  let html = `<div class="pop-table-wrap"><table class="pop-table"${minW}>`;
+  if (t.title || t.header) html += `<thead>${t.title ? `<tr class="pop-table-title"><th colspan="${t.cols}">${popInlineHTML(t.title)}</th></tr>` : ''}${t.header ? `<tr>${t.header.map((c) => `<th>${popCellHTML(c)}</th>`).join('')}</tr>` : ''}</thead>`;
+  html += `<tbody>${t.rows.map((r) => `<tr>${r.map((c) => c ? `<td>${popCellHTML(c)}</td>` : '<td class="pop-empty">—</td>').join('')}</tr>`).join('')}</tbody></table></div>`;
+  return html;
+}
+function popRefHTML(text) {
+  const m = /^((?:POP|MAN|RQ)\s*[-–]\s*\d{3})\s*[-–]?\s*(.*)$/i.exec(text);
+  if (!m) return `<li>${popInlineHTML(text)}</li>`;
+  const code = m[1].replace(/\s+/g, '').replace('–', '-').toUpperCase(); const rest = m[2] || '';
+  let doc = null; try { if (typeof activeDocByCode === 'function') doc = activeDocByCode(code); } catch (e) { doc = null; }
+  if (doc && doc.id) return `<li><a href="#/documentos/${doc.id}"><b>${esc(code)}</b>${rest ? ' — ' + esc(rest) : ''}</a></li>`;
+  return `<li><b>${esc(code)}</b>${rest ? ' — ' + esc(rest) : ''}</li>`;
+}
+function popContentHTML(blocks, opts = {}) {
+  const flow = typeof docFlowNormalize === 'function' ? docFlowNormalize(blocks) : [];
+  const showChk = opts.checklist !== false;
+  const total = showChk ? flow.filter((it) => it.kind === 'para' && it.step).length : 0;
+  const tools = total ? `<div class="pop-tools"><div class="pop-progress" role="status" aria-live="polite"><span class="pop-progress-txt" data-pop-progress-txt>0 de ${total} passos marcados</span><span class="pop-progress-bar" aria-hidden="true"><i data-pop-progress style="width:0%"></i></span></div>${opts.bare ? '' : '<button type="button" class="btn sm ghost" data-pop-clear>Limpar marcações</button>'}</div>` : '';
+  const header = opts.bare ? '' : `<div class="pop-top"><div class="pop-top-main"><span class="pop-top-ico" aria-hidden="true">📖</span><div class="pop-top-title"><b>Protocolo estruturado</b><span class="hint">${total ? 'Marque os passos durante a execução — marcações de orientação; a prova formal é o RQ assinado.' : 'Conteúdo do documento organizado para leitura.'}</span></div></div>${tools}</div>`;
+  const openReader = `<div class="pop-reader${opts.bare ? ' bare' : ''}">${header}`;
+  if (!flow.length) return `${openReader}<article class="pop-sheet"><p class="muted">Sem conteúdo estruturado.</p></article></div>`;
+  const checks = opts.checks || {}; let step = 0, body = '', refsOpen = false;
+  const closeRefs = () => { if (refsOpen) { body += '</ul>'; refsOpen = false; } };
+  flow.forEach((it) => {
+    if (it.kind !== 'ref') closeRefs();
+    if (it.kind === 'heading') { body += `<h4 class="pop-h${it.level}">${esc(it.text)}</h4>`; }
+    else if (it.kind === 'para') {
+      if (showChk && it.step) {
+        step++;
+        body += `<label class="pop-step"><input type="checkbox" data-chk="${it.idx}" ${checks[it.idx] ? 'checked' : ''}><span class="pop-num" aria-hidden="true">${step}.</span><span class="pop-text">${popInlineHTML(it.text)}</span></label>`;
+      } else {
+        body += `<p class="pop-para"><span class="pop-text">${popInlineHTML(it.text)}</span></p>`;
+      }
+    }
+    else if (it.kind === 'ref') { if (!refsOpen) { body += '<ul class="pop-refs">'; refsOpen = true; } body += popRefHTML(it.text); }
+    else if (it.kind === 'note') { body += `<div class="pop-note">${popInlineHTML(it.text)}</div>`; }
+    else if (it.kind === 'table') { body += popTableHTML(it); }
+  });
+  closeRefs();
+  return `${openReader}<article class="pop-sheet">${body}</article></div>`;
+}

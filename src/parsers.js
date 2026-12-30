@@ -63,7 +63,8 @@ async function parseDocx(buf) {
     if (tag === 'p') {
       pIdx++; const st = child.getElementsByTagNameNS(W_NS, 'pStyle')[0]; const style = st ? st.getAttributeNS(W_NS, 'val') || '' : ''; const ol = child.getElementsByTagNameNS(W_NS, 'outlineLvl')[0];
       const text = textOf(child); if (!text) continue;
-      const isHead = /heading|title|ttulo|cabecalho|subttulo/i.test(style) || (ol && +ol.getAttributeNS(W_NS, 'val') < 9);
+      // Parágrafos longos com estilo de título no Word (textos de norma, definições, escopo) são corpo de texto.
+      const isHead = text.length <= 110 && !/[.;!?]$/.test(text) && (/heading|title|ttulo|cabecalho|subttulo/i.test(style) || (ol && +ol.getAttributeNS(W_NS, 'val') < 9));
       blocks.push({ id: 'p' + pIdx, type: isHead ? 'h' : 'p', level: ol ? +ol.getAttributeNS(W_NS, 'val') + 1 : 1, text });
     } else if (tag === 'tbl') {
       tIdx++; const rows = [...child.children].filter((c) => c.localName === 'tr').map((tr) => [...tr.children].filter((c) => c.localName === 'tc').map((tc) => [...tc.children].filter((c) => c.localName === 'p').map((p) => textOf(p)).filter(Boolean).join(' / ')));
@@ -76,11 +77,23 @@ async function parseDocx(buf) {
   // (ex.: word/header2.xml) e no rodapé; o header1 costuma ser apenas a capa/primeira página.
   const hfBlocks = [];
   const hfNames = Object.keys(z.entries).filter((n) => /^word\/(header|footer)\d*\.xml$/.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  // Extrai cabeçalho/rodapé preservando a separação entre células da tabela (ex.: "PROCEDIMENTO | N.: POP-019 | Revisão: 03")
+  // e remove códigos de campo do Word (PAGE / NUMPAGES) que às vezes vazam como texto literal.
+  const hfTextOf = (root) => {
+    const parts = [];
+    const collect = (el) => { for (const c of [...(el.children || [])]) { const tag = c.localName;
+      if (tag === 'tbl') { for (const tr of [...c.children].filter((x) => x.localName === 'tr')) { const cells = [...tr.children].filter((x) => x.localName === 'tc').map((tc) => [...tc.children].filter((x) => x.localName === 'p').map((p) => textOf(p)).filter(Boolean).join(' ')).filter(Boolean); if (cells.length) parts.push(cells.join(' | ')); } }
+      else if (tag === 'p') { const t = textOf(c); if (t) parts.push(t); }
+      else if (tag === 'sdt' || tag === 'sdtContent' || tag === 'hdr' || tag === 'ftr' || tag === 'txbxContent') collect(c);
+    } };
+    collect(root);
+    return parts.join(' | ').replace(/\b(?:PAGE|NUMPAGES|SECTIONPAGES|SECTION|DATE|TIME)\b\s*\\\*\s*(?:ARABIC|ROMAN|MERGEFORMAT|ALPHABETIC)\b\s*/gi, '').replace(/\s+/g, ' ').replace(/\s*\|\s*/g, ' | ').trim();
+  };
   for (const name of hfNames) {
     const raw = await z.extract(name); if (!raw) continue;
-    const ht = textOf(new DOMParser().parseFromString(xmlText(raw), 'application/xml').documentElement); if (!ht) continue;
+    const ht = hfTextOf(new DOMParser().parseFromString(xmlText(raw), 'application/xml').documentElement); if (!ht) continue;
     const base = name.split('/').pop().replace('.xml', '');
-    hfBlocks.push({ id: base, type: 'h', level: 0, text: (base.startsWith('header') ? 'Cabeçalho: ' : 'Rodapé: ') + ht });
+    hfBlocks.push({ id: base, type: 'h', level: 0, role: base.startsWith('header') ? 'header' : 'footer', text: (base.startsWith('header') ? 'Cabeçalho: ' : 'Rodapé: ') + ht });
   }
   if (hfBlocks.length) blocks.unshift(...hfBlocks);
   const approxPages = Math.max(1, Math.ceil(blocks.reduce((a, b) => a + (b.type === 'table' ? b.rows.length * 0.3 : 0.08), 0)));
@@ -202,4 +215,68 @@ async function extractContent(file, limits) {
   else res = await ocrImage(file, name);
   if (!res.blocks.length) throw new AppError('Nenhum texto pôde ser lido do arquivo. Se for uma foto, envie uma imagem mais nítida e completa.');
   res.kind = kind; res.ext = ext; return res;
+}
+
+/* ============================================================
+   LEITURA LIMPA DO CONTEÚDO EXTRAÍDO (POP/MAN/RQ)
+   Os blocos brutos guardam o texto fiel da extração (inclusive cabeçalhos
+   e rodapés repetidos, usados para detectar código/revisão). Para leitura
+   humana, removemos essas faixas, reclassificamos parágrafos longos que
+   vieram com estilo de título e organizamos tabelas (linha de título
+   mesclada + linha de cabeçalho + linhas de dados).
+   ============================================================ */
+function docFlowIsMetaBlock(b) {
+  if (!b) return true;
+  const id = String(b.id || ''), text = String(b.text || '').trim();
+  if (b.type !== 'table' && b.type !== 'row' && /^(header|footer)/i.test(id)) return true;
+  return /^(Cabeçalho|Rodapé)\s*:/i.test(text);
+}
+function docFlowTableHasHeader(row, cols, titled) {
+  if (titled) return true;
+  if (cols >= 3) return true;
+  if (cols === 2) {
+    const a = String(row[0] || '').trim(), b = String(row[1] || '').trim();
+    if (!a) return false;
+    if (!b) return true;
+    return /^(atividad|fun[çc][ãa]o|[áa]rea|cargo|nome|registro|documento|c[óo]digo|item|tipo|par[âa]metro|requisito|etapa|descri[çc][ãa]o|n[º°o]|data|respons[áa]vel|insumo|equipamento|processo)/i.test(a) || /^(fun[çc][ãa]o|[áa]rea|respons[áa]vel|descri[çc][ãa]o|registro)/i.test(b);
+  }
+  return false;
+}
+function docFlowNormalize(blocks) {
+  const list = Array.isArray(blocks) ? blocks : []; const out = [];
+  list.forEach((b, idx) => {
+    if (!b || docFlowIsMetaBlock(b)) return;
+    if (b.type === 'table') {
+      const clean = (c) => String(c == null ? '' : c).replace(/[ \t]+/g, ' ').replace(/ *\r?\n */g, '\n').trim();
+      const raw = (b.rows || []).map((r) => (Array.isArray(r) ? r : [r]).map(clean)).filter((r) => r.length && r.some(Boolean));
+      if (!raw.length) return;
+      const cols = Math.max(...raw.map((r) => r.length));
+      if (cols <= 1) { const text = raw.map((r) => r.filter(Boolean).join(' ')).filter(Boolean).join('\n'); if (text) out.push({ kind: 'note', idx, text }); return; }
+      let title = null, rows = raw;
+      if (rows[0].length === 1 && cols > 1) { title = rows[0][0] || null; rows = rows.slice(1); }
+      let header = null;
+      if (rows.length && docFlowTableHasHeader(rows[0], cols, !!title)) { header = rows[0]; rows = rows.slice(1); }
+      const fit = (r) => { const x = r.slice(0, cols); while (x.length < cols) x.push(''); return x; };
+      out.push({ kind: 'table', idx, title, header: header ? fit(header) : null, rows: rows.map(fit), cols });
+      return;
+    }
+    const text = String(b.text == null ? '' : b.text).replace(/[ \t]+/g, ' ').trim(); if (!text) return;
+    if (b.type === 'h') {
+      const isRef = text.length <= 100 && /^(POP|MAN|RQ|RDC|LEI|ISO|ANVISA|IN\s)/i.test(text);
+      if (isRef) { out.push({ kind: 'ref', idx, text }); return; }
+      const heading = text.length <= 90 && !/[.;!?]$/.test(text);
+      if (heading) { out.push({ kind: 'heading', idx, level: text === text.toUpperCase() ? 1 : 2, text }); return; }
+    }
+    out.push({ kind: 'para', idx, text });
+  });
+  // Os passos executáveis ficam na seção de detalhamento do procedimento; objetivo, referências,
+  // definições, registros etc. são texto de leitura e não recebem caixa de marcação.
+  const DET = /^(DETALHAMENTO|DESCRI[ÇC][ÃA]O\s+DO\s+PROCESSO|PROCEDIMENTO|ROTINA|PASSOS|MODO\s+DE\s+FAZER)\b/i;
+  let inSteps = false, marked = 0;
+  out.forEach((it) => {
+    if (it.kind === 'heading') { if (DET.test(it.text)) inSteps = true; else if (it.level === 1) inSteps = false; }
+    if (it.kind === 'para' && inSteps) { it.step = true; marked++; }
+  });
+  if (!marked) out.forEach((it) => { if (it.kind === 'para') it.step = true; });
+  return out;
 }
