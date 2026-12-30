@@ -3523,9 +3523,9 @@ const S = () => DB.state.settings;
 
 /* ---------- Trilha de auditoria (append-only) ---------- */
 const AUDIT_APPEND_ONLY = true;
-function audit(action, entity, id, before, after, reason) {
-  const u = Auth.current();
-  DB.state.audit_logs.push({ id: uid(), seq: DB.state.audit_logs.length + 1, actor_user_id: u ? u.id : null, actor_name: u ? u.full_name : 'Sistema', actor_role: u ? u.role : null, action, entity_name: entity, entity_id: id, before_json: before === undefined ? null : JSON.stringify(before), after_json: after === undefined ? null : JSON.stringify(after), reason: reason || null, created_at: nowUTC(), sp_time: spNowISO(), ip_address: 'local' });
+function audit(action, entity, id, before, after, reason, actor) {
+  const u = actor || Auth.current();
+  DB.state.audit_logs.push({ id: uid(), seq: DB.state.audit_logs.length + 1, actor_user_id: u ? (u.id || null) : null, actor_name: u ? (u.full_name || 'Sistema') : 'Sistema', actor_role: u ? (u.role || null) : null, action, entity_name: entity, entity_id: id, before_json: before === undefined ? null : JSON.stringify(before), after_json: after === undefined ? null : JSON.stringify(after), reason: reason || null, created_at: nowUTC(), sp_time: spNowISO(), ip_address: 'local' });
 }
 /* Sem nenhuma função de UPDATE/DELETE para audit_logs: a trilha é append-only por construção (RNF-001, RF-047). */
 
@@ -4932,8 +4932,8 @@ function promptPin({ title = 'Informe seu PIN de 6 dígitos', note = '' } = {}) 
 /* ---------- componentes ---------- */
 const badge = (text, color = 'gray', extra = '') => `<span class="badge ${color}" ${extra}>${esc(text)}</span>`;
 const statusBadge = (st) => badge(STATUS_LABEL[st] || st || '—', STATUS_COLOR[st] || 'gray');
-const STATUS_LABEL = { active: 'Vigente', draft: 'Rascunho', in_review: 'Em Revisão', obsolete: 'Obsoleto', archived: 'Arquivado', pending: 'Pendente', done: 'Concluído', overdue: 'Atrasado', skipped: 'Ignorado', not_done: 'Não concluída', ok: 'Em dia', warn: 'Vence em breve', late: 'Atrasado', na: 'Não se aplica', pending_review: 'Aguardando revisão', approved: 'Aprovado', rejected: 'Rejeitado', edited: 'Editado', processing: 'Processando', queued: 'Na fila', failed: 'Falhou', ready_review: 'Pronto p/ revisão', cancelled: 'Excluído da fila', open: 'Aberta', closed: 'Fechada', contained: 'Contido', investigating: 'Em investigação', action: 'Plano de ação', verifying: 'Verificação de eficácia', signed: 'Assinado', rectified: 'Retificado', new: 'Novo', modified: 'Alterado', removed: 'Removido', unchanged: 'Inalterado', Activo: 'Ativo', active_eq: 'Ativo', maintenance: 'Em Manutenção', interdicted: 'Interditado', inactive: 'Inativo', resolved: 'Resolvida', high: 'Alta', medium: 'Média', low: 'Baixa', qualified: 'Qualificado', qualifying: 'Em qualificação', blocked: 'Bloqueado', released: 'Liberado', blocked_lot: 'Bloqueado', producing: 'Em produção', inspection: 'Em inspeção', received: 'Recebida', triage: 'Triagem', answering: 'Em resposta', answered: 'Respondida', recall: 'Recolhimento', planned: 'Planejada', running: 'Em execução', reported: 'Relatório emitido', converged: 'Converge', diverged: 'Diverge', onboarding: 'Integração pendente' };
-const STATUS_COLOR = { active: 'green', draft: 'gray', in_review: 'amber', obsolete: 'gray', archived: 'gray', pending: 'blue', done: 'green', overdue: 'red', skipped: 'gray', not_done: 'red', ok: 'green', warn: 'amber', late: 'red', na: 'gray', pending_review: 'amber', approved: 'green', rejected: 'red', edited: 'blue', processing: 'blue', queued: 'gray', failed: 'red', ready_review: 'amber', cancelled: 'gray', open: 'amber', closed: 'green', contained: 'blue', investigating: 'purple', action: 'blue', verifying: 'amber', signed: 'green', rectified: 'amber', new: 'green', modified: 'amber', removed: 'red', unchanged: 'gray', Activo: 'green', maintenance: 'amber', interdicted: 'red', inactive: 'gray', resolved: 'green', high: 'red', medium: 'amber', low: 'gray', qualified: 'green', qualifying: 'amber', blocked: 'red', released: 'green', blocked_lot: 'red', producing: 'blue', inspection: 'amber', received: 'amber', triage: 'amber', answering: 'amber', answered: 'green', recall: 'red', planned: 'blue', running: 'blue', reported: 'green', converged: 'green', diverged: 'red', onboarding: 'amber' };
+const STATUS_LABEL = { active: 'Vigente', draft: 'Rascunho', in_review: 'Em Revisão', obsolete: 'Obsoleto', archived: 'Arquivado', pending: 'Pendente', done: 'Concluído', overdue: 'Atrasado', skipped: 'Ignorado', not_done: 'Não concluída', ok: 'Em dia', warn: 'Vence em breve', late: 'Atrasado', na: 'Não se aplica', pending_review: 'Aguardando revisão', approved: 'Aprovado', rejected: 'Rejeitado', edited: 'Editado', processing: 'Processando', queued: 'Na fila', failed: 'Falhou', ready_review: 'Pronto p/ revisão', cancelled: 'Excluído da fila', open: 'Aberta', closed: 'Fechada', voided: 'Baixada (cancelada)', contained: 'Contido', investigating: 'Em investigação', action: 'Plano de ação', verifying: 'Verificação de eficácia', signed: 'Assinado', rectified: 'Retificado', new: 'Novo', modified: 'Alterado', removed: 'Removido', unchanged: 'Inalterado', Activo: 'Ativo', active_eq: 'Ativo', maintenance: 'Em Manutenção', interdicted: 'Interditado', inactive: 'Inativo', resolved: 'Resolvida', high: 'Alta', medium: 'Média', low: 'Baixa', qualified: 'Qualificado', qualifying: 'Em qualificação', blocked: 'Bloqueado', released: 'Liberado', blocked_lot: 'Bloqueado', producing: 'Em produção', inspection: 'Em inspeção', received: 'Recebida', triage: 'Triagem', answering: 'Em resposta', answered: 'Respondida', recall: 'Recolhimento', planned: 'Planejada', running: 'Em execução', reported: 'Relatório emitido', converged: 'Converge', diverged: 'Diverge', onboarding: 'Integração pendente' };
+const STATUS_COLOR = { active: 'green', draft: 'gray', in_review: 'amber', obsolete: 'gray', archived: 'gray', pending: 'blue', done: 'green', overdue: 'red', skipped: 'gray', not_done: 'red', ok: 'green', warn: 'amber', late: 'red', na: 'gray', pending_review: 'amber', approved: 'green', rejected: 'red', edited: 'blue', processing: 'blue', queued: 'gray', failed: 'red', ready_review: 'amber', cancelled: 'gray', open: 'amber', closed: 'green', voided: 'gray', contained: 'blue', investigating: 'purple', action: 'blue', verifying: 'amber', signed: 'green', rectified: 'amber', new: 'green', modified: 'amber', removed: 'red', unchanged: 'gray', Activo: 'green', maintenance: 'amber', interdicted: 'red', inactive: 'gray', resolved: 'green', high: 'red', medium: 'amber', low: 'gray', qualified: 'green', qualifying: 'amber', blocked: 'red', released: 'green', blocked_lot: 'red', producing: 'blue', inspection: 'amber', received: 'amber', triage: 'amber', answering: 'amber', answered: 'green', recall: 'red', planned: 'blue', running: 'blue', reported: 'green', converged: 'green', diverged: 'red', onboarding: 'amber' };
 const confBadge = (c) => c >= 0.85 ? `<span class="conf high">Confiança alta ${Math.round(c * 100)}%</span>` : c >= 0.6 ? `<span class="conf mid">Confiança média ${Math.round(c * 100)}%</span>` : `<span class="conf low">Confiança baixa ${Math.round(c * 100)}% — CONFERIR</span>`;
 const confClass = (c) => (c >= 0.85 ? 'high' : c >= 0.6 ? 'mid' : 'low');
 const emptyState = (ico, msg, action = '') => `<div class="empty"><span class="ico">${ico}</span><div>${msg}</div>${action ? `<div class="mt12">${action}</div>` : ''}</div>`;
@@ -5025,7 +5025,7 @@ function openActivity(entity, id, title) {
   const asyncMap = (fs) => fs.map((a) => `<div class="file-row">📎 <span class="grow">${esc(a.name)} <small>(${fmtNum(Math.round(a.size / 1024))} KB · ${fmtDate(a.created_at)} · ${esc(userName(a.uploaded_by))})</small></span><button class="btn xs" data-dl="${a.id}">Baixar</button></div>`).join('');
   render('audit');
 }
-const humanAction = (a) => ({ create: 'criou', update: 'alterou', approve: 'aprovou', reject: 'rejeitou', esign: 'assinou eletronicamente', archive: 'arquivou', export: 'exportou', 'access.denied': 'teve acesso negado', cancel: 'excluiu da fila (exclusão lógica)', login: 'entrou', logout: 'saiu', 'login.failed': 'tentou entrar (falha)', comment: 'comentou', attach: 'anexou', activate: 'ativou', submit: 'registrou', assign: 'atribuiu', notify: 'notificou', ai_call: 'enviou à IA', settings: 'alterou configurações', import: 'importou', release: 'liberou', close: 'encerrou', reopen: 'reabriu', status: 'alterou status', rectify: 'retificou' }[a] || a);
+const humanAction = (a) => ({ create: 'criou', update: 'alterou', approve: 'aprovou', reject: 'rejeitou', esign: 'assinou eletronicamente', archive: 'arquivou', export: 'exportou', 'access.denied': 'teve acesso negado', cancel: 'excluiu da fila (exclusão lógica)', void: 'deu baixa lógica (cancelamento)', login: 'entrou', logout: 'saiu', 'login.failed': 'tentou entrar (falha)', comment: 'comentou', attach: 'anexou', activate: 'ativou', submit: 'registrou', assign: 'atribuiu', notify: 'notificou', ai_call: 'enviou à IA', settings: 'alterou configurações', import: 'importou', release: 'liberou', close: 'encerrou', reopen: 'reabriu', status: 'alterou status', rectify: 'retificou' }[a] || a);
 const formatComment = (t) => esc(t).replace(/@([\p{L}\.]+)/gu, '<span class="mention">@$1</span>');
 function routeForEntity(entity, id) {
   const map = { documents: 'documentos/' + id, document_versions: 'documentos/' + (by(DB.state.document_versions, id) || {}).document_id, equipment: 'equipamentos/' + id, non_conformities: 'nc-capas/' + id, capas: 'nc-capas/' + id, complaints: 'reclamacoes/' + id, form_submissions: 'registros/' + id, extraction_jobs: 'ingestao/' + id, audits: 'auditorias/' + id, production_batches: 'producao/' + id, suppliers: 'fornecedores/' + id, change_controls: 'nc-capas/' + id, trainings: 'treinamentos/' + id, risk_assessments: 'auditorias/' + id, users: 'admin' };
@@ -5101,7 +5101,7 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.7 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.8 · ALCOA+</div></aside>
     <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
@@ -5220,11 +5220,12 @@ class PDFDoc {
     const now = spDateTime(nowUTC()).replace(' de ', ' ');
     this.raw('Emitido em ' + now, this.W / 2 - strW('Emitido em ' + now, 6.5) / 2, y, 6.5, 'F1', [0.35, 0.35, 0.4]);
     if (this.watermarkText) {
-      // Marca d'água clara e dimensionada para caber na diagonal da página; fica no início do stream (atrás do conteúdo).
-      const a = 0.819, b = 0.574, w100 = strW(this.watermarkText, 100);
-      const size = Math.max(18, Math.min(38, (this.W - 24) * 100 / (w100 * a))), wdt = w100 * size / 100;
-      // Origem do texto rotacionado: centraliza a projeção horizontal (wdt*a) e vertical (wdt*b) na página.
-      s.unshift(`q 0.9 g BT /F2 ${size} Tf ${a} ${b} ${-b} ${a} ${(this.W / 2 - wdt * a / 2).toFixed(1)} ${(this.H / 2 - wdt * b / 2).toFixed(1)} Tm ${pdfStr(this.watermarkText)} Tj ET Q`);
+      // Aviso de cópia (controlada / não controlada) impresso apenas na faixa do rodapé, entre a linha do rodapé
+      // e a margem inferior do conteúdo — nunca sobre o texto do documento.
+      const label = fitStr(String(this.watermarkText).toUpperCase(), 6.8, this.W - 2 * this.margin);
+      const controlled = !/N[ÃA]O\s+CONTROLADA/.test(label);
+      const color = controlled ? [0.08, 0.38, 0.38] : [0.62, 0.18, 0.18];
+      this.raw(label, this.W / 2 - strW(label, 6.8) / 2, 36.5, 6.8, 'F2', color);
     }
   }
   raw(text, x, y, size, font, color) { this.cur.push(`BT /${font || 'F1'} ${size} Tf ${col(color)} rg 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm ${pdfStr(text)} Tj ET`); }
@@ -5311,7 +5312,7 @@ class PDFDoc {
     this.y -= 8; return this;
   }
   signatures(sigs, opts = {}) {
-    const n = Math.max(1, sigs.length); const gap = 8; const w = (this.W - 2 * this.margin - gap * (n - 1)) / n; this.ensure(70);
+    const n = Math.max(1, sigs.length); const gap = 8; const w = (this.W - 2 * this.margin - gap * (n - 1)) / n; this.ensure(104);
     const y0 = this.y - 38; sigs.forEach((s, i) => {
       const x = this.margin + i * (w + gap); this.cur.push(`${col([0.15, 0.15, 0.2])} RG 0.7 w ${x} ${y0} m ${x + w} ${y0} l S`);
       // Placeholder de linha em branco (underscores) não é impresso: a própria linha de assinatura já o representa.
@@ -6733,10 +6734,29 @@ function allMaintenanceTypes() { const set = new Map(); DB.state.equipment_maint
 function planStatus(plan) { if (!plan || plan.is_applicable === false) return 'na'; if (!plan.next_due_at) return 'pend'; const d = daysBetween(todayISO(), plan.next_due_at); if (d < 0) return 'late'; if (!plan.last_done_at) return 'pend'; if (d <= (S().due_soon_days || 15)) return 'warn'; return 'ok'; }
 const equipmentLogs = (eqId) => DB.state.equipment_maintenance_logs.filter((l) => l.equipment_id === eqId).sort((a, b) => (b.executed_date || '').localeCompare(a.executed_date || ''));
 function equipmentCell(eq, type) { const plan = DB.state.equipment_maintenance_plans.find((p) => p.equipment_id === eq.id && p.maintenance_type === type); const st = planStatus(plan); const last = plan && plan.last_done_at ? fmtDate(plan.last_done_at) : '—'; const next = plan && plan.next_due_at ? fmtDate(plan.next_due_at) : '—'; return { st, last, next, plan }; }
-function equipmentCriticalAlerts() { const out = []; DB.state.equipment.forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
+/* Equipamento operacional: inativado no cadastro (status "Inativo") ou removido logicamente
+   (is_active === false) não entra em contadores, alertas críticos nem KPIs. A ficha e o QR do
+   equipamento inativo continuam usando planStatus() normalmente (histórico preservado). */
+const equipmentIsActive = (eq) => !!eq && eq.is_active !== false && eq.status !== 'Inativo';
+/* Resumo por EQUIPAMENTO ATIVO (não por plano): um equipamento com vários planos vence em breve
+   conta uma única vez; se tiver plano atrasado, entra só em "late". */
+function equipmentPlanSummary() {
+  const late = new Set(), warn = new Set(); const s = DB.state;
+  const active = new Map((s.equipment || []).filter(equipmentIsActive).map((e) => [e.id, e]));
+  (s.equipment_maintenance_plans || []).forEach((p) => {
+    const eq = active.get(p.equipment_id); if (!eq) return;
+    const st = planStatus(p);
+    if (st === 'late') late.add(eq.id); else if (st === 'warn') warn.add(eq.id);
+  });
+  late.forEach((id) => warn.delete(id));
+  return { late: late.size, warn: warn.size, lateIds: [...late], warnIds: [...warn] };
+}
+function equipmentCriticalAlerts() { const out = []; DB.state.equipment.filter(equipmentIsActive).forEach((eq) => { DB.state.equipment_maintenance_plans.filter((p) => p.equipment_id === eq.id).forEach((p) => { const st = planStatus(p); if (st === 'late' && (p.maintenance_type === 'calibration' || p.maintenance_type === 'thermal_check' || eq.critical_params_json?.temp_max)) out.push({ eq, plan: p, st }); }); }); return out; }
 /* Altera o status do equipamento com trilha de auditoria e notificação (RN-006 e reativação). */
 async function setEquipmentStatus(eq, st, why) {
   await DB.tx(() => { const before = eq.status; eq.status = st; audit('status', 'equipment', eq.id, { status: before }, { status: st }, why); notify(usersWithRole('RT', 'LIDER').map((u) => u.id), 'Status de equipamento alterado', `${eq.tag_code} — ${eq.name}: ${st}. ${why}`, { severity: st === 'Interditado' ? 'critical' : 'info', link: '#/equipamentos/' + eq.id }); });
+  /* Inativação: as NCs automáticas de ordem vencida deste equipamento perdem o objeto e recebem baixa lógica. */
+  if (st === 'Inativo' && typeof reconcileAutoOverdueNCs === 'function') await reconcileAutoOverdueNCs({ equipmentId: eq.id });
 }
 /* Plano "Manutenção Corretiva" por evento: criado sob demanda no primeiro registro
    (quebra/ajuste não agendado) — sem intervalo, portanto sem próxima data. */
@@ -6828,7 +6848,7 @@ function formPDF(sub) {
 /* ---------- KPIs (RF-041, RF-042) ---------- */
 function autoMetrics(s) {
   const complaints = s.complaints; const answered = complaints.filter((c) => c.responded_at); const onTime = answered.filter((c) => !c.notivisa_deadline || c.responded_at.slice(0, 10) <= c.notivisa_deadline);
-  const inst = s.equipment.filter((e) => /medi[çc][ãa]o|instrumento/i.test(e.category || '')); const instOk = inst.filter((e) => s.equipment_maintenance_plans.some((p) => p.equipment_id === e.id && p.maintenance_type === 'calibration' && planStatus(p) === 'ok'));
+  const inst = s.equipment.filter((e) => equipmentIsActive(e) && /medi[çc][ãa]o|instrumento/i.test(e.category || '')); const instOk = inst.filter((e) => s.equipment_maintenance_plans.some((p) => p.equipment_id === e.id && p.maintenance_type === 'calibration' && planStatus(p) === 'ok'));
   const closed = s.non_conformities.filter((n) => n.status === 'closed'); const closedOk = closed.filter((n) => n.efficacy_verified_at);
   const sup = s.suppliers.filter((x) => x.is_active !== false); const supAvg = sup.length ? sum(sup, (x) => x.annual_score || 0) / sup.length : null;
   const batches = s.production_batches.filter((b) => b.produced_qty); const rework = sum(batches, (b) => b.reworked_qty || 0); const total = sum(batches, (b) => b.produced_qty || 0);
@@ -6856,6 +6876,51 @@ async function recalcAutoKpis() { const s = DB.state; const defs = autoMetrics(s
 
 /* ---------- NC / CAPA / Mudanças (RF-032 a RF-034, RN-011) ---------- */
 const NC_STAGES = [['open', 'Abertura'], ['contained', 'Contenção imediata'], ['investigating', 'Investigação de causa raiz'], ['action', 'Plano de ação'], ['executing', 'Execução'], ['verifying', 'Verificação de eficácia'], ['closed', 'Encerramento']];
+/* Baixa lógica (RN-003 — nunca exclusão física): NC/CAPA "voided" sai de abertas, críticas,
+   KPIs e filas, mas permanece consultável na lista (histórico) e na trilha de auditoria. */
+const NC_VOID_STATUS = 'voided';
+const NC_CLOSED_STATUSES = ['closed', 'resolved'];
+const ncIsVoid = (n) => !!n && [NC_VOID_STATUS, 'cancelled'].includes(n.status);
+const ncIsOpen = (n) => !!n && !NC_CLOSED_STATUSES.includes(n.status) && !ncIsVoid(n);
+const capaIsVoid = (c) => !!c && [NC_VOID_STATUS, 'cancelled'].includes(c.status);
+const capaIsOpen = (c) => !!c && !NC_CLOSED_STATUSES.includes(c.status) && !capaIsVoid(c) && (() => { const nc = by(DB.state.non_conformities, c.nc_id); return !nc || !ncIsVoid(nc); })();
+const isAutoOverdueNC = (n) => String((n && n.notes) || '').startsWith('auto_overdue:');
+/* Reconciliação idempotente: toda NC automática de ordem vencida ainda aberta cujo equipamento
+   foi inativado (ou não existe mais) recebe baixa lógica, junto com a CAPA aberta vinculada.
+   Cada baixa gera evento próprio na trilha append-only (ação "void"), com motivo e vínculo. */
+async function reconcileAutoOverdueNCs(opts = {}) {
+  const s = DB.state; if (!s) return 0;
+  const equipmentId = opts.equipmentId || null;
+  const targets = [];
+  (s.non_conformities || []).forEach((n) => {
+    if (!ncIsOpen(n) || !isAutoOverdueNC(n)) return;
+    if (equipmentId && n.equipment_id !== equipmentId) return;
+    const eq = by(s.equipment, n.equipment_id);
+    if (eq && equipmentIsActive(eq)) return;
+    targets.push({ n, eq });
+  });
+  if (!targets.length) return 0;
+  const actorName = opts.actorName || 'Sistema (reconciliação automática)';
+  await DB.tx(() => {
+    const now = nowUTC();
+    targets.forEach(({ n, eq }) => {
+      if (!ncIsOpen(n) || !isAutoOverdueNC(n)) return; // proteção contra duplicidade em corrida
+      const linked = (s.capas || []).filter((c) => c.nc_id === n.id && capaIsOpen(c));
+      const eqTxt = eq ? `${eq.tag_code} (${eq.name}) — equipamento inativado no cadastro (status ${eq.status})` : 'equipamento ausente do cadastro';
+      const ncReason = `Baixa lógica da NC automática ${n.code} (${n.notes}): ${eqTxt}; a ordem de execução vencida perdeu o objeto. Cancelada por reconciliação do sistema — registro preservado para auditoria (RN-003).`;
+      const prev = n.status;
+      Object.assign(n, { status: NC_VOID_STATUS, voided_at: now, voided_by: (Auth.current() || {}).id || null, voided_by_name: actorName, void_reason: opts.reason || ncReason, void_kind: 'auto_overdue_equipment_inactive', void_previous_status: prev });
+      audit('void', 'non_conformities', n.id, { status: prev, severity: n.severity }, { status: NC_VOID_STATUS, void_kind: n.void_kind, equipment_id: n.equipment_id, equipment_tag: eq ? eq.tag_code : null, equipment_status: eq ? eq.status : null, capas_baixadas: linked.map((c) => c.code) }, n.void_reason, { full_name: actorName, role: 'SISTEMA', id: null });
+      linked.forEach((c) => {
+        const cp = c.status;
+        const cpReason = `Baixa lógica da CAPA ${c.code} vinculada à NC ${n.code}: ${eqTxt}; a ordem de execução vencida perdeu o objeto. Cancelada por reconciliação do sistema — registro preservado para auditoria (RN-003).`;
+        Object.assign(c, { status: NC_VOID_STATUS, voided_at: now, voided_by: (Auth.current() || {}).id || null, voided_by_name: actorName, void_reason: cpReason, void_kind: 'auto_overdue_equipment_inactive', void_previous_status: cp });
+        audit('void', 'capas', c.id, { status: cp }, { status: NC_VOID_STATUS, void_kind: c.void_kind, nc_id: n.id, nc_code: n.code, equipment_tag: eq ? eq.tag_code : null }, cpReason, { full_name: actorName, role: 'SISTEMA', id: null });
+      });
+    });
+  });
+  return targets.length;
+}
 function nextNCCode() { return `NC-${seq('nc')}/${todayISO().slice(0, 4)}`; }
 const capaOf = (nc) => DB.state.capas.find((c) => c.nc_id === nc.id);
 async function createNC({ origin_type, description, severity, equipment_id, batch_id, complaint_id, opened_by, photos, source }) {
@@ -6863,16 +6928,18 @@ async function createNC({ origin_type, description, severity, equipment_id, batc
   await DB.tx(() => { s.non_conformities.push(nc); const capa = { id: uid(), nc_id: nc.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }; s.capas.push(capa); audit('create', 'non_conformities', nc.id, null, { code: nc.code, severity, origin: origin_type, source }, 'Não Conformidade aberta'); notify(usersWithRole('RT', 'GQ').map((u) => u.id), severity === 'Crítica' || severity === 'Alta' ? 'NC crítica aberta' : 'Nova Não Conformidade', `${nc.code}: ${description.slice(0, 90)}`, { severity: severity === 'Crítica' ? 'critical' : 'info', link: '#/nc-capas/' + nc.id }); });
   return nc;
 }
-const capasOpen = () => DB.state.capas.filter((c) => !['closed'].includes(c.status));
+const capasOpen = () => DB.state.capas.filter(capaIsOpen);
 async function checkOverdueOrdersForNC() {
   const s = DB.state; if (!s || !Auth.current()) return 0;
+  await reconcileAutoOverdueNCs();
   const today = todayISO(); let created = 0;
   const plans = (s.equipment_maintenance_plans || []).filter((p) => p.is_applicable !== false && p.interval_days > 0 && p.next_due_at && p.next_due_at < today);
   for (const pl of plans) {
     const eq = by(s.equipment, pl.equipment_id);
-    if (!eq || eq.is_active === false || eq.status === 'Inativo') continue;
+    if (!eq || !equipmentIsActive(eq)) continue;
     const key = `auto_overdue:${pl.id}:${pl.next_due_at}`;
-    const exists = (s.non_conformities || []).some((n) => n.notes === key);
+    /* Uma NC automática baixada (equipamento inativado) não impede nova abertura se o equipamento for reativado ainda com a ordem vencida. */
+    const exists = (s.non_conformities || []).some((n) => n.notes === key && !ncIsVoid(n));
     if (exists) continue;
     const sev = (pl.maintenance_type === 'calibration' || pl.maintenance_type === 'thermal_check') ? 'Crítica' : 'Alta';
     await createNC({
@@ -6909,7 +6976,7 @@ const fmeaBand = (v) => { const b = S().fmea_bands || { medium: 100, high: 200 }
 /* ---------- Revisão Gerencial (RF-043) ---------- */
 function compileManagementReview(period) {
   const s = DB.state; const [y, m] = period.split('-'); const inMonth = (iso) => iso && iso.slice(0, 7) === period;
-  return { period, kpis: s.kpis.filter((k) => k.is_active).map((k) => ({ code: k.code, name: k.name, target: k.target_value, current: kpiCurrent(k).value })), audits: s.audits.filter((a) => a.status !== 'reported' || inMonth(((signatureFor('audits', a.id) || {}).signed_at || '').slice(0, 10))), ncs: s.non_conformities.filter((n) => inMonth(n.opened_at.slice(0, 7)) || n.status !== 'closed').map((n) => ({ code: n.code, severity: n.severity, status: n.status })), capas: s.capas.filter((c) => c.status !== 'closed'), complaints: s.complaints.filter((c) => inMonth(c.received_at.slice(0, 7)) || c.status !== 'answered'), changes: s.change_controls.filter((c) => c.status !== 'closed'), suppliers: s.suppliers.filter((x) => x.is_active !== false).map((x) => ({ name: x.name, score: x.annual_score, status: x.qualification_status, license_expiry: x.license_expiry })), trainings: { pending: s.training_acknowledgments.filter((a) => a.status === 'pending').length, done: s.training_acknowledgments.filter((a) => a.status === 'signed').length } };
+  return { period, kpis: s.kpis.filter((k) => k.is_active).map((k) => ({ code: k.code, name: k.name, target: k.target_value, current: kpiCurrent(k).value })), audits: s.audits.filter((a) => a.status !== 'reported' || inMonth(((signatureFor('audits', a.id) || {}).signed_at || '').slice(0, 10))), ncs: s.non_conformities.filter((n) => !ncIsVoid(n) && (inMonth(n.opened_at.slice(0, 7)) || ncIsOpen(n))).map((n) => ({ code: n.code, severity: n.severity, status: n.status })), capas: s.capas.filter(capaIsOpen), complaints: s.complaints.filter((c) => inMonth(c.received_at.slice(0, 7)) || c.status !== 'answered'), changes: s.change_controls.filter((c) => c.status !== 'closed'), suppliers: s.suppliers.filter((x) => x.is_active !== false).map((x) => ({ name: x.name, score: x.annual_score, status: x.qualification_status, license_expiry: x.license_expiry })), trainings: { pending: s.training_acknowledgments.filter((a) => a.status === 'pending').length, done: s.training_acknowledgments.filter((a) => a.status === 'signed').length } };
 }
 async function createTempAccess({ name, registry, expires_at }) {
   require('documentos', 'V', 'Criar acesso temporário de auditor'); require('dossie', 'V', 'Criar acesso temporário de auditor');
@@ -8023,7 +8090,7 @@ const AssistantContext = {
     const pend = {}; const highlights = [];
     if (can('documentos', 'V')) { const alerts = documentAlerts(); pend.documents_expiring = alerts.length; alerts.slice(0, 3).forEach((a) => highlights.push(`${a.doc.code} ${a.doc.title}: ${a.level === 'expired' ? 'vencido' : 'vence em ' + a.left + ' dia(s)'}`)); }
     if (can('nc_capa', 'V')) {
-      const openN = s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status)); const openC = s.capas.filter((c) => !['closed'].includes(c.status));
+      const openN = s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status) && !ncIsVoid(n)); const openC = s.capas.filter((c) => !['closed'].includes(c.status) && !capaIsVoid(c));
       pend.non_conformities_open = openN.length; pend.capas_open = openC.length; openN.slice(0, 3).forEach((n) => highlights.push(`${n.code || 'NC'}: ${asstClip(n.description || '', 90)} (${STATUS_LABEL[n.status] || n.status})`));
     }
     if (can('conformidade_rdc', 'V') && typeof RDC665 !== 'undefined' && Array.isArray(s.rdc_requirements) && s.rdc_requirements.length) {
@@ -8078,10 +8145,10 @@ const AssistantContext = {
     /* --- NCs e CAPA --- */
     if (can('nc_capa', 'V')) {
       const ncText = (n) => [n.code, n.description, n.severity, n.status, n.origin_type, n.containment, n.root_cause].join(' ');
-      const rankedN = this.rank(s.non_conformities, ncText, tokens, whole, (a, b) => (['closed', 'resolved'].includes(a.status) ? 1 : 0) - (['closed', 'resolved'].includes(b.status) ? 1 : 0));
+      const rankedN = this.rank(s.non_conformities, ncText, tokens, whole, (a, b) => (!ncIsOpen(a) ? 1 : 0) - (!ncIsOpen(b) ? 1 : 0));
       add('non_conformities', 0.09, rankedN, (n) => ({ id: n.id, code: n.code, description: asstClip(n.description || '', 240), severity: n.severity || '', status: n.status || '', origin_type: n.origin_type || '', containment: asstClip(n.containment || '', 160), root_cause: asstClip(n.root_cause || '', 160), created_at: n.created_at || null }), s.non_conformities.length, { non_conformities_open: s.non_conformities.filter((n) => !['closed', 'resolved'].includes(n.status)).length });
       const capaText = (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return [nc.code, nc.description, c.status, (c.action_plan || []).map((a) => a.description || a.what || '').join(' ')].join(' '); };
-      add('capas', 0.05, this.rank(s.capas, capaText, tokens, whole, (a, b) => (a.status === 'closed' ? 1 : 0) - (b.status === 'closed' ? 1 : 0)), (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return { id: c.id, nc_code: nc.code || null, nc_description: asstClip(nc.description || '', 160), status: c.status || '', due_date: c.due_date || null, efficacy_check_date: c.efficacy_check_date || null, actions_count: (c.action_plan || []).length }; }, s.capas.length, { capas_open: s.capas.filter((c) => c.status !== 'closed').length });
+      add('capas', 0.05, this.rank(s.capas, capaText, tokens, whole, (a, b) => (!capaIsOpen(a) ? 1 : 0) - (!capaIsOpen(b) ? 1 : 0)), (c) => { const nc = by(s.non_conformities, c.nc_id) || {}; return { id: c.id, nc_code: nc.code || null, nc_description: asstClip(nc.description || '', 160), status: c.status || '', due_date: c.due_date || null, efficacy_check_date: c.efficacy_check_date || null, actions_count: (c.action_plan || []).length }; }, s.capas.length, { capas_open: s.capas.filter((c) => c.status !== 'closed').length });
     }
 
     /* --- fornecedores --- */
@@ -9196,16 +9263,22 @@ const AssistantUI = {
    ============================================================ */
 Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   require('meu_dia', 'V'); const s = DB.state; const u = Auth.current() || Auth.display(); const role = Auth.isTempAuditor() ? 'AUDITOR' : u.role;
+  /* Reconciliação idempotente antes de contar: NCs automáticas de equipamentos inativados recebem baixa lógica. */
+  if (typeof reconcileAutoOverdueNCs === 'function') await reconcileAutoOverdueNCs();
   materializeRoutines(s, S().horizon_days);
   const today = todayISO(); const week = addDays(today, 7); const isOper = role === 'OPERADOR';
-  const reviews = s.extraction_jobs.filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
+  /* Mesma regra da página Ingestão IA (ingestionQueue): só a versão mais recente e viva de cada upload conta.
+     Jobs ready_review antigos de uploads já aprovados são histórico (substituídos), não rascunhos pendentes. */
+  const queue = ingestionQueue();
+  const reviews = queue.map((x) => x.current).filter((j) => j.status === 'ready_review' && uploadIsLive(by(s.document_uploads, j.upload_id)));
   const myExecs = isOper ? s.routine_executions.filter((e) => e.executed_by === u.id && e.status === 'done').length : null;
   const execs = s.routine_executions.filter((e) => ['pending', 'overdue'].includes(e.status) && e.due_date <= week).filter((e) => { const r = routineOf(e); if (isOper) return r && (r.target_department === u.department || !r.target_department); return true; });
   const late = execs.filter((e) => e.status === 'overdue').length; const soon = execs.filter((e) => e.status === 'pending').length;
-  let eqWarn = 0, eqLate = 0; s.equipment_maintenance_plans.forEach((p) => { const st = planStatus(p); if (st === 'warn') eqWarn++; if (st === 'late') eqLate++; });
+  /* Equipamentos: só equipamentos ativos e contagem por equipamento distinto (não por plano). */
+  const eqSum = equipmentPlanSummary(); const eqWarn = eqSum.warn, eqLate = eqSum.late;
   const expiring = s.documents.filter((d) => d.status === 'active').map((d) => ({ d, left: activeVersionOf(d) ? daysToExpire(activeVersionOf(d)) : null })).filter((x) => x.left != null && x.left <= 60);
   const expired = expiring.filter((x) => x.left <= 0).length;
-  const ncs = s.non_conformities.filter((n) => n.status !== 'closed'); const critNc = ncs.filter((n) => ['Crítica', 'Alta'].includes(n.severity));
+  const ncs = s.non_conformities.filter(ncIsOpen); const critNc = ncs.filter((n) => ['Crítica', 'Alta'].includes(n.severity));
   const compl = s.complaints.filter((c) => c.status !== 'answered' && c.status !== 'recall_done'); const critCompl = complaintsCritical();
   const acks = s.training_acknowledgments.filter((a) => a.status === 'pending' && (isOper ? a.user_id === u.id : true)); const ackLate = acks.filter((a) => a.due_date < today).length;
   /* ---- itens fixados por criticidade sanitária (RN-001) ---- */
@@ -9217,7 +9290,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   if (can('agenda', 'C') && !Auth.isTempAuditor()) execs.filter((e) => !isOper || true).slice(0, 6).forEach((e) => { const r = routineOf(e); if (!r) return; const pop = popOfRoutine(r); acts.push({ ico: e.status === 'overdue' ? '🔴' : '📅', sev: e.status === 'overdue' ? 'high' : 'mid', text: `Rotina: ${r.title}${pop ? ' (' + pop.doc.code + ')' : ''} — vence ${fmtDate(e.due_date)}`, href: '#/agenda?exec=' + e.id, btn: e.status === 'overdue' ? 'Tratar' : 'Executar' }); });
   s.routine_executions.filter((e) => e.status === 'done' && e.form_submission_id && !e.verified).filter((e) => { const r = routineOf(e); return r && /confer|verific|aprova/i.test(r.title); }).slice(0, 4).forEach((e) => acts.push({ ico: '✍️', sev: 'mid', text: `Conferência mensal pendente de assinatura do RT — ${routineOf(e).title}`, href: '#/registros/' + e.form_submission_id, btn: 'Assinar' }));
   s.form_submissions.filter((f) => f.status === 'draft' && f.submitted_by === u.id).slice(0, 5).forEach((f) => { const t = templateVersionOf(f); acts.push({ ico: '📝', sev: 'mid', text: `Rascunho de registro: ${t ? t.name : 'RQ'} aguardando assinatura`, href: '#/registros/' + f.id, btn: 'Finalizar' }); });
-  if (can('nc_capa', 'A')) s.capas.filter((c) => c.status === 'verifying' || (c.status === 'executing' && c.efficacy_due_date && today >= c.efficacy_due_date)).slice(0, 5).forEach((c) => acts.push({ ico: '🧪', sev: 'high', text: `CAPA ${c.code}: verificação de eficácia ${c.efficacy_due_date && today >= c.efficacy_due_date ? 'vencida' : 'agendada'} (${fmtDate(c.efficacy_due_date)})`, href: '#/nc-capas/' + c.nc_id, btn: 'Verificar' }));
+  if (can('nc_capa', 'A')) s.capas.filter((c) => capaIsOpen(c) && (c.status === 'verifying' || (c.status === 'executing' && c.efficacy_due_date && today >= c.efficacy_due_date))).slice(0, 5).forEach((c) => acts.push({ ico: '🧪', sev: 'high', text: `CAPA ${c.code}: verificação de eficácia ${c.efficacy_due_date && today >= c.efficacy_due_date ? 'vencida' : 'agendada'} (${fmtDate(c.efficacy_due_date)})`, href: '#/nc-capas/' + c.nc_id, btn: 'Verificar' }));
   if (can('documentos', 'A')) documentAlerts().filter((a) => a.level === 'alert').forEach((a) => acts.push({ ico: '📄', sev: a.left <= 15 ? 'high' : 'mid', text: `${a.doc.code} ${a.doc.title} vence em ${a.left} dias`, href: '#/documentos/' + a.doc.id, btn: 'Abrir' }));
   if (can('reclamacoes', 'C')) compl.filter((c) => !critCompl.includes(c)).slice(0, 5).forEach((c) => acts.push({ ico: '📩', sev: 'mid', text: `Reclamação ${c.code} — ${STATUS_LABEL[c.status] || c.status}`, href: '#/reclamacoes/' + c.id, btn: 'Tratar' }));
   if (can('treinamentos', 'A')) acks.filter((a) => a.user_id === u.id).forEach((a) => { const v = by(s.document_versions, a.document_version_id); const d = v && docOfVersion(v); acts.push({ ico: '🎓', sev: a.due_date < today ? 'high' : 'mid', text: `Ciência pendente: ${d ? d.code + ' ' + d.title : 'documento'} ${v ? v.revision_code : ''}`, href: '#/treinamentos', btn: 'Ler e assinar' }); });
@@ -9231,8 +9304,9 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
   acts.sort((a, b) => (sevRank[a.sev] ?? 2) - (sevRank[b.sev] ?? 2));
   const card = (cls, lbl, val, sub, href) => `<div class="stat ${cls} card" data-href="${href}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const recent = s.audit_logs.slice(-8).reverse();
-  const flowJobs = s.extraction_jobs.filter((j) => j.status !== 'cancelled'); const flow = [['Enviados', flowJobs.length], ['Extração IA', flowJobs.filter((j) => ['processing', 'failed'].includes(j.status)).length + flowJobs.filter((j) => j.status === 'ready_review').length], ['Revisão do RT', reviews.length], ['Ativados', flowJobs.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
-  const ncCounts = NC_STAGES.map(([k, l]) => [l, s.non_conformities.filter((n) => n.status === k).length]);
+  /* Fluxo por upload (uma linha por envio vivo = última versão), igual à fila da Ingestão IA. */
+  const flowCurrent = queue.map((x) => x.current);
+  const flow = [['Enviados', flowCurrent.length], ['Extração IA', flowCurrent.filter((j) => ['queued', 'processing', 'failed'].includes(j.status)).length], ['Revisão do RT', reviews.length], ['Ativados', flowCurrent.filter((j) => j.status === 'approved').length], ['Ciência da equipe', s.training_acknowledgments.filter((a) => a.status === 'signed').length + '/' + s.training_acknowledgments.length]];
   main.innerHTML = `${crumbs([{ label: 'Meu Dia' }])}
     ${pinned.length ? `<div class="alert err mb12"><div><b>Itens críticos fixados (RN-001 — risco à segurança do paciente e autuação)</b>${pinned.map((x) => `<div class="row mt8"><span>${x.ico}</span><span class="grow">${esc(x.text)}</span><a class="btn xs danger" href="${x.href}">${x.btn}</a></div>`).join('')}</div></div>` : ''}
     ${q.demo === '1' ? `<div class="alert info mb12">🧪 Carregar o conjunto de demonstração? Isso cria usuários de teste, documentos (POP-010, RQ-022, POP-021, RQ-033, MAN-001) via ingestão, registros e históricos. <button class="btn sm primary" id="btn-demo" style="margin-left:8px">Carregar demonstração</button></div>` : ''}
@@ -9240,7 +9314,7 @@ Routes.meu_dia = { module: 'meu_dia', render: async (p, q, main) => {
     <div class="grid4">
       ${can('ingestao', 'V') && role !== 'AUDITOR' ? card(reviews.length ? 'warn' : 'ok', 'Rascunhos de IA', reviews.length, reviews.length ? 'para revisar' : 'tudo revisado', '#/ingestao') : ''}
       ${card(late ? 'late' : soon ? 'warn' : 'ok', 'Rotinas hoje / 7 dias', execs.length, late ? `${late} atrasada(s), ${soon} no prazo` : `${soon} no prazo`, '#/agenda')}
-      ${can('equipamentos', 'V') ? card(eqLate ? 'late' : eqWarn ? 'warn' : 'ok', 'Equipamentos', eqWarn + eqLate, `${eqLate} atrasado(s) · ${eqWarn} vence(m) em breve`, '#/equipamentos') : ''}
+      ${can('equipamentos', 'V') ? card(eqLate ? 'late' : eqWarn ? 'warn' : 'ok', 'Equipamentos', eqLate + eqWarn, `${eqLate} atrasado(s) · ${eqWarn} vence(m) em breve`, '#/equipamentos') : ''}
       ${can('documentos', 'V') ? card(expired ? 'late' : expiring.length ? 'warn' : 'ok', 'Documentos a vencer', expiring.length, `${expired} vencido(s) · janela de 60 dias`, '#/documentos') : ''}
       ${can('nc_capa', 'V') ? card(critNc.length ? 'late' : ncs.length ? 'warn' : 'ok', 'NCs / CAPAs abertas', ncs.length, `${critNc.length} crítica(s)`, '#/nc-capas') : ''}
       ${can('reclamacoes', 'V') ? card(critCompl.length ? 'late' : compl.length ? 'warn' : 'ok', 'Reclamações pendentes', compl.length, `${critCompl.length} grave(s) / notificável(is)`, '#/reclamacoes') : ''}
@@ -11421,12 +11495,16 @@ Routes.nc_capas = { module: 'nc_capa', render: async (p, q, main) => {
   require('nc_capa', 'V'); if (typeof checkOverdueOrdersForNC === 'function') await checkOverdueOrdersForNC(); const s = DB.state; const isOper = Auth.current().role === 'OPERADOR'; const readOnly = !can('nc_capa', 'C'); const tab = q.tab || 'nc';
   main.innerHTML = `${crumbs([{ label: 'NCs, CAPA e Mudanças' }])}${pageHead('Não Conformidades, CAPA e Controle de Mudanças', `${!readOnly ? '<button class="btn primary" id="new-nc">＋ Abrir NC</button><button class="btn" id="new-cc">＋ Solicitar mudança</button>' : ''}`, 'Fluxo: Abertura → Contenção → Causa raiz (5 Porquês/Ishikawa) → Plano de ação → Execução → Verificação de eficácia → Encerramento pelo RT')}
     <div id="ntabs"></div><div id="nbody"></div>`;
-  const ncs = s.non_conformities.slice().sort((a, b) => b.opened_at.localeCompare(a.opened_at)).filter((n) => !isOper || n.opened_by === Auth.current().id || true);
-  const tabs = new Tabs('#ntabs', [{ id: 'nc', label: 'Não Conformidades', count: ncs.length }, { id: 'capas', label: 'CAPAs', count: capasOpen().length }, { id: 'mudancas', label: 'Controle de Mudanças', count: s.change_controls.filter((c) => c.status !== 'closed').length }], (t) => render(t));
+  const allNcs = s.non_conformities.slice().sort((a, b) => b.opened_at.localeCompare(a.opened_at)).filter((n) => !isOper || n.opened_by === Auth.current().id || true);
+  /* Baixadas (cancelamento lógico) ficam fora da lista e dos contadores por padrão; continuam no histórico. */
+  const showVoid = q.baixadas === '1';
+  const voidNcs = allNcs.filter(ncIsVoid);
+  const ncs = showVoid ? allNcs : allNcs.filter((n) => !ncIsVoid(n));
+  const tabs = new Tabs('#ntabs', [{ id: 'nc', label: 'Não Conformidades', count: allNcs.length - voidNcs.length }, { id: 'capas', label: 'CAPAs', count: capasOpen().length }, { id: 'mudancas', label: 'Controle de Mudanças', count: s.change_controls.filter((c) => c.status !== 'closed').length }], (t) => render(t));
   const nn = main.querySelector('#new-nc'); if (nn) nn.onclick = () => openNCUI(null); const nc2 = main.querySelector('#new-cc'); if (nc2) nc2.onclick = () => changeControlForm(null);
   function render(t) {
     const b = main.querySelector('#nbody'); tabs.cur = t; tabs.render();
-    if (t === 'nc') { b.innerHTML = '<div id="ncl"></div>'; new DataTable('#ncl', { columns: [{ key: 'code', label: 'Código', render: (n) => `<a href="#/nc-capas/${n.id}"><b>${esc(n.code)}</b></a>` }, { key: 'd', label: 'Descrição', render: (n) => esc(n.description) }, { key: 'sev', label: 'Gravidade', render: (n) => badge(n.severity, n.severity === 'Crítica' ? 'red' : n.severity === 'Alta' ? 'red' : n.severity === 'Média' ? 'amber' : 'gray') }, { key: 'o', label: 'Origem', render: (n) => esc(n.origin_type) }, { key: 'dt', label: 'Aberta em', render: (n) => fmtDate(n.opened_at.slice(0, 10)) }, { key: 'st', label: 'Etapa', render: (n) => { const st = NC_STAGES.find((x) => x[0] === n.status); return badge(st ? st[1] : n.status, n.status === 'closed' ? 'green' : n.status === 'verifying' ? 'amber' : 'blue'); } }], rows: ncs, searchPlaceholder: 'Buscar NC…', csv: can('nc_capa', 'R'), empty: 'Nenhuma não conformidade registrada.' }); }
+    if (t === 'nc') { b.innerHTML = `${voidNcs.length ? `<div class="row mb8" style="justify-content:flex-end"><span class="hint">NCs baixadas (cancelamento lógico, preservadas na auditoria): ${voidNcs.length}</span><a class="btn xs" href="#/nc-capas?tab=nc${showVoid ? '' : '&baixadas=1'}">${showVoid ? 'Ocultar baixadas' : 'Mostrar baixadas'}</a></div>` : ''}<div id="ncl"></div>`; new DataTable('#ncl', { columns: [{ key: 'code', label: 'Código', render: (n) => `<a href="#/nc-capas/${n.id}"><b>${esc(n.code)}</b></a>` }, { key: 'd', label: 'Descrição', render: (n) => esc(n.description) }, { key: 'sev', label: 'Gravidade', render: (n) => badge(n.severity, n.severity === 'Crítica' ? 'red' : n.severity === 'Alta' ? 'red' : n.severity === 'Média' ? 'amber' : 'gray') }, { key: 'o', label: 'Origem', render: (n) => esc(n.origin_type) }, { key: 'dt', label: 'Aberta em', render: (n) => fmtDate(n.opened_at.slice(0, 10)) }, { key: 'st', label: 'Etapa', render: (n) => { if (ncIsVoid(n)) return badge('Baixada (cancelada)', 'gray'); const st = NC_STAGES.find((x) => x[0] === n.status); return badge(st ? st[1] : n.status, n.status === 'closed' ? 'green' : n.status === 'verifying' ? 'amber' : 'blue'); } }], rows: ncs, searchPlaceholder: 'Buscar NC…', csv: can('nc_capa', 'R'), empty: 'Nenhuma não conformidade registrada.' }); }
     else if (t === 'capas') { const list = capasOpen(); b.innerHTML = `<table class="tbl"><thead><tr><th>CAPA</th><th>NC</th><th>Tipo</th><th>Etapa</th><th>Verificação de eficácia</th><th></th></tr></thead><tbody>${list.map((c) => { const nc = by(s.non_conformities, c.nc_id); const late = c.efficacy_due_date && c.efficacy_due_date <= todayISO() && c.status !== 'closed'; return `<tr><td><b>${esc(c.code)}</b></td><td><a href="#/nc-capas/${c.nc_id}">${esc(nc ? nc.code : '—')}</a></td><td>${esc(c.type === 'preventive' ? 'Preventiva' : 'Corretiva')}</td><td>${badge(STATUS_LABEL[c.status] || c.status, STATUS_COLOR[c.status] || 'gray')}</td><td>${c.efficacy_due_date ? (late ? badge('vencida — verificar agora', 'red') : badge(fmtDate(c.efficacy_due_date), 'green')) : badge('agendada após execução', 'gray')}</td><td><a class="btn xs" href="#/nc-capas/${c.nc_id}">Abrir</a></td></tr>`; }).join('') || '<tr><td class="empty" colspan="6">Nenhuma CAPA em andamento.</td></tr>'}</tbody></table>`; }
     else { const list = s.change_controls.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)); b.innerHTML = `<table class="tbl"><thead><tr><th>Código</th><th>Solicitação</th><th>Tipo</th><th>Etapa</th><th>Aprovações</th><th></th></tr></thead><tbody>${list.map((c) => `<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.title)}</td><td>${esc(c.change_type || '')}</td><td>${badge(CC_LABEL[c.status] || c.status, CC_COLOR[c.status] || 'gray')}</td><td>${(c.approvals || []).filter((a) => a.approved).length}/2 ${c.needs_both === false ? '(RT)' : ''}</td><td><a class="btn xs" href="#/nc-capas?tab=mudancas&cc=${c.id}">Abrir</a></td></tr>`).join('') || '<tr><td class="empty" colspan="6">Nenhuma mudança solicitada.</td></tr>'}</tbody></table>`; if (q.cc) setTimeout(() => changeControlForm(by(s.change_controls, q.cc)), 60); }
   }
@@ -11455,12 +11533,13 @@ Routes.nc_detalhe = { module: 'nc_capa', render: async (p, q, main) => {
   let capa = capaOf(nc);
   const ensureCapa = () => { if (!capa) { capa = { id: uid(), nc_id: nc.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }; s.capas.push(capa); audit('create', 'capas', capa.id, null, { nc_id: nc.id, code: nc.code }, 'CAPA criada para NC sem plano vinculado'); } return capa; };
   if (!capa) capa = { id: null, nc_id: nc.id, code: '—', type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() };
-  const readOnly = !can('nc_capa', 'C'); const canApprove = can('nc_capa', 'A'); const stageIdx = NC_STAGES.findIndex(([k]) => k === nc.status);
-  const step = (i) => { const [k, l] = NC_STAGES[i]; const cls = i < stageIdx ? 'done' : i === stageIdx ? 'now' : ''; return `<span class="step ${cls}">${l}</span>`; };
+  const voided = ncIsVoid(nc); const voidBanner = voided ? `<div class="alert info mb12">⛔ <b>NC baixada (cancelamento lógico)</b>${nc.voided_at ? ' em ' + fmtDateTime(nc.voided_at) : ''} — não conta como aberta nem crítica e não permite novas edições.${nc.void_reason ? `<br><b>Motivo:</b> ${esc(nc.void_reason)}` : ''}<br>Registro preservado para auditoria (RN-003); veja também a trilha em "Atividade".</div>` : '';
+  const readOnly = !can('nc_capa', 'C') || voided; const canApprove = can('nc_capa', 'A'); const stageIdx = NC_STAGES.findIndex(([k]) => k === nc.status);
+  const step = (i) => { const [k, l] = NC_STAGES[i]; const cls = voided ? '' : i < stageIdx ? 'done' : i === stageIdx ? 'now' : ''; return `<span class="step ${cls}">${l}</span>`; };
   const acts = capa.actions || []; const allDone = acts.length && acts.every((a) => a.done);
   main.innerHTML = `${crumbs([{ label: 'NCs, CAPA e Mudanças', href: '#/nc-capas' }, { label: nc.code }])}
-    ${pageHead(`${esc(nc.code)} — ${esc(nc.description.slice(0, 70))}${nc.description.length > 70 ? '…' : ''}`, `${sigHTML('non_conformities', nc.id)}<button class="btn" id="act">Atividade</button>${canApprove && nc.status !== 'closed' ? `<button class="btn primary" id="close">Encerrar com assinatura do RT</button>` : ''}`, `${badge(nc.severity, nc.severity === 'Baixa' ? 'gray' : nc.severity === 'Média' ? 'amber' : 'red')} · Origem: ${esc(nc.origin_type)} · Aberta por ${esc(userName(nc.opened_by))} em ${fmtDateTime(nc.opened_at)} · CAPA ${esc(capa ? capa.code : '—')} (${capa ? (capa.type === 'preventive' ? 'Preventiva' : 'Corretiva') : ''})`)}
-    <div class="card"><div class="stepper">${NC_STAGES.map((_, i) => `${i ? '<span class="arrow"></span>' : ''}${step(i)}`).join('')}</div>${nc.equipment_id ? `<p class="hint mt8">Equipamento: <a href="#/equipamentos/${nc.equipment_id}">${esc((by(s.equipment, nc.equipment_id) || {}).tag_code)}</a></p>` : ''}${nc.batch_id ? `<p class="hint">Lote: <a href="#/producao/${nc.batch_id}">${esc((by(s.production_batches, nc.batch_id) || {}).batch_code)}</a></p>` : ''}${(nc.photos || []).length ? `<p class="hint">📷 ${nc.photos.length} foto(s) anexada(s) — ver Aba "Atividade › Anexos".</p>` : ''}</div>
+    ${pageHead(`${esc(nc.code)} — ${esc(nc.description.slice(0, 70))}${nc.description.length > 70 ? '…' : ''}`, `${sigHTML('non_conformities', nc.id)}<button class="btn" id="act">Atividade</button>${canApprove && ncIsOpen(nc) ? `<button class="btn primary" id="close">Encerrar com assinatura do RT</button>` : ''}`, `${badge(nc.severity, nc.severity === 'Baixa' ? 'gray' : nc.severity === 'Média' ? 'amber' : 'red')} · Origem: ${esc(nc.origin_type)} · Aberta por ${esc(userName(nc.opened_by))} em ${fmtDateTime(nc.opened_at)} · CAPA ${esc(capa ? capa.code : '—')} (${capa ? (capa.type === 'preventive' ? 'Preventiva' : 'Corretiva') : ''})${voided ? ' · ' + badge('Baixada (cancelada)', 'gray') : ''}`)}
+    ${voidBanner}<div class="card"><div class="stepper">${NC_STAGES.map((_, i) => `${i ? '<span class="arrow"></span>' : ''}${step(i)}`).join('')}</div>${nc.equipment_id ? `<p class="hint mt8">Equipamento: <a href="#/equipamentos/${nc.equipment_id}">${esc((by(s.equipment, nc.equipment_id) || {}).tag_code)}</a></p>` : ''}${nc.batch_id ? `<p class="hint">Lote: <a href="#/producao/${nc.batch_id}">${esc((by(s.production_batches, nc.batch_id) || {}).batch_code)}</a></p>` : ''}${(nc.photos || []).length ? `<p class="hint">📷 ${nc.photos.length} foto(s) anexada(s) — ver Aba "Atividade › Anexos".</p>` : ''}</div>
     <div class="grid2 mt16">
       <div class="card"><h2>1–2. Abertura e Contenção imediata</h2><p>${esc(nc.description)}</p><label class="fld mt8">Ação de contenção<input name="containment" value="${escAttr(nc.containment || '')}" ${readOnly ? 'disabled' : ''}></label>${!readOnly ? `<button class="btn sm mt8" id="save-cont">Salvar contenção</button>` : ''}</div>
       <div class="card"><h2>3. Investigação de causa raiz (${esc(nc.root_cause_method || '5 Porquês')})</h2><div class="form-grid">${field('Método', `<select name="method" ${readOnly ? 'disabled' : ''}><option ${nc.root_cause_method === '5 Porquês' ? 'selected' : ''}>5 Porquês</option><option ${nc.root_cause_method === 'Ishikawa' ? 'selected' : ''}>Ishikawa</option></select>`)}${field('Causa raiz identificada *', `<textarea name="root">${esc(nc.root_cause || '')}</textarea>`)}</div><p class="hint">5 Porquês: questione sucessivamente o "por quê?" até chegar à causa fundamental. Ishikawa: classifique em Método, Máquina, Mão de obra, Material, Medição, Meio ambiente.</p>${!readOnly ? `<button class="btn sm mt8" id="save-root">Registrar causa raiz</button>` : ''}</div>
@@ -11468,7 +11547,7 @@ Routes.nc_detalhe = { module: 'nc_capa', render: async (p, q, main) => {
     <div class="card mt16"><h2>4–5. Plano de ação e execução</h2><div id="acts">${acts.map((a, i) => `<div class="row mb8"><span class="grow"><b>${esc(a.what)}</b> — ${esc(a.who)} · prazo ${fmtDate(a.due)} ${a.due < todayISO() && !a.done ? badge('atrasada', 'red') : ''}</span>${a.done ? badge('concluída', 'green') : !readOnly ? `<button class="btn xs primary" data-done="${i}">Concluir ação</button>` : ''}</div>`).join('') || '<p class="muted">Nenhuma ação no plano.</p>'}</div>
       ${!readOnly ? `<div class="row mt8"><input id="a-what" placeholder="O quê (ação)" style="flex:2"><input id="a-who" placeholder="Quem (responsável)" style="flex:1"><input id="a-due" type="date" value="${addDays(todayISO(), 15)}"><button class="btn sm primary" id="add-act">＋ Adicionar ação</button></div>` : ''}
       <p class="hint mt8">Ao concluir todas as ações, a <b>Verificação de Eficácia</b> é agendada automaticamente para ${S().efficacy_days} dias depois (RF-033). A CAPA não pode ser encerrada sem evidência objetiva (RN-011).</p>
-      ${capa.efficacy_due_date ? `<div class="alert ${todayISO() >= capa.efficacy_due_date && nc.status !== 'closed' ? 'warn' : 'info'}">Verificação de eficácia: prevista para <b>${fmtDate(capa.efficacy_due_date)}</b>${todayISO() >= capa.efficacy_due_date && nc.status !== 'closed' ? ' — venceu: verifique agora.' : ''}</div>` : ''}</div>
+      ${capa.efficacy_due_date ? `<div class="alert ${todayISO() >= capa.efficacy_due_date && ncIsOpen(nc) ? 'warn' : 'info'}">Verificação de eficácia: prevista para <b>${fmtDate(capa.efficacy_due_date)}</b>${todayISO() >= capa.efficacy_due_date && ncIsOpen(nc) ? ' — venceu: verifique agora.' : ''}</div>` : ''}</div>
     <div class="card mt16"><h2>6–7. Verificação de eficácia e encerramento (obrigatório para fechar a NC)</h2>
       <div class="form-grid">
         <label class="fld">Justificativa da NC (por que foi aberta / atrasou) *<textarea id="nc-just" ${readOnly ? 'disabled' : ''} placeholder="Explique o motivo da abertura da NC">${esc(nc.justification || '')}</textarea></label>
@@ -11685,7 +11764,7 @@ Routes.dossie = { module: 'dossie', render: async (p, q, main) => {
         if (parts.includes('registros')) { const subs = s.form_submissions.filter((x) => x.status === 'signed' && inPeriod((x.sp_submitted_at || '').slice(0, 10))); for (const x of subs.slice(0, 400)) { const t = templateVersionOf(x); const doc = t && docOfTemplate(t); files.push({ name: `02_Registros_RQs_Assinados/${(doc || {}).code || 'RQ'}_${(x.sp_submitted_at || '').slice(0, 10)}_${x.id.slice(0, 6)}.pdf`, data: formPDF(x) }); } if (!subs.length) files.push({ name: '02_Registros_RQs_Assinados/LEIA-ME.txt', data: 'Nenhum registro assinado no período.' }); }
         if (parts.includes('equip')) { const types = allMaintenanceTypes(); const mx = new PDFDoc({ orientation: 'landscape', title: 'Matriz de equipamentos', header: pdfHeader('Matriz de Equipamentos, Manutenção e Calibração', `Emitida em ${spDateTime(nowUTC())}`, null) }); mx.table([{ label: 'TAG', w: 0.9 }, { label: 'Equipamento', w: 2 }, { label: 'Setor', w: 1 }, { label: 'Status', w: 0.9 }, ...types.map((t) => ({ label: mtShort(t[0], t[1]), w: 1 }))], s.equipment.filter((e) => e.is_active !== false).map((e) => [e.tag_code, e.name, e.department || '—', e.status, ...types.map((t) => { const c = equipmentCell(e, t[0]); return c.st === 'na' ? 'N/A' : (STATUS_LABEL[c.st] || '') + (c.next !== '—' ? ' ' + c.next : ''); })]), { size: 6.5 }); files.push({ name: '03_Equipamentos_e_Calibracao/Matriz_Equipamentos.pdf', data: mx.build() }); s.equipment.filter((e) => e.is_active !== false).forEach((e) => files.push({ name: `03_Equipamentos_e_Calibracao/Fichas/Ficha_${sanitizeFileName(e.tag_code)}.pdf`, data: equipmentFichePDF(e) })); const certs = s.equipment_maintenance_logs.filter((l) => l.maintenance_type === 'calibration'); if (certs.length) { const cd = new PDFDoc({ title: 'Certificados de calibração', header: pdfHeader('Calibrações RBC/INMETRO — registros de certificados', 'Referências aos certificados anexados', null) }); cd.table([{ label: 'Data', w: 1 }, { label: 'Instrumento', w: 1 }, { label: 'Certificado', w: 2 }, { label: 'Notas', w: 2 }], certs.map((l) => [fmtDate(l.executed_date), (by(s.equipment, l.equipment_id) || {}).tag_code, l.certificate_path || '—', l.notes])); files.push({ name: '03_Equipamentos_e_Calibracao/Certificados_RBC.pdf', data: cd.build() }); } }
         if (parts.includes('trein')) { const docs = s.documents.filter((d) => d.status === 'active' && ['POP', 'MAN'].includes(d.doc_type)); const td = new PDFDoc({ orientation: 'landscape', title: 'Matriz de treinamentos', header: pdfHeader('Matriz de Treinamentos e Ciência de POPs', `Emitida em ${spDateTime(nowUTC())}`, null) }); td.table([{ label: 'Colaborador', w: 2 }, { label: 'Cargo / Setor', w: 1.5 }, ...docs.map((d) => ({ label: d.code, w: 0.7 }))], s.users.filter((u) => u.is_active).map((u) => { const v = d => { const ver = activeVersionOf(d); const a = s.training_acknowledgments.filter((x) => x.document_version_id === ver.id && x.user_id === u.id).slice(-1)[0]; return a ? (a.status === 'signed' ? 'OK ' + fmtDate(a.acknowledged_at.slice(0, 10)) : 'PENDENTE') : 'N/A'; }; return [u.full_name, u.job_title + ' · ' + u.department, ...docs.map(v)]; }), { size: 6.5 }); files.push({ name: '04_Treinamentos_e_Ciencias/Matriz_Treinamentos.pdf', data: td.build() }); }
-        if (parts.includes('nc')) { const nd = new PDFDoc({ title: 'NCs, CAPAs, mudanças e reclamações', header: pdfHeader('Não Conformidades, CAPAs, Controles de Mudança e Reclamações', `Período ${fmtDate(from)} a ${fmtDate(to)}`, null) }); nd.heading('Não Conformidades'); nd.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Gravidade', w: 0.8 }, { label: 'Etapa', w: 1.2 }, { label: 'Eficácia', w: 1 }], s.non_conformities.filter((n) => inPeriod(n.opened_at.slice(0, 10)) || n.status !== 'closed').map((n) => [n.code, n.description, n.severity, (NC_STAGES.find((x) => x[0] === n.status) || [null, n.status])[1], n.efficacy_verified_at ? 'Verificada' : 'Pendente'])); nd.heading('Reclamações / Notivisa'); nd.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Notificável', w: 0.9 }, { label: 'Protocolo', w: 1 }, { label: 'Situação', w: 1 }], s.complaints.map((c) => [c.code, c.description, c.is_notivisa_reportable ? 'Sim' : 'Não', c.notivisa_protocol || '—', REC_STATUS_LABEL[c.status] || c.status])); nd.heading('Controles de mudança'); nd.table([{ label: 'Código', w: 1 }, { label: 'Título', w: 3 }, { label: 'Situação', w: 1 }], s.change_controls.map((c) => [c.code, c.title, CC_LABEL[c.status] || c.status])); files.push({ name: '05_NCs_CAPAs_Reclamacoes/Relatorio_NC_CAPA_Reclamacoes.pdf', data: nd.build() }); }
+        if (parts.includes('nc')) { const nd = new PDFDoc({ title: 'NCs, CAPAs, mudanças e reclamações', header: pdfHeader('Não Conformidades, CAPAs, Controles de Mudança e Reclamações', `Período ${fmtDate(from)} a ${fmtDate(to)}`, null) }); nd.heading('Não Conformidades'); nd.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Gravidade', w: 0.8 }, { label: 'Etapa', w: 1.2 }, { label: 'Eficácia', w: 1 }], s.non_conformities.filter((n) => !ncIsVoid(n) && (inPeriod(n.opened_at.slice(0, 10)) || ncIsOpen(n))).map((n) => [n.code, n.description, n.severity, (NC_STAGES.find((x) => x[0] === n.status) || [null, n.status])[1], n.efficacy_verified_at ? 'Verificada' : 'Pendente'])); nd.heading('Reclamações / Notivisa'); nd.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Notificável', w: 0.9 }, { label: 'Protocolo', w: 1 }, { label: 'Situação', w: 1 }], s.complaints.map((c) => [c.code, c.description, c.is_notivisa_reportable ? 'Sim' : 'Não', c.notivisa_protocol || '—', REC_STATUS_LABEL[c.status] || c.status])); nd.heading('Controles de mudança'); nd.table([{ label: 'Código', w: 1 }, { label: 'Título', w: 3 }, { label: 'Situação', w: 1 }], s.change_controls.map((c) => [c.code, c.title, CC_LABEL[c.status] || c.status])); files.push({ name: '05_NCs_CAPAs_Reclamacoes/Relatorio_NC_CAPA_Reclamacoes.pdf', data: nd.build() }); }
         if (parts.includes('rdc')) { try { RDC665.ensure(s); const rep = RDC665.buildDocCoverageReport(); files.push({ name: '07_Conformidade_RDC_665/Checklist_RDC665_2022.pdf', data: rep.pdf }); files.push({ name: '07_Conformidade_RDC_665/checklist_rdc665_2022.csv', data: rep.csv }); } catch (e) { files.push({ name: '07_Conformidade_RDC_665/LEIA-ME.txt', data: 'Não foi possível gerar o relatório RDC 665: ' + (e && e.message ? e.message : e) }); } }
         if (parts.includes('trilha')) { const logs = s.audit_logs.filter((l) => inPeriod(l.sp_time.slice(0, 10))); files.push({ name: '06_Trilha_de_Auditoria/trilha_auditoria.csv', data: [['#', 'Quando (UTC-3)', 'Usuário', 'Ação', 'Entidade', 'ID', 'Antes', 'Depois', 'Motivo'].join(';')].concat(logs.map((l) => [l.seq, l.sp_time, l.actor_name, l.action, l.entity_name, l.entity_id || '', (l.before_json || '').replace(/[\n;]/g, ' '), (l.after_json || '').replace(/[\n;]/g, ' '), (l.reason || '').replace(/[\n;]/g, ' ')].join(';'))).join('\r\n') }); files.push({ name: '06_Trilha_de_Auditoria/trilha_auditoria.json', data: JSON.stringify(logs, null, 2) }); }
         const idx = new PDFDoc({ title: 'Índice do Dossiê', header: pdfHeader('Dossiê de Inspeção Sanitária — Índice', `${COMPANY.name} · AFE ${COMPANY.afe} · Período ${fmtDate(from)} a ${fmtDate(to)} · gerado em ${spDateTime(nowUTC())}`, null) }); idx.text('Conteúdo do pacote (organizado por pastas temáticas):', { bold: true }); idx.table([{ label: 'Arquivo', w: 3 }, { label: 'Seção', w: 2 }], files.map((f) => [f.name, f.name.split('/')[0].replace(/^\d+_/, '').replace(/_/g, ' ')])); idx.signatures([{ name: COMPANY.rt.name, role: 'Responsável Técnico · ' + COMPANY.rt.registry, when: 'Gerado em ' + spDateTime(nowUTC()) }]); files.unshift({ name: '00_Indice.pdf', data: idx.build() });
@@ -11816,7 +11895,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.7 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.8 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

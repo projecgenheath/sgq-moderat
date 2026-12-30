@@ -90,22 +90,36 @@ test('assinatura pendente não sobrepõe cargo e texto e não imprime underscore
   assert.ok(role.y - when.y >= 8, `cargo (${role.y}) e pendência (${when.y}) sobrepostos`);
 });
 
-test("marca d'água fica atrás do conteúdo, clara e sem cortar na borda", () => {
+test("aviso de cópia não controlada fica só no rodapé, sem tarja sobre o texto", () => {
   const wm = 'CÓPIA NÃO CONTROLADA PARA CONSULTA';
-  const d = new PDFDoc({ orientation: 'portrait', watermark: wm });
-  d.text('Conteúdo de teste', { size: 10 });
+  for (const orientation of ['portrait', 'landscape']) {
+    const d = new PDFDoc({ orientation, watermark: wm });
+    d.text('Conteúdo de teste do documento', { size: 10 });
+    d.text(Array.from({ length: 180 }, (_, i) => `parágrafo${i}`).join(' '), { size: 9.5 });
+    d.build();
+    for (const page of d.pages) {
+      const ops = textOps(page);
+      // nenhum texto rotacionado/diagonal (marca d'água sobre o corpo)
+      assert.equal(page.some((op) => /-0\.574|-0\.819/.test(op)), false, 'não deve existir marca d\'água diagonal sobre o conteúdo');
+      const notice = ops.find((o) => o.text === wm);
+      assert.ok(notice, 'aviso de cópia deve aparecer no rodapé de todas as páginas');
+      assert.ok(notice.y > 30 && notice.y <= 40, `aviso deve ficar na faixa do rodapé (y=${notice.y})`);
+      assert.ok(notice.x >= d.margin - 0.5 && notice.x + notice.w <= d.W - d.margin + 0.5, 'aviso deve respeitar as margens');
+      assert.equal(notice.font, 'F2');
+      // todo o conteúdo do corpo fica acima da faixa do aviso
+      const body = ops.filter((o) => o.text !== wm && !/^Página \d+ de \d+$/.test(o.text) && !o.text.startsWith('Emitido em') && o.text !== 'Moderat Confecções Ltda. · AFE 8.17664-2 · RDC 665/2022');
+      assert.ok(body.length > 0 && Math.min(...body.map((o) => o.y)) > notice.y + 15, 'conteúdo não pode invadir a faixa do aviso');
+    }
+    assert.ok(textOps(d.pages[0]).some((o) => o.text === 'Página 1 de ' + d.pages.length), 'rodapé deve continuar presente');
+  }
+});
+
+test('cópia controlada usa aviso próprio no rodapé', () => {
+  const d = new PDFDoc({ orientation: 'portrait', watermark: 'CÓPIA CONTROLADA' });
   d.build();
-  const page = d.pages[0];
-  assert.ok(page[0].startsWith('q 0.9 g BT /F2 '), 'marca d\'água deve ser o primeiro desenho (atrás do conteúdo) e em cinza claro');
-  const m = /^q 0\.9 g BT \/F2 ([\d.]+) Tf 0\.819 0\.574 -0\.574 0\.819 ([\d.-]+) ([\d.-]+) Tm / .exec(page[0]);
-  assert.ok(m, 'formato da marca d\'água inesperado');
-  const size = +m[1], x = +m[2], y = +m[3];
-  const wdt = strW(wm, size), a = 0.819, b = 0.574;
-  assert.ok(x >= 0 && x + wdt * a <= d.W - 4, 'marca d\'água não pode ser cortada à direita');
-  assert.ok(y >= 0 && y + wdt * b <= d.H - 4, 'marca d\'água não pode ser cortada no topo');
-  assert.ok(size >= 18 && size <= 38);
-  assert.ok(textOps(page).some((o) => o.text === 'Conteúdo de teste'));
-  assert.ok(textOps(page).some((o) => o.text === 'Página 1 de 1'), 'rodapé deve continuar presente');
+  const notice = textOps(d.pages[0]).find((o) => o.text === 'CÓPIA CONTROLADA');
+  assert.ok(notice);
+  assert.ok(notice.y > 30 && notice.y <= 40);
 });
 
 test('cabeçalho oficial encurta título longo sem colidir com a revisão', () => {

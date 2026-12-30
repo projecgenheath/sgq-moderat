@@ -38,11 +38,12 @@ class PDFDoc {
     const now = spDateTime(nowUTC()).replace(' de ', ' ');
     this.raw('Emitido em ' + now, this.W / 2 - strW('Emitido em ' + now, 6.5) / 2, y, 6.5, 'F1', [0.35, 0.35, 0.4]);
     if (this.watermarkText) {
-      // Marca d'água clara e dimensionada para caber na diagonal da página; fica no início do stream (atrás do conteúdo).
-      const a = 0.819, b = 0.574, w100 = strW(this.watermarkText, 100);
-      const size = Math.max(18, Math.min(38, (this.W - 24) * 100 / (w100 * a))), wdt = w100 * size / 100;
-      // Origem do texto rotacionado: centraliza a projeção horizontal (wdt*a) e vertical (wdt*b) na página.
-      s.unshift(`q 0.9 g BT /F2 ${size} Tf ${a} ${b} ${-b} ${a} ${(this.W / 2 - wdt * a / 2).toFixed(1)} ${(this.H / 2 - wdt * b / 2).toFixed(1)} Tm ${pdfStr(this.watermarkText)} Tj ET Q`);
+      // Aviso de cópia (controlada / não controlada) impresso apenas na faixa do rodapé, entre a linha do rodapé
+      // e a margem inferior do conteúdo — nunca sobre o texto do documento.
+      const label = fitStr(String(this.watermarkText).toUpperCase(), 6.8, this.W - 2 * this.margin);
+      const controlled = !/N[ÃA]O\s+CONTROLADA/.test(label);
+      const color = controlled ? [0.08, 0.38, 0.38] : [0.62, 0.18, 0.18];
+      this.raw(label, this.W / 2 - strW(label, 6.8) / 2, 36.5, 6.8, 'F2', color);
     }
   }
   raw(text, x, y, size, font, color) { this.cur.push(`BT /${font || 'F1'} ${size} Tf ${col(color)} rg 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm ${pdfStr(text)} Tj ET`); }
@@ -129,7 +130,7 @@ class PDFDoc {
     this.y -= 8; return this;
   }
   signatures(sigs, opts = {}) {
-    const n = Math.max(1, sigs.length); const gap = 8; const w = (this.W - 2 * this.margin - gap * (n - 1)) / n; this.ensure(70);
+    const n = Math.max(1, sigs.length); const gap = 8; const w = (this.W - 2 * this.margin - gap * (n - 1)) / n; this.ensure(104);
     const y0 = this.y - 38; sigs.forEach((s, i) => {
       const x = this.margin + i * (w + gap); this.cur.push(`${col([0.15, 0.15, 0.2])} RG 0.7 w ${x} ${y0} m ${x + w} ${y0} l S`);
       // Placeholder de linha em branco (underscores) não é impresso: a própria linha de assinatura já o representa.
