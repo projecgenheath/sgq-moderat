@@ -10,13 +10,33 @@ function supplierForm(sup) {
 }
 Routes.fornecedores = { module: 'fornecedores', render: async (p, q, main) => {
   require('fornecedores', 'V'); const s = DB.state; const readOnly = !can('fornecedores', 'C');
+  if (typeof MaterialFlow !== 'undefined') MaterialFlow.ensure(s);
   const rows = s.suppliers.filter((x) => x.is_active !== false).map((x) => { x.annual_score = (() => { const ev = s.supplier_evaluations.filter((e) => e.supplier_id === x.id); return ev.length ? Math.round(sum(ev, (e) => e.score) / ev.length) : x.annual_score || 0; })(); return x; });
   const alerts = rows.filter((x) => supplierStatus(x) === 'Reavaliação / Restrição');
-  main.innerHTML = `${crumbs([{ label: 'Fornecedores' }])}${pageHead('Fornecedores e Compras', `${!readOnly ? '<button class="btn primary" id="new">＋ Novo fornecedor</button>' : ''}`, 'Qualificação de fornecedores de matérias-primas e serviços críticos · avaliação periódica 0–100 · alertas de licença e desempenho')}
-    ${alerts.length ? `<div class="alert warn mb12"><b>Reavaliação / Restrição (RN-009):</b> ${alerts.map((x) => `<a href="#/fornecedores/${x.id}" style="display:block">${esc(x.name)} — nota ${x.annual_score} (meta ${S().supplier_target_score})${x.license_expiry < todayISO() ? ' · licença vencida' : ''}</a>`).join('')}</div>` : ''}
-    <div id="fl"></div>`;
-  new DataTable('#fl', { columns: [{ key: 'name', label: 'Fornecedor', render: (x) => `<a href="#/fornecedores/${x.id}"><b>${esc(x.name)}</b></a>` }, { key: 'item', label: 'Item / serviço', render: (x) => esc(x.supplied_item || '—') }, { key: 'crit', label: 'Criticidade', render: (x) => badge(x.criticality, x.criticality === 'Alta' ? 'red' : x.criticality === 'Média' ? 'amber' : 'gray') }, { key: 'lic', label: 'Licença / validade', render: (x) => x.license_expiry ? `${esc(x.license_name || 'Licença')} · ${fmtDate(x.license_expiry)} ${x.license_expiry < todayISO() ? badge('vencida', 'red') : daysBetween(todayISO(), x.license_expiry) <= 30 ? badge(daysBetween(todayISO(), x.license_expiry) + 'd', 'amber') : ''}` : '—' }, { key: 'score', label: 'Nota anual', render: (x) => `<b>${x.annual_score}</b> ${x.annual_score < S().supplier_target_score ? badge('abaixo da meta', 'red') : badge('ok', 'green')}`, num: true }, { key: 'st', label: 'Situação', render: (x) => { const st = supplierStatus(x); return badge(st, st === 'Qualificado' ? 'green' : st === 'Reavaliação / Restrição' ? 'red' : st === 'Bloqueado' ? 'red' : 'amber'); } }], rows, searchPlaceholder: 'Buscar fornecedor…', csv: can('fornecedores', 'R'), empty: 'Nenhum fornecedor cadastrado.', onRow: (x) => (location.hash = '#/fornecedores/' + x.id) });
+  const mats = new Set((s.material_volumes || []).map((v) => v.material_name)); (s.production_batches || []).forEach((b) => { if (b.product_name) mats.add(b.product_name); });
+  main.innerHTML = `${crumbs([{ label: 'Fornecedores e Compras' }])}${pageHead('Fornecedores e Compras', `${!readOnly ? '<button class="btn primary" id="new-mf">＋ Receber matéria-prima</button><button class="btn" id="new">＋ Novo fornecedor</button>' : ''}<button class="btn" id="trace-btn">🔎 Rastreabilidade</button>`, 'Recebimento de matéria-prima por caixas/volumes com código e QR únicos · aprovação individual ou em lote · rastreabilidade bidirecional · qualificação de fornecedores (RN-009)')}
+    <div id="ftabs"></div><div id="fbody"></div>`;
+  const tabs = new Tabs('#ftabs', [
+    { id: 'volumes', label: 'Volumes e aprovação', count: (s.material_volumes || []).length },
+    { id: 'recebimentos', label: 'Recebimentos', count: (s.material_receipts || []).length },
+    { id: 'materiais', label: 'Produtos e matérias-primas', count: mats.size },
+    { id: 'fornecedores', label: 'Fornecedores', count: rows.length }
+  ], (t) => { q.tab = t; renderTab(t); });
   const nw = main.querySelector('#new'); if (nw) nw.onclick = () => supplierForm(null);
+  const nm = main.querySelector('#new-mf'); if (nm) nm.onclick = () => receiptForm();
+  const tr = main.querySelector('#trace-btn'); if (tr) tr.onclick = () => traceUI();
+  function renderSuppliers(b) {
+    b.innerHTML = `${alerts.length ? `<div class="alert warn mb12"><b>Reavaliação / Restrição (RN-009):</b> ${alerts.map((x) => `<a href="#/fornecedores/${x.id}" style="display:block">${esc(x.name)} — nota ${x.annual_score} (meta ${S().supplier_target_score})${x.license_expiry < todayISO() ? ' · licença vencida' : ''}</a>`).join('')}</div>` : ''}<div id="fl"></div>`;
+    new DataTable('#fl', { columns: [{ key: 'name', label: 'Fornecedor', render: (x) => `<a href="#/fornecedores/${x.id}"><b>${esc(x.name)}</b></a>` }, { key: 'item', label: 'Item / serviço', render: (x) => esc(x.supplied_item || '—') }, { key: 'crit', label: 'Criticidade', render: (x) => badge(x.criticality, x.criticality === 'Alta' ? 'red' : x.criticality === 'Média' ? 'amber' : 'gray') }, { key: 'lic', label: 'Licença / validade', render: (x) => x.license_expiry ? `${esc(x.license_name || 'Licença')} · ${fmtDate(x.license_expiry)} ${x.license_expiry < todayISO() ? badge('vencida', 'red') : daysBetween(todayISO(), x.license_expiry) <= 30 ? badge(daysBetween(todayISO(), x.license_expiry) + 'd', 'amber') : ''}` : '—' }, { key: 'score', label: 'Nota anual', render: (x) => `<b>${x.annual_score}</b> ${x.annual_score < S().supplier_target_score ? badge('abaixo da meta', 'red') : badge('ok', 'green')}`, num: true }, { key: 'st', label: 'Situação', render: (x) => { const st = supplierStatus(x); return badge(st, st === 'Qualificado' ? 'green' : st === 'Reavaliação / Restrição' ? 'red' : st === 'Bloqueado' ? 'red' : 'amber'); } }], rows, searchPlaceholder: 'Buscar fornecedor…', csv: can('fornecedores', 'R'), empty: 'Nenhum fornecedor cadastrado.', onRow: (x) => (location.hash = '#/fornecedores/' + x.id) });
+  }
+  function renderTab(t) {
+    const b = main.querySelector('#fbody'); if (!b) return; tabs.cur = t; tabs.render();
+    if (t === 'recebimentos') renderRecebimentosTab(b, q);
+    else if (t === 'materiais') renderMateriaisTab(b);
+    else if (t === 'fornecedores') renderSuppliers(b);
+    else renderVolumesTab(b, q);
+  }
+  renderTab(tabs.tabs.some((t) => t.id === (q.tab || 'volumes')) ? (q.tab || 'volumes') : 'volumes');
 } };
 Routes.fornecedor_detalhe = { module: 'fornecedores', render: async (p, q, main) => {
   require('fornecedores', 'V'); const s = DB.state; const sup = by(s.suppliers, p[0]); if (!sup) throw new AppError('Fornecedor não encontrado.'); const readOnly = !can('fornecedores', 'C'); const evals = s.supplier_evaluations.filter((e) => e.supplier_id === sup.id).sort((a, b) => b.date.localeCompare(a.date)); const insp = s.receiving_inspections.filter((r) => r.supplier_id === sup.id).sort((a, b) => b.date.localeCompare(a.date)); const st = supplierStatus(sup);

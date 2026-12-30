@@ -110,8 +110,21 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--gray-l);margin-right:6px;vertical-align:middle}
 .dot.green{background:var(--green)}.dot.amber{background:#f59e0b}.dot.red{background:var(--red)}.dot.blue{background:var(--blue)}.dot.gray{background:var(--ink-4)}
 /* ---------- layout / shell ---------- */
-#app{display:grid;grid-template-columns:var(--sidebar-w) 1fr;grid-template-rows:var(--topbar-h) 1fr;height:100vh}
-#app.sidebar-collapsed{grid-template-columns:60px 1fr}
+/* minmax(0,1fr): a trilha de conteúdo nunca cresce além da viewport por causa do
+   min-content de tabelas/topbar (evita rolagem lateral da página em tablets e notebooks). */
+#app{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);grid-template-rows:var(--topbar-h) 1fr;height:100vh}
+#app.sidebar-collapsed{grid-template-columns:60px minmax(0,1fr)}
+/* Em larguras intermediárias (~901–1240px, tablets paisagem e notebooks pequenos)
+   a topbar não comporta os dois botões grandes; eles seguem acessíveis pelo menu lateral. */
+@media (max-width:1240px){
+  #topbar{gap:8px;padding:0 12px}
+  #topbar .btn.primary.hide-m,#topbar #btn-qr.hide-m{display:none}
+  #topbar .ws small{display:none}
+  #searchbox{flex:1 1 160px;min-width:0}
+}
+@media (max-width:960px){
+  #topbar .ws,#topbar .env-tag{display:none}
+}
 #sidebar{grid-row:1/3;background:#0f3d3a;color:#d6e8e6;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid #0b2f2d}
 #sidebar .brand{height:var(--topbar-h);display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid #ffffff1a;white-space:nowrap;overflow:hidden;flex:0 0 auto}
 #sidebar .brand b{color:#fff;font-size:15px}
@@ -196,8 +209,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .matrix td,.matrix th{text-align:center;white-space:nowrap}
 .matrix td:first-child,.matrix td:nth-child(2),.matrix th:first-child,.matrix th:nth-child(2){text-align:left}
 .matrix th.rot{white-space:normal;min-width:92px;font-size:11px}
-.matrix th:first-child,.matrix td:first-child{position:sticky;left:0;background:#fff;z-index:1;box-shadow:1px 0 0 var(--line)}
-.matrix th:first-child{background:#f9fafb}
+.tbl.sticky-first th:first-child,.tbl.sticky-first td:first-child{position:sticky;left:0;background:#fff;z-index:1;box-shadow:1px 0 0 var(--line)}
+.tbl.sticky-first th:first-child{background:#f9fafb;z-index:3}
 .card .stepper{flex-wrap:wrap;row-gap:8px}
 .cell{display:inline-flex;flex-direction:column;align-items:center;gap:2px;padding:4px 6px;border-radius:6px;min-width:78px;font-size:11px;line-height:1.2;cursor:pointer;border:1px solid transparent}
 .cell:hover{border-color:var(--primary)}
@@ -260,8 +273,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 .alert.warn{background:var(--amber-l);color:#78350f;border:1px solid #fde68a}
 .alert.err{background:var(--red-l);color:#7f1d1d;border:1px solid #fecaca}
 .alert.info{background:var(--blue-l);color:#1e3a8a;border:1px solid #bfdbfe}
-.kv{display:grid;grid-template-columns:170px 1fr;gap:4px 12px;font-size:13px}
-.kv dt{color:var(--ink-3)}.kv dd{margin:0}
+.kv{display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr);gap:4px 12px;font-size:13px}
+.kv dt{color:var(--ink-3)}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .canvas{display:flex;gap:0;overflow:auto;padding:14px 4px;align-items:center}
 .kanban{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;width:100%}
 .kanban .kb h4{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
@@ -342,7 +355,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
   .kv{grid-template-columns:1fr}
   .kv dd{margin-bottom:6px}
 }
-@media (max-width:900px) and (min-width:521px){.grid3,.grid4{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:900px) and (min-width:760px){.grid3,.grid4{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* aviso de armazenamento bloqueado (pré-visualização) */
@@ -366,7 +379,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13px}
 }
 [data-theme=dark] .tbl tr:hover td{background:#182925}
 [data-theme=dark] .tbl tfoot td{background:#101b19}
-[data-theme=dark] .matrix th:first-child{background:#182925}
+[data-theme=dark] .tbl.sticky-first th:first-child{background:#182925}
+[data-theme=dark] .tbl.sticky-first td:first-child{background:var(--card)}
 [data-theme=dark] .doc-block.hit,[data-theme=dark] .doc-table tr.hit td{background:#3a3410}
 [data-theme=dark] .env-tag{background:var(--purple-l);color:var(--purple)}
 [data-theme=dark] .env-tag.producao{background:var(--red-l);color:var(--red)}
@@ -436,12 +450,14 @@ tr.clickable{transition:background .12s}
   .modal-bg{padding:0;align-items:flex-end}
   .modal,.modal.lg,.modal.xl{width:100%;max-width:100%;max-height:92vh;max-height:92dvh;border-radius:16px 16px 0 0}
 
-  /* primeira coluna fixa ao rolar tabelas largas (matriz de equipamentos) */
-  .tbl th:first-child,.tbl td:first-child{position:sticky;left:0}
-  .tbl th:first-child{z-index:3;background:#f9fafb}
-  .tbl td:first-child{z-index:2;background:#fff;box-shadow:2px 0 6px -3px rgba(16,24,40,.25)}
-  [data-theme=dark] .tbl th:first-child{background:var(--gray-l)}
-  [data-theme=dark] .tbl td:first-child{background:var(--card)}
+  /* primeira coluna fixa ao rolar tabelas largas — somente nas tabelas que
+     pedem isso (.sticky-first, ex.: matriz de equipamentos). As demais tabelas
+     rolam normalmente dentro do .tbl-wrap, sem coluna sobrepondo o conteúdo. */
+  .tbl.sticky-first th:first-child,.tbl.sticky-first td:first-child{position:sticky;left:0}
+  .tbl.sticky-first th:first-child{z-index:3;background:#f9fafb}
+  .tbl.sticky-first td:first-child{z-index:2;background:#fff;box-shadow:2px 0 6px -3px rgba(16,24,40,.25)}
+  [data-theme=dark] .tbl.sticky-first th:first-child{background:var(--gray-l)}
+  [data-theme=dark] .tbl.sticky-first td:first-child{background:var(--card)}
 
   /* área segura: notch / barra de gestos */
   #mobile-bar{height:calc(64px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom)}
@@ -580,7 +596,7 @@ tr.clickable{transition:background .12s}
 .rdc-bar-fill.ok{background:var(--green)}.rdc-bar-fill.warn{background:var(--amber)}.rdc-bar-fill.late{background:var(--red)}
 .rdc-pctbar{display:flex;align-items:center;gap:8px}.rdc-pctbar .rdc-bar{flex:1;min-width:70px}
 .rdc-filters{display:grid;grid-template-columns:minmax(220px,2fr) repeat(5,minmax(130px,1fr)) auto;gap:8px;align-items:center}
-@media (max-width:1100px){.rdc-filters{grid-template-columns:1fr 1fr}}
+@media (max-width:1380px){.rdc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){.rdc-filters{grid-template-columns:1fr}}
 .rdc-tbl td{vertical-align:top}
 .rdc-row td:first-child{box-shadow:inset 4px 0 0 transparent}
@@ -625,6 +641,120 @@ tr.clickable{transition:background .12s}
 .rdc-ev-tbl select,.rdc-ev-tbl input{min-height:30px;padding:4px 6px;font-size:12px}
 .rdc-detail + .hint{margin-top:6px}
 @media print{.rdc-filters,.rdc-chapters,.page-head .row{display:none!important}}
+
+/* ============================================================
+   v2.6.0 — Recebimento de matéria-prima por caixas/volumes
+   (volumes, QR, aprovação individual/em lote, rótulos, ficha e
+   rastreabilidade bidirecional) + refinamentos de responsividade
+   ============================================================ */
+/* ---- base: rolagem interna previsível e quebra de textos longos ---- */
+.tabs{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.tabs button{flex:0 0 auto}
+.tbl-wrap{overflow:auto;max-width:100%;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.card h2{flex-wrap:wrap}
+h1{overflow-wrap:anywhere}
+.alert{overflow-wrap:anywhere}
+.popover{max-width:calc(100vw - 16px)}
+.dt-colmenu{max-width:calc(100vw - 32px);max-height:60vh;overflow:auto}
+.cal-wrap{overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+
+/* ---- matéria-prima: estatísticas, filtros, seleção em lote ---- */
+.mf-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.mf-stats .stat{cursor:pointer}
+.mf-filters{display:grid;grid-template-columns:minmax(220px,2.2fr) repeat(4,minmax(130px,1fr));gap:8px;align-items:end}
+.mf-filters .fld{min-width:0}
+.mf-bulk{row-gap:6px}
+.mf-check-list{display:flex;flex-direction:column;gap:6px;max-height:min(46vh,380px);overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--gray-l);overscroll-behavior:contain}
+.mf-check{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);align-items:flex-start;gap:10px;min-height:44px;white-space:normal}
+.mf-check input{margin-top:3px;flex:0 0 auto}
+.mf-check>span{min-width:0;overflow-wrap:anywhere}
+.mf-preview .alert{flex-wrap:wrap}
+.mf-preview .mono{overflow-wrap:anywhere}
+
+/* ---- ficha do volume / QR ---- */
+.mf-ficha{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:14px;align-items:start;margin-bottom:6px}
+.mf-ficha>*{min-width:0}
+.mf-qr-card{display:flex;flex-direction:column;align-items:center;gap:8px}
+.mf-qr-box{display:flex;align-items:center;justify-content:center;background:#fff;padding:10px;border:1px solid var(--line);border-radius:10px;width:100%;max-width:240px;margin:0 auto}
+.mf-qr-box svg{display:block;width:100%;height:auto;max-width:220px}
+.mf-qr-code{font-weight:700;font-size:15px;text-align:center;overflow-wrap:anywhere}
+.mf-actions{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:6px}
+.mf-actions .btn{width:100%;white-space:normal;text-align:center}
+[data-theme=dark] .mf-qr-box{background:#fff}   /* QR sempre sobre fundo branco para leitura */
+
+@media (max-width:1100px){
+  .mf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mf-filters .fld:first-child{grid-column:1/-1}
+}
+
+/* ---- drawer da sidebar (mobile/tablet): fundo escurecido clicável ---- */
+#sidebar-backdrop{display:none}
+
+@media (max-width:900px){
+  #sidebar-backdrop{position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:75;-webkit-tap-highlight-color:transparent}
+  #sidebar.open + #sidebar-backdrop{display:block}
+  #sidebar{overscroll-behavior:contain}
+  #sidebar nav a{min-height:44px;padding:11px 10px}
+  #sidebar .close-side{width:44px;height:44px}
+  .icon-btn{width:44px;height:44px;min-width:44px}
+  #mobile-bar a{min-height:56px}
+  .list-group .li{flex-wrap:wrap}
+
+  /* alvos de toque ≥44px nos controles interativos (mobile/tablet).
+     !important é necessário porque a regra base "button:not(.btn.xs)"
+     tem especificidade maior que ".btn" e fixava 36px. */
+  .btn{min-height:44px!important}
+  .btn.sm{min-height:44px!important;padding:8px 12px}
+  .btn.xs{min-height:44px!important;min-width:44px;padding:6px 10px}
+  button:not(.btn){min-height:44px!important}
+  .tabs button{min-height:44px!important;padding:10px 12px}
+  .pager button{min-height:44px!important;min-width:44px;padding:6px 12px}
+  .asst-chip{min-height:44px!important}
+  .m-foot .btn{min-height:46px!important}
+  select,input:not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea{min-height:44px!important}
+  .tbl-tools input[type=text]{min-height:44px!important}
+}
+
+@media (max-width:760px){
+  .mf-ficha{grid-template-columns:1fr}
+  .mf-qr-card{padding:14px}
+  .mf-qr-box svg{max-width:200px;max-height:200px}
+}
+
+/* ---- topbar compacta em telas pequenas: busca vira botão de ícone ---- */
+@media (max-width:640px){
+  #topbar{gap:6px;padding:0 8px}
+  #topbar .icon-btn{width:44px;height:44px;flex:0 0 auto}
+  #topbar .env-tag{flex:0 0 auto;max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+  #searchbox{flex:0 0 44px;width:44px;min-width:44px;height:44px;margin-left:auto;border:1px solid var(--line);border-radius:8px;background:var(--gray-l);display:flex;align-items:center;justify-content:center;cursor:pointer}
+  #searchbox .ico{position:static;font-size:18px;line-height:1}
+  #searchbox kbd{display:none}
+  #searchbox input{position:absolute;width:1px;height:1px;min-height:0!important;padding:0;opacity:0;pointer-events:none}
+
+  .mf-filters{grid-template-columns:1fr}
+  .mf-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .mf-stats .stat{padding:12px}
+  .mf-bulk .hint{flex:1 1 100%}
+  .mf-actions .btn{min-height:48px!important}
+
+  .tbl-tools input[type=text]{flex:1 1 100%;max-width:none}
+  .rdc-filters>*{min-width:0;width:100%!important;max-width:100%!important}
+  .rdc-links-lbl{min-width:0;flex:1 1 100%}
+  .calendar{min-width:600px}
+
+  .popover{position:fixed;left:8px;right:0!important;top:52px!important;width:auto;max-width:none;max-height:70vh}
+  #toasts{left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
+  .page-head{gap:8px}
+  .modal .m-head{padding:12px 14px;gap:8px}
+  .modal .m-body{padding:12px}
+  .modal .m-foot{padding:10px 14px}
+}
+.m-head>span{min-width:0;overflow-wrap:anywhere}
+.modal .m-body{overscroll-behavior:contain}
+@media (max-width:360px){
+  .mf-stats{grid-template-columns:1fr}
+  #topbar .env-tag{display:none}
+}
 
 </style>
 </head>
@@ -3031,7 +3161,8 @@ const DB = {
       electronic_signatures: [], audit_logs: [], notifications: [], email_outbox: [], comments: [], attachments: [],
       document_uploads: [], extraction_jobs: [], extracted_items: [], extraction_approvals: [], unresolved_references: [], ai_usage: [],
       temp_access: [], deliveries: [], controlled_copies: [], event_occurrences: [], settings: null,
-      rdc_requirements: [], rdc_actions: [], rdc_evaluations: []
+      rdc_requirements: [], rdc_actions: [], rdc_evaluations: [],
+      material_receipts: [], material_volumes: [], material_volume_events: []
     };
   },
   async load() {
@@ -3081,6 +3212,7 @@ function migrateSettings(st) {
   s.ai = Object.assign(defaultSettings().ai, s.ai || {});
   if (s.ai.provider === 'cloud') s.ai.api_key = '';
   if (typeof RDC665 !== 'undefined') { try { RDC665.ensure(st); } catch (e) { console.error('Falha ao inicializar Conformidade RDC 665:', e); } }
+  if (typeof MaterialFlow !== 'undefined') { try { MaterialFlow.ensure(st); } catch (e) { console.error('Falha ao inicializar recebimento de matéria-prima:', e); } }
   return st;
 }
 const S = () => DB.state.settings;
@@ -4378,7 +4510,7 @@ class DataTable {
       <div class="tbl-wrap" style="${this.menuOpen ? '' : ''}"><table class="tbl ${o.cls || ''}"><thead><tr>${cols.map((c) => `<th data-k="${escAttr(c.key)}" class="${c.num ? 'num' : ''}" ${c.nowrap ? 'style="white-space:nowrap"' : ''}>${esc(c.label)}${this.sort === c.key ? (this.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
       <tbody>${view.length ? view.map((r, i) => { const extra = o.rowAttr(r, start + i); return `<tr data-i="${start + i}" class="${o.onRow ? 'clickable' : ''} ${extra.cls || ''}" ${extra.attrs || ''}>${cols.map((c) => `<td class="${c.num ? 'num' : ''}" ${c.nowrap ? 'style="white-space:nowrap"' : ''}>${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`; }).join('') : `<tr><td class="empty" colspan="${cols.length}">${o.empty}</td></tr>`}</tbody></table>
       <div class="tbl-foot"><span class="muted">${rows.length} registro${rows.length === 1 ? '' : 's'}</span>${rows.length > o.pageSize ? `<div class="pager"><button data-a="prev">‹ Anterior</button><span>Página ${this.page} de ${pages}</span><button data-a="next">Próxima ›</button></div>` : ''}</div></div>
-      ${this.menuOpen ? `<div class="card tight" style="position:absolute;z-index:5;background:var(--card);box-shadow:var(--shadow-lg);margin-top:4px;display:inline-block">${this.o.columns.map((c) => `<label class="chk" style="display:flex;padding:3px 6px"><input type="checkbox" data-c="${escAttr(c.key)}" ${this.hidden.has(c.key) ? '' : 'checked'}> ${esc(c.label)}</label>`).join('')}</div>` : ''}`;
+      ${this.menuOpen ? `<div class="card tight dt-colmenu" style="position:absolute;z-index:5;background:var(--card);box-shadow:var(--shadow-lg);margin-top:4px;display:inline-block">${this.o.columns.map((c) => `<label class="chk" style="display:flex;padding:3px 6px"><input type="checkbox" data-c="${escAttr(c.key)}" ${this.hidden.has(c.key) ? '' : 'checked'}> ${esc(c.label)}</label>`).join('')}</div>` : ''}`;
     this.host.style.position = 'relative';
     const si = this.host.querySelector('.tbl-tools input'); if (si) si.oninput = debounce(() => { this.q = si.value; this.page = 1; this.render(); }, 120);
     this.host.querySelectorAll('.tbl-tools [data-a]').forEach((b) => (b.onclick = () => this.toolAction(b.dataset.a, b)));
@@ -4470,6 +4602,33 @@ function visibleModules() {
   const role = Auth.isTempAuditor() ? 'AUDITOR' : Auth.current().role;
   return MODULES.filter(([k]) => k === 'meu_dia' || permFor(k, role));
 }
+/* Responsividade global: qualquer tabela .tbl renderizada fora de um .tbl-wrap
+   (inclusive em modais e em páginas legadas) é envolvida automaticamente num
+   contêiner com rolagem horizontal, para nunca estourar a largura da tela. */
+function wrapBareTables(root) {
+  if (!root || root.nodeType !== 1) return;
+  const list = [];
+  if (root.matches && root.matches('table.tbl')) list.push(root);
+  root.querySelectorAll && root.querySelectorAll('table.tbl').forEach((t) => list.push(t));
+  list.forEach((t) => {
+    if (!t.parentNode || (t.closest && t.closest('.tbl-wrap'))) return;
+    const w = document.createElement('div'); w.className = 'tbl-wrap';
+    t.parentNode.insertBefore(w, t); w.appendChild(t);
+  });
+}
+let __tblWrapObs = null;
+function ensureTableWrapObserver() {
+  if (__tblWrapObs || typeof MutationObserver === 'undefined') return;
+  __tblWrapObs = new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.closest && n.closest('.tbl-wrap')) continue;
+      if (n.matches && n.matches('table.tbl')) { wrapBareTables(n.parentNode && n.parentNode.nodeType === 1 && !n.parentNode.closest('.tbl-wrap') ? n.parentNode : n); continue; }
+      if (n.querySelector && n.querySelector('table.tbl')) wrapBareTables(n);
+    }
+  });
+  __tblWrapObs.observe(document.body, { childList: true, subtree: true });
+}
 function renderShell() {
   const u = Auth.display(); const mods = visibleModules(); const env = S().env;
   if (idb.mem) setTimeout(() => toast('Armazenamento local bloqueado neste modo de exibição: os dados desta sessão NÃO serão salvos. Baixe o arquivo e abra direto no navegador.', 'warn', 9000), 600);
@@ -4478,13 +4637,14 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.5.0 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.0 · ALCOA+</div></aside>
+    <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
       <div class="ws"><b>${esc(COMPANY.name)}</b><small>Workspace · AFE ${esc(COMPANY.afe)}</small></div>
       <span class="env-tag ${esc(env)}">${esc(env)}</span>
       ${typeof Cloud !== 'undefined' && Cloud.connected() ? `<span id="rt-pill" class="rt-pill hide-m" data-status="${escAttr(Cloud.realtimeStatus())}" title="Sincronização em tempo real"><span class="rt-dot"></span><span class="rt-tx">${Cloud.realtimeStatus() === 'connected' ? 'Tempo real' : 'Conectando…'}</span></span>` : ''}
-      <div id="searchbox"><span class="ico">🔍</span><input placeholder="Buscar POP, RQ, OV.001, Lote…" readonly aria-label="Busca global"><kbd>Ctrl+K</kbd></div>
+      <div id="searchbox" role="button" tabindex="0" aria-label="Busca global" title="Busca global (Ctrl+K)"><span class="ico">🔍</span><input placeholder="Buscar POP, RQ, OV.001, Lote…" readonly aria-label="Busca global" tabindex="-1"><kbd>Ctrl+K</kbd></div>
       ${can('ingestao', 'C') ? `<a class="btn primary hide-m" href="#/ingestao">＋ Enviar POP/RQ</a>` : ''}
       ${!Auth.isTempAuditor() ? `<button class="btn hide-m" id="btn-qr">▦ Ler QR Code</button>` : ''}
       <button class="icon-btn hide-m" id="btn-theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button>      <div class="bell hide-m"><button class="icon-btn" id="btn-bell" title="Notificações" aria-label="Notificações">🔔<span class="count hidden" id="bell-count"></span></button></div>
@@ -4498,10 +4658,16 @@ function renderShell() {
       <a href="#/formularios" data-m="formularios"><span class="ico">📝</span>Registros</a>
     </nav>
   </div><div id="toasts"></div>` + storageWarn('');
-  const ap = document.getElementById('app');
-  document.getElementById('open-side').onclick = () => { if (window.innerWidth < 900) document.getElementById('sidebar').classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
-  document.getElementById('close-side').onclick = () => document.getElementById('sidebar').classList.remove('open');
-  const sb = document.getElementById('searchbox'); sb.onclick = openSearch;
+  const ap = document.getElementById('app'); const sbEl = document.getElementById('sidebar'); const sbBack = document.getElementById('sidebar-backdrop');
+  const closeSide = () => { if (sbEl) sbEl.classList.remove('open'); };
+  // Alinhado ao @media (max-width:900px): até 900 px inclusive a sidebar é drawer; acima, recolhe/expande.
+  document.getElementById('open-side').onclick = () => { if (window.innerWidth <= 900) sbEl.classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
+  document.getElementById('close-side').onclick = closeSide;
+  if (sbBack) sbBack.onclick = closeSide;
+  sbEl.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', closeSide));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSide(); });
+  const sb = document.getElementById('searchbox'); sb.onclick = openSearch; sb.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSearch(); } };
+  ensureTableWrapObserver(); wrapBareTables(document.body);
   document.getElementById('btn-bell').onclick = (e) => toggleBell(e.currentTarget);
   document.getElementById('btn-theme').onclick = (e) => { const t = THEME.toggle(); e.currentTarget.textContent = t === 'dark' ? '☀️' : '🌙'; };
   const qrHandler = () => Pages.qr.scan(); document.getElementById('btn-qr').onclick = qrHandler; document.getElementById('m-qr').onclick = (e) => { e.preventDefault(); qrHandler(); };
@@ -5697,7 +5863,9 @@ async function loadDemo() {
     const job = { id: uid(), upload_id: upload.id, job_version: 1, ai_provider: 'local', ai_model: 'local-rules', ocr_used: false, ocr_quality_score: null, status: 'ready_review', progress_pct: 100, step: 'Rascunho salvo', input_tokens: 0, output_tokens: 0, raw_blocks: blocks, structured_output_json: null, error_message: null, warnings: [], low_pages: [], started_at: created, finished_at: created, created_at: created, demo: true };
     const out = LocalExtractor.extract(blocks); if (def.rev) out.document_metadata.revision = def.rev; job.structured_output_json = out; s.document_uploads.push(upload); s.extraction_jobs.push(job); buildExtractedItems(job, out);
     jobItems(job).forEach((i) => { if (i.item_type === 'metadata') { i.edited_payload = { ...i.proposed_payload, code: def.code, title: def.title, doc_type: def.code.split('-')[0], revision: def.rev }; i.review_status = 'edited'; } else i.review_status = 'approved'; i.checked = true; i.reviewed_by = rt.id; i.reviewed_at = created; });
-    job.status = 'approved'; job.item_stats = { ...(job.item_stats || {}), demo: true }; upload.upload_status = 'approved';
+    // O status do job/upload é marcado como 'approved' dentro de activateJob; marcar antes
+    // fazia a própria guarda de dupla ativação (job.status === 'approved') bloquear a carga.
+    job.item_stats = { ...(job.item_stats || {}), demo: true };
     await DB.tx(async () => { const sig = sigFor(); s.electronic_signatures.push(sig); const res = await activateJob(job, sig, 'Carga de demonstração'); res.version.created_at = created; res.version.activated_at = created + 'T12:30:00-03:00'; audit('import', 'extraction_jobs', job.id, null, { code: def.code }, 'Documento de demonstração ativado'); });
     return job;
     } catch (e) { console.error('demo ingest', def.code, e); throw new AppError('Carga de demonstração: ' + def.code + ': ' + e.message); } };
@@ -5731,6 +5899,7 @@ async function loadDemo() {
   s.input_lots = lotInputs;
   s.production_batches.push({ id: uid(), batch_code: 'L2026/0451', product_name: 'Cinta abdominal compressiva média — modelo CA-02', erp_op_number: 'OP-9981', planned_qty: 150, produced_qty: 148, reworked_qty: 2, started_at: addDays(todayISO(), -12), finished_at: addDays(todayISO(), -10), status: 'inspection', inputs: [{ input_lot_id: lotInputs[0].id, qty: 95 }], machine_tags: ['OV.001', '3.P.001'], mandatory_inspections: [{ id: uid(), name: 'Inspeção de costura final', status: 'pending' }], released_by: null, release_signature_id: null, notes: 'Demonstração', created_at: nowUTC() }, { id: uid(), batch_code: 'L2026/0432', product_name: 'Sutiã cirúrgico — modelo SC-01', erp_op_number: 'OP-9902', planned_qty: 80, produced_qty: 80, reworked_qty: 0, started_at: addDays(todayISO(), -40), finished_at: addDays(todayISO(), -38), status: 'released', inputs: [{ input_lot_id: lotInputs[1].id, qty: 50 }], machine_tags: ['OV.002'], mandatory_inspections: [{ id: uid(), name: 'Inspeção de costura final', status: 'approved' }], released_by: rt.id, release_signature_id: uid(), notes: 'Demonstração', created_at: nowUTC() });
   s.non_conformities.push({ id: uid(), code: 'NC-001/2026', origin_type: 'Rotina', description: 'Máquina Z.001 sem registro de limpeza diária em dois dias úteis.', severity: 'Média', status: 'investigating', containment: 'Orientação imediata à operadora e limpeza registrada.', root_cause: '', root_cause_method: '5 Porquês', action_plan: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', opened_by: rt.id, opened_at: nowUTC(), equipment_id: s.equipment.find((x) => x.tag_code === 'Z.001').id, photos: [], closed_by: null, closed_at: null, notes: 'Demonstração' });
+  { const ncDemo = s.non_conformities.find((x) => x.code === 'NC-001/2026'); if (ncDemo && !s.capas.some((c) => c.nc_id === ncDemo.id)) s.capas.push({ id: uid(), nc_id: ncDemo.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [{ what: 'Revisar e registrar a limpeza diária da Z.001 com assinatura da operadora', who: 'Ana Paula Ribeiro', due: addDays(todayISO(), 10), done: false, done_at: null }], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }); }
   s.complaints.push({ id: uid(), code: 'REC-001/2026', received_at: addDays(todayISO(), -2), channel: 'Loja / Pós-Venda', customer_info: 'Paciente (dados pessoais omitidos — LGPD)', product_name: 'Cinta abdominal CA-02', batch_id: s.production_batches[1].id, batch_code: 'L2026/0432', description: 'Paciente relatou desconforto e falha de costura na lateral da cinta após 10 dias de uso.', severity: 'Média', is_notivisa_reportable: false, notivisa_deadline: null, notivisa_protocol: '', triage: [], recall_triggered: false, status: 'triage', response: '', responded_at: null, attachments: [], notes: 'Demonstração' });
   s.audits.push({ id: uid(), code: 'AUD-001/2027', title: 'Auditoria interna do SGQ — 1º ciclo', scope: 'Produção, Qualidade e Pós-Venda', audited_area: 'Produção', auditor_id: s.users.find((u) => u.role === 'GQ').id, planned_start: addDays(todayISO(), 12), planned_end: addDays(todayISO(), -40), status: 'planned', checklist: [{ id: uid(), requirement: 'Procedimentos vigentes disponíveis no ponto de uso (RDC 665/2022)', status: 'pending', evidence: '' }, { id: uid(), requirement: 'Registros de limpeza preenchidos e assinados', status: 'pending', evidence: '' }, { id: uid(), requirement: 'Calibrações de instrumentos de medição em dia', status: 'pending', evidence: '' }], report_signed: null, notes: 'Demonstração' });
   s.risk_assessments.push({ id: uid(), code: 'FMEA-001', title: 'FMEA de Processo — Costura de cinta compressiva', process: 'Costura', status: 'active', matrix_json: [{ id: uid(), step: 'Costura elástica', failure_mode: 'Ponto saltado / costura interrompida', effect: 'Perda de compressão e desconforto', s: 7, o: 3, d: 4, controls: 'Inspeção visual 100% e prova de costura', controls_after: 'Teste de tração por lote + inspeção visual 100%', s2: 7, o2: 2, d2: 2 }, { id: uid(), step: 'Pré-moldagem', failure_mode: 'Temperatura fora da faixa (197–214 °C)', effect: 'Deformação da peça', s: 6, o: 2, d: 3, controls: 'Verificação térmica mensal', controls_after: 'Verificação térmica mensal + alarme de faixa no SGQ', s2: 6, o2: 1, d2: 2 }], notes: 'Demonstração' });
@@ -5988,7 +6157,11 @@ function fefoCheck(lot) { const others = fefoSuggestions(lot.input_name).filter(
 function canReleaseBatch(b) { if (b.status === 'released') return { ok: false, msg: 'Lote já liberado.' }; if (b.mandatory_inspections.some((i) => i.status !== 'approved')) return { ok: false, msg: 'Liberação bloqueada (RN-008): há inspeção obrigatória pendente.' }; const crit = DB.state.non_conformities.filter((n) => n.batch_id === b.id && n.status !== 'closed' && ['Crítica', 'Alta'].includes(n.severity)); if (crit.length) return { ok: false, msg: `Liberação bloqueada (RN-008): ${crit.length} NC(s) crítica(s) aberta(s) vinculada(s) ao lote sem decisão do RT.`, ncs: crit }; return { ok: true }; }
 function dhrPDF(b) {
   const d = new PDFDoc({ orientation: 'portrait', title: `DHR ${b.batch_code}`, header: pdfHeader(`Dossiê do Lote (DHR) — ${b.batch_code}`, `${b.product_name} · OP ${b.erp_op_number || '—'} · ${fmtDate(b.started_at)} a ${fmtDate(b.finished_at)} · Status: ${STATUS_LABEL[b.status] || b.status}`, null) });
-  d.heading('Identificação'); d.table([{ label: 'Campo', w: 1.2 }, { label: 'Valor', w: 2.5 }], [['Lote', b.batch_code], ['Produto', b.product_name], ['Ordem de produção (ERP)', b.erp_op_number], ['Quantidade planejada / produzida', `${b.planned_qty} / ${b.produced_qty}`], ['Reprocessadas', b.reworked_qty || 0], ['Máquinas', (b.machine_tags || []).join(', ') || '—'], ['Insumos', (b.inputs || []).map((i) => { const l = by(DB.state.input_lots, i.input_lot_id); return l ? `${l.input_name} lote ${l.lot_code} (validade ${fmtDate(l.expiry_date)})` : '—'; }).join('; ') || '—'], ['Inspeções', b.mandatory_inspections.map((i) => `${i.name}: ${i.status === 'approved' ? 'Aprovada' : i.status === 'rejected' ? 'Reprovada' : 'Pendente'}`).join('; ')], ['Liberação', b.released_by ? `${userName(b.released_by)} em ${fmtDate(b.released_at)}` : 'Pendente']]);
+  d.heading('Identificação'); d.table([{ label: 'Campo', w: 1.2 }, { label: 'Valor', w: 2.5 }], [['Lote', b.batch_code], ['Produto', b.product_name], ['Ordem de produção (ERP)', b.erp_op_number], ['Quantidade planejada / produzida', `${b.planned_qty} / ${b.produced_qty}`], ['Reprocessadas', b.reworked_qty || 0], ['Máquinas', (b.machine_tags || []).join(', ') || '—'], ['Insumos', (b.inputs || []).map((i) => { const l = by(DB.state.input_lots, i.input_lot_id); const v = i.volume_id && typeof MaterialFlow !== 'undefined' ? by(DB.state.material_volumes || [], i.volume_id) : null; const name = i.material_name || (v && v.material_name) || (l && l.input_name) || 'Insumo'; const lot = i.supplier_lot || (v && v.supplier_lot) || (l && l.lot_code) || '—'; const volc = i.volume_code || (v && v.code); return `${name}${volc ? ' volume ' + volc : ''} lote ${lot}${i.supplier_name ? ' (' + i.supplier_name + ')' : ''} — ${i.qty} ${(v && v.unit) || 'un'}${i.expiry_date || (v && v.expiry_date) || (l && l.expiry_date) ? ' · val. ' + fmtDate(i.expiry_date || (v && v.expiry_date) || (l && l.expiry_date)) : ''}`; }).join('; ') || '—'], ['Inspeções', b.mandatory_inspections.map((i) => `${i.name}: ${i.status === 'approved' ? 'Aprovada' : i.status === 'rejected' ? 'Reprovada' : 'Pendente'}`).join('; ')], ['Liberação', b.released_by ? `${userName(b.released_by)} em ${fmtDate(b.released_at)}` : 'Pendente']]);
+  if ((b.inputs || []).length) {
+    d.heading('Matérias-primas consumidas — rastreabilidade por volume/QR');
+    d.table([{ label: 'Volume (QR)', w: 1.5 }, { label: 'Matéria-prima', w: 1.8 }, { label: 'Lote do fornecedor', w: 1.2 }, { label: 'Fornecedor', w: 1.7 }, { label: 'Validade', w: 0.9 }, { label: 'Qtde', w: 0.6 }], b.inputs.map((i) => { const l = by(DB.state.input_lots, i.input_lot_id); const v = i.volume_id && typeof MaterialFlow !== 'undefined' ? by(DB.state.material_volumes || [], i.volume_id) : null; const volc = i.volume_code || (v && v.code) || '—'; return [`${volc}${i.qr_token || (v && v.qr_token) ? ' · QR ' + String(i.qr_token || v.qr_token).slice(0, 10) + '…' : ''}`, i.material_name || (v && v.material_name) || (l && l.input_name) || '—', i.supplier_lot || (v && v.supplier_lot) || (l && l.lot_code) || '—', i.supplier_name || (v && v.supplier_name) || '—', fmtDate(i.expiry_date || (v && v.expiry_date) || (l && l.expiry_date)), `${i.qty} ${(v && v.unit) || 'un'}`]; }));
+  }
   const subs = DB.state.form_submissions.filter((s) => s.batch_id === b.id); if (subs.length) { d.heading('Registros de qualidade vinculados'); d.table([{ label: 'RQ', w: 2 }, { label: 'Data', w: 1 }, { label: 'Situação', w: 1 }], subs.map((s) => { const t = templateVersionOf(s); return [t ? t.name : 'RQ', fmtDate((s.sp_submitted_at || '').slice(0, 10)), STATUS_LABEL[s.status]]; })); }
   const ncs = DB.state.non_conformities.filter((n) => n.batch_id === b.id); if (ncs.length) { d.heading('Não conformidades / reprocessos'); d.table([{ label: 'Código', w: 1 }, { label: 'Descrição', w: 3 }, { label: 'Situação', w: 1 }], ncs.map((n) => [n.code, n.description, STATUS_LABEL[n.status]])); }
   d.heading('Liberação final'); d.signatures(sigBlock('production_batches', b.id, 'Responsável Técnico')); return d.build();
@@ -5996,6 +6169,375 @@ function dhrPDF(b) {
 
 /* ---------- Fornecedores (RF-026 a RF-028, RN-009) ---------- */
 function supplierStatus(sup) { const evals = DB.state.supplier_evaluations.filter((e) => e.supplier_id === sup.id); const avg = evals.length ? Math.round(sum(evals, (e) => e.score) / evals.length) : (sup.annual_score || 0); sup.annual_score = avg; const target = S().supplier_target_score || 70; const licExpired = sup.license_expiry && sup.license_expiry < todayISO(); if (sup.qualification_status === 'Bloqueado') return 'Bloqueado'; if (licExpired || avg < target) return 'Reavaliação / Restrição'; return sup.qualification_status || 'Qualificado'; }
+
+/* ===== material_flow.js ===== */
+/* ============================================================
+   RECEBIMENTO DE MATÉRIA-PRIMA POR VOLUMES/CAIXAS — DOMÍNIO
+   - material_receipts: cabeçalho da entrada (fornecedor, material,
+     lote do fornecedor, NF, fabricação/validade, data de recebimento).
+   - material_volumes: um registro por caixa/volume, com código único
+     (MP-AAAA-NNNN-CX) e QR token próprio. O status controla o consumo:
+       quarantine (Aguardando aprovação) → approved (Liberado) | rejected (Bloqueado)
+     Volume aprovado consumido em produção tem o saldo derivado dos
+     vínculos em production_batches.inputs (nada é apagado).
+   - material_volume_events: histórico append-only de criação, aprovação,
+     reprovação, reabertura, consumo, estorno e impressão/reimpressão.
+   - Rastreabilidade bidirecional: produto final → volumes/lotes/fornecedor
+     e volume/lote/QR → produtos finais (recall).
+   - Compatibilidade: input_lots legados são migrados uma única vez
+     (ensure) para recibos/volumes já aprovados, preservando o id original
+     em legacy_input_lot_id para que vínculos antigos continuem rastreáveis.
+   ============================================================ */
+const MaterialFlow = (() => {
+  const RECEIPT_PREFIX = 'REC';
+  const VOLUME_PREFIX = 'MP';
+  const STATUS = {
+    quarantine: { label: 'Aguardando aprovação', color: 'amber', help: 'Recebido / em quarentena: não pode ser consumido até a aprovação.' },
+    approved: { label: 'Aprovado / Liberado', color: 'green', help: 'Liberado para produção (sujeito a saldo e validade).' },
+    rejected: { label: 'Reprovado / Bloqueado', color: 'red', help: 'Reprovado no recebimento: consumo bloqueado.' },
+    consumed: { label: 'Consumido', color: 'blue', help: 'Saldo do volume totalmente consumido em produção.' },
+    expired: { label: 'Vencido / Bloqueado', color: 'red', help: 'Volume aprovado, porém vencido: consumo bloqueado pelo FEFO.' }
+  };
+  const pad4 = (n) => String(n).padStart(4, '0');
+  const num = (n) => Math.round((+n || 0) * 1000) / 1000;
+  const qfmt = (n) => { const v = num(n); return Number.isInteger(v) ? fmtNum(v) : fmtNum(v, 3).replace(/,?0+$/, ''); };
+  const state = () => DB.state;
+  const actor = () => { const u = (typeof Auth !== 'undefined' && Auth.display && Auth.display()) || null; return { id: u ? u.id : null, name: u ? u.full_name : 'Sistema' }; };
+  const norm = (s) => String(s == null ? '' : s).trim();
+  const low = (s) => norm(s).toLowerCase();
+  const sameText = (a, b) => low(a) === low(b);
+  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+
+  function freshToken(s) {
+    let t = '';
+    for (let i = 0; i < 20; i++) {
+      let hex = '';
+      try { hex = randomHex(9).toUpperCase(); } catch (e) { hex = Array.from({ length: 18 }, () => '0123456789ABCDEF'[Math.floor(Math.random() * 16)]).join(''); }
+      t = 'MV' + hex;
+      if (!(s.material_volumes || []).some((v) => v.qr_token === t) && !(s.equipment || []).some((e) => e.qr_token === t)) break;
+    }
+    return t;
+  }
+  function nextSeq(s, year) {
+    s.meta = s.meta || {}; s.meta.seq = s.meta.seq || {};
+    const k = 'mp_' + year; let cur = +s.meta.seq[k] || 0;
+    // proteção contra colisão após sincronização em nuvem (meta.seq pode vir de outro dispositivo)
+    (s.material_receipts || []).forEach((r) => { if (String(r.year) === String(year)) cur = Math.max(cur, +r.seq_no || 0); });
+    (s.material_volumes || []).forEach((v) => { const m = /^MP-(\d{4})-(\d+)-(\d+)$/.exec(v.code || ''); if (m && m[1] === String(year)) cur = Math.max(cur, +m[2] || 0); });
+    s.meta.seq[k] = cur + 1;
+    return s.meta.seq[k];
+  }
+  const receiptCode = (year, n) => `${RECEIPT_PREFIX}-${year}-${pad4(n)}`;
+  const volumeCode = (year, n, i) => `${VOLUME_PREFIX}-${year}-${pad4(n)}-${pad2(i)}`;
+
+  function event(s, vol, action, note, meta) {
+    const a = actor();
+    const e = { id: uid(), volume_id: vol.id, receipt_id: vol.receipt_id, volume_code: vol.code, action, note: note || '', meta: meta || null, by: a.id, by_name: a.name, at: nowUTC(), sp_at: spNowISO() };
+    s.material_volume_events.push(e); return e;
+  }
+
+  /* ---------- leitura / derivações ---------- */
+  function volumeById(idOrCode) {
+    const s = state(); const q = norm(idOrCode); if (!q) return null;
+    return (s.material_volumes || []).find((v) => v.id === q) || (s.material_volumes || []).find((v) => sameText(v.code, q)) || (s.material_volumes || []).find((v) => sameText(v.qr_token, q)) || null;
+  }
+  function volumeByToken(token) {
+    const s = state(); const raw = String(token || '');
+    const m = /#\/qr\/([A-Za-z0-9_-]+)/.exec(raw) || /qr\/([A-Za-z0-9_-]+)/.exec(raw);
+    let t = m ? m[1] : raw;
+    if (!m && raw.includes('|')) { const parts = raw.split('|').map((x) => x.trim()).filter(Boolean); const last = parts[parts.length - 1] || ''; if (/^MV[A-F0-9]{18}$/i.test(last)) t = last; }
+    t = t.trim().toUpperCase();
+    return (s.material_volumes || []).find((v) => String(v.qr_token || '').toUpperCase() === t) || null;
+  }
+  function receiptById(id) { return (state().material_receipts || []).find((r) => r.id === id) || null; }
+  function volumesOfReceipt(receiptId) { return (state().material_volumes || []).filter((v) => v.receipt_id === receiptId).sort((a, b) => (a.code > b.code ? 1 : -1)); }
+  function batchesOfVolume(vol) {
+    const s = state(); const id = typeof vol === 'string' ? vol : vol.id; const legacy = typeof vol === 'string' ? null : vol.legacy_input_lot_id;
+    return (s.production_batches || []).filter((b) => (b.inputs || []).some((i) => i.volume_id === id || (legacy && !i.volume_id && i.input_lot_id === legacy)));
+  }
+  function consumedQty(volumeId) {
+    const s = state(); const vol = by(s.material_volumes || [], volumeId); if (!vol) return 0;
+    return num((s.production_batches || []).reduce((acc, b) => acc + (b.inputs || []).reduce((a, i) => a + ((i.volume_id === vol.id || (!i.volume_id && vol.legacy_input_lot_id && i.input_lot_id === vol.legacy_input_lot_id)) ? (+i.qty || 0) : 0), 0), 0));
+  }
+  function availableQty(vol) { if (!vol) return 0; return Math.max(0, num((+vol.qty || 0) - consumedQty(vol.id))); }
+  function statusOf(vol) {
+    if (!vol) return { key: 'rejected', label: '—', color: 'gray', help: '' };
+    if (vol.status === 'quarantine') return { key: 'quarantine', ...STATUS.quarantine };
+    if (vol.status === 'rejected') return { key: 'rejected', ...STATUS.rejected };
+    if (vol.status === 'approved') {
+      if (vol.expiry_date && vol.expiry_date < todayISO()) return { key: 'expired', ...STATUS.expired };
+      if (availableQty(vol) <= 0) return { key: 'consumed', ...STATUS.consumed };
+      return { key: 'approved', ...STATUS.approved };
+    }
+    return { key: 'rejected', label: vol.status || '—', color: 'gray', help: '' };
+  }
+  const isConsumable = (vol) => { const st = statusOf(vol); return st.key === 'approved' || st.key === 'partial'; };
+  function consumableVolumes(materialName) {
+    return (state().material_volumes || []).filter((v) => v.status === 'approved' && (!materialName || sameText(v.material_name, materialName)) && availableQty(v) > 0 && !(v.expiry_date && v.expiry_date < todayISO())).sort((a, b) => String(a.expiry_date || '9999').localeCompare(String(b.expiry_date || '9999')) || String(a.code).localeCompare(String(b.code)));
+  }
+  function fefoCheck(vol) {
+    const others = consumableVolumes(vol.material_name).filter((x) => x.id !== vol.id);
+    const earliest = others[0] || null;
+    const expired = !!(vol.expiry_date && vol.expiry_date < todayISO());
+    const skipped = !!(earliest && earliest.expiry_date && vol.expiry_date && earliest.expiry_date < vol.expiry_date && availableQty(earliest) > 0);
+    return { expired, skipped, earliest };
+  }
+  function historyOf(volumeOrId) {
+    const id = typeof volumeOrId === 'string' ? volumeOrId : (volumeOrId && volumeOrId.id);
+    return (state().material_volume_events || []).filter((e) => e.volume_id === id).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  }
+  function receiptSummary(receiptOrId) {
+    const id = typeof receiptOrId === 'string' ? receiptOrId : (receiptOrId && receiptOrId.id);
+    const vols = volumesOfReceipt(id); const c = { total: vols.length, quarantine: 0, approved: 0, rejected: 0, consumed: 0, expired: 0 };
+    vols.forEach((v) => { const k = statusOf(v).key; if (c[k] != null) c[k]++; });
+    return c;
+  }
+  function supplierOf(vol) { return vol ? { id: vol.supplier_id || null, name: vol.supplier_name || '—' } : { id: null, name: '—' }; }
+  function volRef(ref) {
+    const s = state(); const q = norm(ref);
+    const v = volumeById(q);
+    if (v) return { kind: 'volume', volume: v };
+    const lot = (s.input_lots || []).find((l) => sameText(l.lot_code, q) || l.id === q);
+    if (lot) return { kind: 'lot', lot };
+    return null;
+  }
+  /* Consulta bidirecional: lote/código/QR do produto final → matérias-primas;
+     código/QR/lote do volume → produtos finais em que foi usado (recall). */
+  function trace(query) {
+    const s = state(); const raw = String(query == null ? '' : query).trim(); const q = raw.toLowerCase();
+    const out = { query: raw, kind: 'none', batches: [], volumes: [], links: [], receipts: [] };
+    if (!q) return out;
+    const mtok = /#\/qr\/([A-Za-z0-9_-]+)/.exec(raw);
+    const mp = raw.includes('|') ? raw.split('|').map((x) => x.trim()).filter(Boolean) : []; const mpLast = mp.length ? mp[mp.length - 1] : '';
+    const rawTok = /^MV[A-F0-9]{18}$/i.test(raw) ? raw : (/^MV[A-F0-9]{18}$/i.test(mpLast) ? mpLast : null);
+    const token = mtok ? mtok[1].toUpperCase() : (rawTok ? rawTok.toUpperCase() : null);
+    const volumes = s.material_volumes || []; const batches = s.production_batches || []; const receipts = s.material_receipts || [];
+    const eq = (a, b) => String(a == null ? '' : a).trim().toLowerCase() === b;
+    const has = (a, b) => String(a == null ? '' : a).trim().toLowerCase().includes(b);
+    const vSet = new Map(); const bSet = new Map(); const batchHits = new Set();
+    // 1) produto final (lote / OP)
+    batches.forEach((b) => { if (eq(b.batch_code, q) || eq(b.erp_op_number, q) || (q.length >= 3 && (has(b.batch_code, q) || has(b.erp_op_number, q)))) { bSet.set(b.id, b); batchHits.add(b.id); out.kind = 'batch'; } });
+    // 2) volume (código, QR ou id) e 3) lote do fornecedor / NF / recibo
+    volumes.forEach((v) => {
+      if (eq(v.code, q) || (token && String(v.qr_token || '').toUpperCase() === token) || eq(v.id, q)) { vSet.set(v.id, v); if (out.kind === 'none') out.kind = 'volume'; }
+    });
+    if (!vSet.size) {
+      let lotHit = false;
+      receipts.forEach((r) => { if (eq(r.code, q) || (q.length >= 3 && eq(r.nf_number, q))) { lotHit = true; volumes.filter((v) => v.receipt_id === r.id).forEach((v) => vSet.set(v.id, v)); } });
+      volumes.forEach((v) => { if (v.supplier_lot && (eq(v.supplier_lot, q) || (q.length >= 3 && has(v.supplier_lot, q)))) { vSet.set(v.id, v); lotHit = true; } });
+      if (lotHit && out.kind === 'none') out.kind = 'lot';
+    }
+    // 4) produtos finais que consumiram os volumes encontrados
+    if (vSet.size) {
+      const ids = new Set([...vSet.values()].map((v) => v.id)); const legs = new Set([...vSet.values()].map((v) => v.legacy_input_lot_id).filter(Boolean));
+      batches.forEach((b) => { if ((b.inputs || []).some((i) => ids.has(i.volume_id) || (i.input_lot_id && legs.has(i.input_lot_id)))) bSet.set(b.id, b); });
+    }
+    const vById = new Map(volumes.map((v) => [v.id, v])); const vByLegacy = new Map(volumes.filter((v) => v.legacy_input_lot_id).map((v) => [v.legacy_input_lot_id, v]));
+    const volOfInput = (i) => (i.volume_id ? vById.get(i.volume_id) : (i.input_lot_id ? vByLegacy.get(i.input_lot_id) : null)) || null;
+    // 5) matérias-primas dos lotes encontrados (inclui caso legado sem volume migrado)
+    [...bSet.values()].forEach((b) => { if (!batchHits.has(b.id)) return; (b.inputs || []).forEach((i) => { const v = volOfInput(i); if (v) vSet.set(v.id, v); }); });
+    // 6) vínculos relevantes: todos os insumos de lotes encontrados por lote/OP + insumos dos volumes encontrados
+    out.batches = [...bSet.values()]; out.volumes = [...vSet.values()];
+    out.batches.forEach((b) => (b.inputs || []).forEach((i) => {
+      const v = volOfInput(i);
+      const include = batchHits.has(b.id) ? true : !!(v && vSet.has(v.id));
+      if (!include) return;
+      const leg = i.input_lot_id ? (s.input_lots || []).find((l) => l.id === i.input_lot_id) : null;
+      out.links.push({ batch_id: b.id, batch_code: b.batch_code, product_name: b.product_name, batch_status: b.status, finished_at: b.finished_at || null, volume_id: v ? v.id : null, volume_code: v ? v.code : (i.volume_code || '—'), volume_status: v ? statusOf(v).key : null, supplier_lot: v ? v.supplier_lot : (leg ? leg.lot_code : ''), supplier_name: v ? v.supplier_name : '', expiry_date: v ? v.expiry_date : (leg ? leg.expiry_date : null), qty: +i.qty || 0, consumed_at: i.consumed_at || null });
+    }));
+    receipts.forEach((r) => { if (volumesOfReceipt(r.id).some((v) => vSet.has(v.id)) && out.receipts.length < 20) out.receipts.push(r); });
+    return out;
+  }
+
+  /* ---------- escrita ---------- */
+  function ensure(st) {
+    if (!st) return st;
+    st.meta = st.meta || {}; st.meta.seq = st.meta.seq || {};
+    if (!Array.isArray(st.material_receipts)) st.material_receipts = [];
+    if (!Array.isArray(st.material_volumes)) st.material_volumes = [];
+    if (!Array.isArray(st.material_volume_events)) st.material_volume_events = [];
+    if (!Array.isArray(st.input_lots)) st.input_lots = [];
+    // remove ids duplicados (mantém o primeiro)
+    ['material_receipts', 'material_volumes', 'material_volume_events'].forEach((k) => { const seen = new Set(); st[k] = st[k].filter((x) => { if (!x || x.id == null) return false; if (seen.has(x.id)) return false; seen.add(x.id); return true; }); });
+    // migração única de lotes legados (input_lots) para recibos/volumes já aprovados
+    st.input_lots.forEach((lot) => {
+      if (!lot || !lot.id) return;
+      if (st.material_volumes.some((v) => v.legacy_input_lot_id === lot.id)) return;
+      const year = String(lot.created_at || lot.expiry_date || todayISO()).slice(0, 4);
+      const n = nextSeq(st, year); const rc = receiptCode(year, n); const vc = volumeCode(year, n, 1);
+      const receivedAt = lot.received_at || (lot.created_at ? String(lot.created_at).slice(0, 10) : todayISO());
+      const rid = 'mrec-leg-' + lot.id; const vid = 'mvol-leg-' + lot.id;
+      const sup = (st.suppliers || []).find((x) => x.id === lot.supplier_id) || null;
+      const receipt = { id: rid, code: rc, seq_no: n, year, supplier_id: lot.supplier_id || null, supplier_name: sup ? sup.name : '', material_name: lot.input_name || 'Insumo', nf_number: '', supplier_lot: lot.lot_code || ('LEG-' + lot.id), manufacture_date: null, expiry_date: lot.expiry_date || null, received_at: receivedAt, received_by: null, received_by_name: 'Migração', volumes_count: 1, qty_per_volume: +lot.qty || 0, unit: 'un', notes: 'Migrado automaticamente do cadastro legado de insumos (input_lots).', legacy_input_lot_id: lot.id, migrated: true, created_at: lot.created_at || nowUTC() };
+      const vol = { id: vid, receipt_id: rid, receipt_code: rc, code: vc, seq: 1, qr_token: freshToken(st), material_name: receipt.material_name, supplier_id: lot.supplier_id || null, supplier_name: receipt.supplier_name, supplier_lot: receipt.supplier_lot, nf_number: '', manufacture_date: null, expiry_date: lot.expiry_date || null, received_at: receivedAt, qty: num(lot.qty), unit: 'un', status: 'approved', approved_by: null, approved_by_name: 'Migração (cadastro legado)', approved_at: lot.created_at || nowUTC(), approval_note: 'Volume legado já disponível para consumo — migrado para o controle por volumes.', rejected_by: null, rejected_by_name: null, rejected_at: null, rejection_note: null, legacy_input_lot_id: lot.id, migrated: true, prints: 0, last_printed_at: null, last_printed_by: null, created_at: lot.created_at || nowUTC() };
+      st.material_receipts.push(receipt); st.material_volumes.push(vol);
+      st.material_volume_events.push({ id: uid(), volume_id: vid, receipt_id: rid, volume_code: vc, action: 'created', note: 'Migração automática do cadastro legado (input_lots).', meta: { legacy_input_lot_id: lot.id }, by: null, by_name: 'Migração', at: lot.created_at || nowUTC(), sp_at: spNowISO() });
+      st.material_volume_events.push({ id: uid(), volume_id: vid, receipt_id: rid, volume_code: vc, action: 'approved', note: 'Volume legado considerado disponível para consumo (compatibilidade).', meta: { legacy: true }, by: null, by_name: 'Migração', at: lot.created_at || nowUTC(), sp_at: spNowISO() });
+    });
+    return st;
+  }
+
+  async function createReceipt(data) {
+    if (typeof require === 'function') require('fornecedores', 'C', 'Registrar recebimento de matéria-prima');
+    const s = state(); ensure(s);
+    const supplierId = norm(data.supplier_id); const sup = (s.suppliers || []).find((x) => x.id === supplierId);
+    if (!sup) throw new AppError('Selecione um fornecedor cadastrado.', 400);
+    const material = norm(data.material_name); if (!material) throw new AppError('Informe a matéria-prima / produto recebido.', 400);
+    const lot = norm(data.supplier_lot); if (!lot) throw new AppError('Informe o lote do fornecedor.', 400);
+    const expiry = norm(data.expiry_date); if (!validDate(expiry)) throw new AppError('Informe a validade do material (AAAA-MM-DD).', 400);
+    const mfg = norm(data.manufacture_date) || null; if (mfg && !validDate(mfg)) throw new AppError('Data de fabricação inválida.', 400);
+    if (mfg && mfg > expiry) throw new AppError('A fabricação não pode ser posterior à validade.', 400);
+    const receivedAt = norm(data.received_at) || todayISO(); if (!validDate(receivedAt)) throw new AppError('Data de recebimento inválida.', 400);
+    const count = Math.round(+data.volumes_count || 0); if (!(count >= 1 && count <= 200)) throw new AppError('Número de caixas/volumes deve ser entre 1 e 200.', 400);
+    const qty = num(data.qty_per_volume != null && data.qty_per_volume !== '' ? data.qty_per_volume : data.qty); if (!(qty > 0)) throw new AppError('Informe a quantidade por volume (maior que zero).', 400);
+    const unit = norm(data.unit) || 'un'; const year = receivedAt.slice(0, 4);
+    return DB.tx(() => {
+      const n = nextSeq(s, year); const rc = receiptCode(year, n); const a = actor();
+      const receipt = { id: uid(), code: rc, seq_no: n, year, supplier_id: sup.id, supplier_name: sup.name, material_name: material, nf_number: norm(data.nf_number), supplier_lot: lot, manufacture_date: mfg, expiry_date: expiry, received_at: receivedAt, received_by: a.id, received_by_name: a.name, volumes_count: count, qty_per_volume: qty, unit, notes: norm(data.notes), created_at: nowUTC() };
+      s.material_receipts.push(receipt);
+      const vols = [];
+      for (let i = 1; i <= count; i++) {
+        const vol = { id: uid(), receipt_id: receipt.id, receipt_code: rc, code: volumeCode(year, n, i), seq: i, qr_token: freshToken(s), material_name: material, supplier_id: sup.id, supplier_name: sup.name, supplier_lot: lot, nf_number: receipt.nf_number, manufacture_date: mfg, expiry_date: expiry, received_at: receivedAt, qty, unit, status: 'quarantine', approved_by: null, approved_by_name: null, approved_at: null, approval_note: null, rejected_by: null, rejected_by_name: null, rejected_at: null, rejection_note: null, prints: 0, last_printed_at: null, last_printed_by: null, created_at: nowUTC() };
+        s.material_volumes.push(vol); vols.push(vol);
+        event(s, vol, 'created', `Recebimento ${rc} criado: ${material}, lote do fornecedor ${lot}, ${count} volume(s) — aguardando aprovação.`);
+      }
+      audit('create', 'material_receipts', receipt.id, null, { code: rc, supplier: sup.name, material, supplier_lot: lot, volumes: count, nf: receipt.nf_number }, 'Recebimento de matéria-prima registrado');
+      audit('create', 'material_volumes', receipt.id, null, { codes: vols.map((v) => v.code), status: 'quarantine' }, `${count} volume(s) criado(s) com QR próprio — aguardando aprovação`);
+      if (typeof notify === 'function') { try { notify((s.users || []).filter((u) => u.is_active && ['RT', 'DIRETORIA'].includes(u.role)).map((u) => u.id), 'Recebimento aguardando aprovação', `${count} volume(s) de ${material} (lote ${lot}) recebido(s) de ${sup.name} — ${rc}.`, { severity: 'info', link: '#/fornecedores?tab=volumes', noEmail: true }); } catch (e) { /* notificação é acessória */ } }
+      return { receipt, volumes: vols };
+    });
+  }
+
+  async function approveVolumes(ids, opts = {}) {
+    if (typeof require === 'function') require('fornecedores', 'A', 'Aprovar volume de matéria-prima');
+    const s = state(); ensure(s); const list = [...new Set((ids || []).filter(Boolean))]; if (!list.length) throw new AppError('Selecione ao menos um volume para aprovar.', 400);
+    const note = norm(opts.note); const a = actor();
+    return DB.tx(() => {
+      const approved = []; const skipped = [];
+      list.forEach((id) => {
+        const v = s.material_volumes.find((x) => x.id === id || sameText(x.code, id));
+        if (!v) { skipped.push({ id, reason: 'não encontrado' }); return; }
+        if (v.status !== 'quarantine') { skipped.push({ id: v.id, code: v.code, reason: `status atual: ${STATUS[v.status] ? STATUS[v.status].label : v.status}` }); return; }
+        if (v.expiry_date && v.expiry_date < todayISO()) { skipped.push({ id: v.id, code: v.code, reason: `vencido em ${fmtDate(v.expiry_date)} — não pode ser liberado` }); return; }
+        const before = v.status; v.status = 'approved'; v.approved_by = a.id; v.approved_by_name = a.name; v.approved_at = nowUTC(); v.approval_note = note || 'Aprovado no recebimento';
+        event(s, v, 'approved', note || 'Volume aprovado e liberado para produção.');
+        audit('approve', 'material_volumes', v.id, { status: before }, { status: 'approved', code: v.code, receipt: v.receipt_code, lot: v.supplier_lot, note: note || null }, `Volume ${v.code} aprovado e liberado para produção`);
+        approved.push(v);
+      });
+      if (!approved.length) throw new AppError('Nenhum volume pôde ser aprovado — nada foi alterado.' + (skipped.length ? ' Motivos: ' + skipped.map((x) => `${x.code || x.id}: ${x.reason}`).join('; ') + '.' : ''), 409);
+      return { approved, skipped };
+    });
+  }
+
+  async function rejectVolume(id, note) {
+    if (typeof require === 'function') require('fornecedores', 'A', 'Reprovar volume de matéria-prima');
+    const s = state(); ensure(s); const why = norm(note); if (why.length < 3) throw new AppError('Informe a observação/motivo da reprovação.', 400);
+    const a = actor();
+    return DB.tx(async () => {
+      const v = s.material_volumes.find((x) => x.id === id || sameText(x.code, id)); if (!v) throw new AppError('Volume não encontrado.', 404);
+      if (v.status !== 'quarantine') throw new AppError(`Somente volumes "Aguardando aprovação" podem ser reprovados (status atual: ${STATUS[v.status] ? STATUS[v.status].label : v.status}).`, 409);
+      const before = v.status; v.status = 'rejected'; v.rejected_by = a.id; v.rejected_by_name = a.name; v.rejected_at = nowUTC(); v.rejection_note = why;
+      event(s, v, 'rejected', why);
+      audit('reject', 'material_volumes', v.id, { status: before }, { status: 'rejected', code: v.code, lot: v.supplier_lot, note: why }, `Volume ${v.code} reprovado e bloqueado para produção`);
+      let nc = null;
+      if (typeof createNC === 'function') nc = await createNC({ origin_type: 'Recebimento', description: `Volume ${v.code} (${v.material_name}, lote do fornecedor ${v.supplier_lot}, fornecedor ${v.supplier_name || '—'}, recebimento ${v.receipt_code}) reprovado no recebimento. Motivo: ${why}`, severity: 'Alta', opened_by: a.id, source: 'Reprovação de volume no recebimento de matéria-prima' });
+      s.receiving_inspections = s.receiving_inspections || [];
+      const insp = { id: uid(), supplier_id: v.supplier_id || null, input_lot_id: v.legacy_input_lot_id || null, volume_id: v.id, volume_code: v.code, date: todayISO(), result: 'Reprovado', notes: why, nc_id: nc ? nc.id : null, created_at: nowUTC() };
+      s.receiving_inspections.push(insp); v.inspection_id = insp.id; v.nc_id = nc ? nc.id : null;
+      return { volume: v, nc };
+    });
+  }
+
+  async function reopenVolume(id, note) {
+    if (typeof require === 'function') require('fornecedores', 'A', 'Reabrir volume reprovado');
+    const s = state(); ensure(s); const why = norm(note); if (why.length < 3) throw new AppError('Informe o motivo da reabertura para quarentena.', 400);
+    const a = actor();
+    return DB.tx(() => {
+      const v = s.material_volumes.find((x) => x.id === id || sameText(x.code, id)); if (!v) throw new AppError('Volume não encontrado.', 404);
+      if (v.status !== 'rejected') throw new AppError('Somente volumes reprovados podem ser reabertos para quarentena.', 409);
+      v.status = 'quarantine'; v.reopened_by = a.id; v.reopened_at = nowUTC(); v.reopen_note = why; v.rejected_by = null; v.rejected_by_name = null; v.rejected_at = null; v.rejection_note = null;
+      event(s, v, 'reopened', why);
+      audit('reopen', 'material_volumes', v.id, { status: 'rejected' }, { status: 'quarantine', note: why }, `Volume ${v.code} reaberto para quarentena`);
+      return v;
+    });
+  }
+
+  async function consumeVolume(batchRef, volumeRef, qty, opts = {}) {
+    if (typeof require === 'function') require('producao', 'C', 'Vincular matéria-prima ao lote de produção');
+    const s = state(); ensure(s);
+    // sempre resolve contra o estado atual (após sincronização/realtime o DB.state pode ser substituído e a UI guardar referências antigas)
+    const batch = typeof batchRef === 'string' ? (s.production_batches || []).find((b) => b.id === batchRef || sameText(b.batch_code, batchRef)) : ((s.production_batches || []).includes(batchRef) ? batchRef : (s.production_batches || []).find((b) => b.id === (batchRef && batchRef.id)));
+    if (!batch) throw new AppError('Lote de produção não encontrado.', 404);
+    const volRefId = volumeRef && typeof volumeRef === 'object' ? volumeRef.id : volumeRef;
+    const vol = volumeById(volRefId) || (volumeRef && typeof volumeRef === 'object' ? volumeRef : null);
+    if (!vol) throw new AppError('Volume de matéria-prima não encontrado.', 404);
+    const a = actor(); const code = vol.code || vol.id;
+    if (vol.status === 'quarantine' || vol.status === 'rejected' || vol.status !== 'approved') {
+      const st = statusOf(vol); if (typeof audit === 'function') audit('consumption.blocked', 'material_volumes', vol.id, { status: vol.status }, { batch: batch.batch_code, attempted_qty: qty }, `Tentativa de consumir volume não liberado (${st.label})`);
+      throw new AppError(`Volume ${code} está "${st.label}" e não pode ser consumido em produção. Somente volumes Aprovados/Liberados podem ser vinculados ao lote.`, 422);
+    }
+    if (vol.expiry_date && vol.expiry_date < todayISO()) {
+      if (typeof audit === 'function') audit('consumption.blocked', 'material_volumes', vol.id, { expiry: vol.expiry_date }, { batch: batch.batch_code }, 'Tentativa de consumir volume vencido');
+      throw new AppError(`Volume ${code} está vencido (${fmtDate(vol.expiry_date)}) e não pode ser consumido (FEFO).`, 422);
+    }
+    if (statusOf(vol).key === 'consumed') throw new AppError(`Volume ${code} já foi totalmente consumido — não há saldo disponível.`, 422);
+    const q = num(qty); if (!(q > 0)) throw new AppError('Informe a quantidade consumida (maior que zero).', 400);
+    return DB.tx(() => {
+      const avail = availableQty(vol); if (q > avail + 1e-9) throw new AppError(`Quantidade insuficiente no volume ${code}: disponível ${qfmt(avail)} ${vol.unit || 'un'}, solicitado ${qfmt(q)}.`, 400);
+      batch.inputs = batch.inputs || [];
+      let inp = batch.inputs.find((i) => i.volume_id === vol.id);
+      const before = inp ? inp.qty : 0;
+      if (inp) inp.qty = num((+inp.qty || 0) + q);
+      else { inp = { input_lot_id: vol.legacy_input_lot_id || null, volume_id: vol.id, volume_code: vol.code, qr_token: vol.qr_token, supplier_lot: vol.supplier_lot, supplier_id: vol.supplier_id || null, supplier_name: vol.supplier_name || '', material_name: vol.material_name, expiry_date: vol.expiry_date || null, qty: q, consumed_at: nowUTC(), consumed_by: a.id }; batch.inputs.push(inp); }
+      event(s, vol, 'consumed', `Consumido no lote de produção ${batch.batch_code} (${batch.product_name || '—'}): ${qfmt(q)} ${vol.unit || 'un'}.`, { batch_id: batch.id, batch_code: batch.batch_code, qty: q, input_lot_id: vol.legacy_input_lot_id || null });
+      audit('update', 'production_batches', batch.id, { input_qty: before }, { volume: vol.code, qr_token: vol.qr_token, supplier_lot: vol.supplier_lot, supplier: vol.supplier_name, qty: q, batch: batch.batch_code }, 'Volume de matéria-prima vinculado ao lote de produção');
+      return { batch, volume: vol, input: inp, available: availableQty(vol) };
+    });
+  }
+
+  async function reverseConsumption(batchRef, ref, reason) {
+    if (typeof require === 'function') require('producao', 'C', 'Estornar consumo de matéria-prima');
+    const s = state(); ensure(s);
+    const batch = typeof batchRef === 'string' ? (s.production_batches || []).find((b) => b.id === batchRef || sameText(b.batch_code, batchRef)) : ((s.production_batches || []).includes(batchRef) ? batchRef : (s.production_batches || []).find((b) => b.id === (batchRef && batchRef.id)));
+    if (!batch) throw new AppError('Lote de produção não encontrado.', 404);
+    const inputs = batch.inputs || []; const idx = inputs.findIndex((i) => i.volume_id === ref || (ref && i.input_lot_id === ref) || (ref && i.volume_code === ref));
+    return DB.tx(() => {
+      const i = idx >= 0 ? inputs[idx] : null; if (!i) throw new AppError('Vínculo de insumo não encontrado no lote.', 404);
+      inputs.splice(idx, 1);
+      const vol = i.volume_id ? by(s.material_volumes || [], i.volume_id) : (s.material_volumes || []).find((v) => v.legacy_input_lot_id && v.legacy_input_lot_id === i.input_lot_id);
+      if (vol) event(s, vol, 'consumption_reversed', `Estorno do consumo no lote ${batch.batch_code}: ${qfmt(i.qty)} ${vol.unit || 'un'} devolvido(s) ao saldo.${reason ? ' Motivo: ' + reason : ''}`, { batch_id: batch.id, batch_code: batch.batch_code, qty: +i.qty || 0 });
+      audit('update', 'production_batches', batch.id, { input_qty: +i.qty || 0 }, { removed: i.volume_code || i.input_lot_id, batch: batch.batch_code, reason: reason || null }, 'Vínculo de insumo estornado do lote');
+      return { batch, removed: i, volume: vol || null };
+    });
+  }
+
+  async function registerPrint(ids, opts = {}) {
+    if (typeof require === 'function') require('fornecedores', 'R', 'Imprimir rótulos de volumes');
+    const s = state(); ensure(s); const list = [...new Set((ids || []).filter(Boolean))]; if (!list.length) throw new AppError('Selecione ao menos um volume para imprimir.', 400);
+    const a = actor(); const kind = opts.reprint ? 'reprint' : 'print';
+    return DB.tx(() => {
+      const out = [];
+      list.forEach((id) => {
+        const v = s.material_volumes.find((x) => x.id === id || sameText(x.code, id)); if (!v) return;
+        const n = (+v.prints || 0) + 1; const reprint = n > 1;
+        v.prints = n; v.last_printed_at = nowUTC(); v.last_printed_by = a.id; v.last_printed_by_name = a.name; v.last_printed_format = opts.layout || 'a4-8';
+        event(s, v, reprint ? 'label_reprinted' : 'label_printed', `${reprint ? 'Reimpressão' : 'Impressão'} do rótulo (${n}ª via, layout ${opts.layout || 'A4 8 etiquetas'}).`, { print_no: n, layout: opts.layout || 'a4-8' });
+        audit(kind, 'material_volumes', v.id, { prints: n - 1 }, { prints: n, code: v.code, reprint, layout: opts.layout || 'a4-8' }, `${reprint ? 'Reimpressão' : 'Impressão'} de rótulo do volume ${v.code} (${n}ª via)`);
+        out.push(v);
+      });
+      if (!out.length) throw new AppError('Nenhum volume válido para impressão.', 404);
+      return out;
+    });
+  }
+
+  function stats() {
+    const vols = state().material_volumes || []; const c = { total: vols.length, quarantine: 0, approved: 0, rejected: 0, consumed: 0, expired: 0 };
+    vols.forEach((v) => { const k = statusOf(v).key; if (c[k] != null) c[k]++; });
+    return c;
+  }
+
+  return { RECEIPT_PREFIX, VOLUME_PREFIX, STATUS, ensure, createReceipt, approveVolumes, rejectVolume, reopenVolume, consumeVolume, reverseConsumption, registerPrint, volumeById, volumeByToken, receiptById, volumesOfReceipt, batchesOfVolume, consumedQty, availableQty, statusOf, isConsumable, consumableVolumes, fefoCheck, historyOf, receiptSummary, supplierOf, trace, stats };
+})();
 
 /* ===== rdc665_data.js ===== */
 /* ============================================================
@@ -7958,17 +8500,24 @@ Pages.qr = {
   stream: null,
   scan() {
     const stop = () => { if (this.stream) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = null; } };
-    const go = (text) => { const m = /([A-F0-9]{20})/.exec(text || '') || /qr\/([A-Za-z0-9]+)/.exec(text || ''); const tag = /\b(MOD|INS|GA|OV|Z|T|3\.P)\.(\d{3})\b/.exec(text || ''); const eq = m ? DB.state.equipment.find((e) => e.qr_token === m[1]) : tag ? DB.state.equipment.find((e) => e.tag_code === tag[0]) : null; stop(); modalEl.close(); if (eq) location.hash = '#/qr/' + eq.qr_token; else toast('QR Code não reconhecido: ' + esc(text), 'err'); };
-    const modalEl = modal({ title: 'Ler QR Code da máquina', body: `<video class="w100" id="qr-video" autoplay muted playsinline style="background:#000;border-radius:10px;max-height:320px"></video><div id="qr-status" class="hint mt8">Iniciando câmera…</div><div class="row mt12"><input type="text" id="qr-tag" placeholder="Ou digite a TAG (ex.: OV.001)"><button class="btn primary" id="qr-go">Abrir ficha</button></div>`, foot: '<button class="btn" data-a="close">Fechar</button>', onMount: (b, close) => { b.parentElement.querySelector('[data-a=close]').onclick = () => { stop(); close(); }; b.querySelector('#qr-go').onclick = () => { const eq = DB.state.equipment.find((e) => e.tag_code.toUpperCase() === b.querySelector('#qr-tag').value.trim().toUpperCase()); if (eq) { stop(); close(); location.hash = '#/qr/' + eq.qr_token; } else toast('TAG não encontrada.', 'err'); };
+    const go = (text) => { const raw = String(text || ''); const m = /([A-F0-9]{20})/i.exec(raw) || /qr\/([A-Za-z0-9_-]+)/.exec(raw); const tok = m ? m[1].toUpperCase() : null; const tag = /\b(MOD|INS|GA|OV|Z|T|3\.P)\.(\d{3})\b/.exec(raw); const eq = tok ? DB.state.equipment.find((e) => String(e.qr_token || '').toUpperCase() === tok) : tag ? DB.state.equipment.find((e) => e.tag_code === tag[0]) : null; const vol = !eq && tok ? (DB.state.material_volumes || []).find((v) => String(v.qr_token || '').toUpperCase() === tok) : null; stop(); modalEl.close(); if (eq) location.hash = '#/qr/' + eq.qr_token; else if (vol) location.hash = '#/qr/' + vol.qr_token; else toast('QR Code não reconhecido: ' + esc(raw), 'err'); };
+    const modalEl = modal({ title: 'Ler QR Code — máquina ou volume de matéria-prima', body: `<video class="w100" id="qr-video" autoplay muted playsinline style="background:#000;border-radius:10px;max-height:320px"></video><div id="qr-status" class="hint mt8">Iniciando câmera…</div><div class="row mt12"><input type="text" id="qr-tag" placeholder="Ou digite a TAG (OV.001) ou o código do volume (MP-2026-0001-01)"><button class="btn primary" id="qr-go">Abrir ficha</button></div>`, foot: '<button class="btn" data-a="close">Fechar</button>', onMount: (b, close) => { b.parentElement.querySelector('[data-a=close]').onclick = () => { stop(); close(); }; b.querySelector('#qr-go').onclick = () => { const typed = b.querySelector('#qr-tag').value.trim(); const eq = DB.state.equipment.find((e) => String(e.tag_code || '').toUpperCase() === typed.toUpperCase()); const vol = typeof MaterialFlow !== 'undefined' ? MaterialFlow.volumeById(typed) : null; if (eq) { stop(); close(); location.hash = '#/qr/' + eq.qr_token; } else if (vol) { stop(); close(); location.hash = '#/qr/' + vol.qr_token; } else toast('TAG ou código de volume não encontrado.', 'err'); };
       (async () => { try { if (!navigator.mediaDevices) throw new Error('Câmera indisponível neste navegador (requer HTTPS ou contexto seguro).'); this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); const v = b.querySelector('#qr-video'); v.srcObject = this.stream; const st = b.querySelector('#qr-status');
-          if ('BarcodeDetector' in window) { const det = new BarcodeDetector({ formats: ['qr_code'] }); st.textContent = 'Aponte para a etiqueta da máquina…'; const loop = async () => { if (!this.stream) return; try { const codes = await det.detect(v); if (codes.length) return go(codes[0].rawValue); } catch (e) {} requestAnimationFrame(loop); }; loop(); }
-          else { st.textContent = 'Reconhecimento automático não suportado neste navegador. Digite a TAG ou use Chrome/Android.'; }
-        } catch (e) { b.querySelector('#qr-status').textContent = 'Câmera indisponível: ' + e.message + ' — digite a TAG.'; } })(); } });
+          if ('BarcodeDetector' in window) { const det = new BarcodeDetector({ formats: ['qr_code'] }); st.textContent = 'Aponte para o QR da máquina ou do rótulo do volume…'; const loop = async () => { if (!this.stream) return; try { const codes = await det.detect(v); if (codes.length) return go(codes[0].rawValue); } catch (e) {} requestAnimationFrame(loop); }; loop(); }
+          else { st.textContent = 'Reconhecimento automático não suportado neste navegador. Digite a TAG/código do volume ou use Chrome/Android.'; }
+        } catch (e) { b.querySelector('#qr-status').textContent = 'Câmera indisponível: ' + e.message + ' — digite a TAG ou o código do volume.'; } })(); } });
   }
 };
 /* ---------- Rota QR: ficha rápida + ações grandes (RF-017) ---------- */
 Routes.qr = { module: 'equipamentos', render: async (p, q, main) => {
-  require('equipamentos', 'V'); const eq = DB.state.equipment.find((e) => e.qr_token === p[0]); if (!eq) throw new AppError('Equipamento não encontrado para este QR Code.');
+  require('equipamentos', 'V'); const token = p[0];
+  // QR de volume de matéria-prima: abre a ficha do volume (permissão Fornecedores › Visualizar)
+  const vol = typeof MaterialFlow !== 'undefined' ? (MaterialFlow.ensure(DB.state), MaterialFlow.volumeById(decodeURIComponent(token || ''))) : null;
+  if (vol) {
+    if (!can('fornecedores', 'V')) throw new AppError('Este QR pertence a um volume de matéria-prima (' + vol.code + '). Seu perfil não tem permissão para visualizar volumes — requer Fornecedores › Visualizar.');
+    await Routes.volumes.render([vol.id], q, main); return;
+  }
+  const eq = DB.state.equipment.find((e) => e.qr_token === token); if (!eq) throw new AppError('QR Code não reconhecido: nenhum equipamento ou volume de matéria-prima encontrado para este código.');
   const plans = DB.state.equipment_maintenance_plans.filter((x) => x.equipment_id === eq.id); const logs = equipmentLogs(eq.id).slice(0, 5);
   const quick = (label, sub, href, primary) => `<a class="btn big ${primary ? 'primary' : ''}" style="flex:1 1 46%" href="${href}"><span>${label}</span></a>`;
   const cleanPlan = plans.find((x) => x.maintenance_type === 'cleaning_daily'); const sgl = DB.state.form_templates.find((t) => t.is_active && t.quick_mobile_mode === 'single_tap'); const sql = DB.state.form_templates.find((t) => t.is_active && t.quick_mobile_mode === 'batch_grid');
@@ -8066,7 +8615,8 @@ async function renderPublicQR(token) {
   document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>Validar Equipamento</h2><p class="hint">Carregando dados do QR Code…</p></div></div>`;
   const data = await fetchPublicQRData(token);
   if (!data || !data.equipment) {
-    document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>QR Code não encontrado</h2><p class="mt8">Não localizamos nenhum equipamento para este código.</p><p class="hint mt8">Verifique se a etiqueta está atualizada ou entre no sistema completo.</p><div class="row mt16"><button class="btn primary" id="qr-login">Entrar no sistema</button></div></div></div>`;
+    const isVol = typeof MaterialFlow !== 'undefined' && !!MaterialFlow.volumeByToken(token);
+    document.body.innerHTML = `<div style="min-height:100vh;background:var(--bg);padding:16px;display:flex;justify-content:center;align-items:flex-start"><div class="card" style="width:100%;max-width:560px"><h2>${isVol ? 'Volume de matéria-prima' : 'QR Code não encontrado'}</h2><p class="mt8">${isVol ? 'Este QR identifica um volume de matéria-prima. A ficha do volume (dados, aprovação, histórico e rastreabilidade) é acessível após entrar no sistema com um perfil autorizado (RT, Diretoria, GQ, Líder ou Auditor).' : 'Não localizamos nenhum equipamento ou volume de matéria-prima para este código.'}</p><p class="hint mt8">Verifique se a etiqueta está atualizada ou entre no sistema completo.</p><div class="row mt16"><button class="btn primary" id="qr-login">Entrar no sistema</button></div></div></div>`;
     document.getElementById('qr-login').onclick = () => { location.hash = ''; renderLogin(); };
     return;
   }
@@ -9009,7 +9559,7 @@ Routes.agenda = { module: 'agenda', render: async (p, q, main) => {
       const base = (q.month || today).slice(0, 7) + '-01'; const first = toDate(base); const y = first.getFullYear(), mo = first.getMonth(); const start = new Date(y, mo, 1); const offset = (start.getDay() + 6) % 7; const gridStart = new Date(y, mo, 1 - offset); const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i); cells.push(d); }
       const byDay = {}; execs.filter((e) => ['pending', 'overdue'].includes(e.status)).forEach((e) => (byDay[e.due_date] = byDay[e.due_date] || []).push(e));
       const prev = addMonths(base, -1), next = addMonths(base, 1);
-      b.innerHTML = `<div class="row mb8"><b>${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(first)}</b><button class="btn sm" data-m="${prev}">‹ ${monthLabel(prev.slice(0, 7))}</button><button class="btn sm" data-m="${next}">${monthLabel(next.slice(0, 7))} ›</button><button class="btn sm" data-m="${today}">Hoje</button><span class="hint">As ocorrências mostradas respeitam os filtros acima.</span></div><div class="calendar">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<div class="ch">${d}</div>`).join('')}${cells.map((d) => { const iso = isoOf(d); const list = byDay[iso] || []; return `<div class="cd ${d.getMonth() !== mo ? 'other' : ''} ${iso === today ? 'today' : ''}"><div class="n">${d.getDate()}</div>${list.slice(0, 3).map((e) => `<span class="ev ${e.status === 'overdue' ? 'late' : ''}" data-exec="${e.id}" title="${escAttr(routineOf(e).title)}">${esc(routineOf(e).title).slice(0, 22)}</span>`).join('')}${list.length > 3 ? `<span class="hint">+${list.length - 3}</span>` : ''}</div>`; }).join('')}</div>`;
+      b.innerHTML = `<div class="row mb8"><b>${new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(first)}</b><button class="btn sm" data-m="${prev}">‹ ${monthLabel(prev.slice(0, 7))}</button><button class="btn sm" data-m="${next}">${monthLabel(next.slice(0, 7))} ›</button><button class="btn sm" data-m="${today}">Hoje</button><span class="hint">As ocorrências mostradas respeitam os filtros acima.</span></div><div class="cal-wrap"><div class="calendar">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map((d) => `<div class="ch">${d}</div>`).join('')}${cells.map((d) => { const iso = isoOf(d); const list = byDay[iso] || []; return `<div class="cd ${d.getMonth() !== mo ? 'other' : ''} ${iso === today ? 'today' : ''}"><div class="n">${d.getDate()}</div>${list.slice(0, 3).map((e) => `<span class="ev ${e.status === 'overdue' ? 'late' : ''}" data-exec="${e.id}" title="${escAttr(routineOf(e).title)}">${esc(routineOf(e).title).slice(0, 22)}</span>`).join('')}${list.length > 3 ? `<span class="hint">+${list.length - 3}</span>` : ''}</div>`; }).join('')}</div></div>`;
       b.querySelectorAll('[data-m]').forEach((x) => (x.onclick = () => setQ('month', x.dataset.m))); b.querySelectorAll('[data-exec]').forEach((x) => (x.onclick = () => executionModal(s.routine_executions.find((e) => e.id === x.dataset.exec))));
     } else if (t === 'anual') {
       const year = q.year || today.slice(0, 4); const actives = s.routines.filter((r) => r.is_active); const all = s.routine_executions.filter((e) => e.due_date.startsWith(year)); const months = Array.from({ length: 12 }, (_, i) => year + '-' + pad2(i + 1));
@@ -9241,7 +9791,7 @@ Routes.equipamentos = { module: 'equipamentos', render: async (p, q, main) => {
   main.innerHTML = `${crumbs([{ label: 'Equipamentos e QR' }])}
     ${pageHead(`Equipamentos e Calibração (${rows.length} ${rows.length === 1 ? 'equipamento' : 'equipamentos'}${filt.status ? ' — ' + esc(filt.status) : ''})`, `${!readOnly ? `<button class="btn primary" id="new">＋ Novo</button><button class="btn" id="import">Importar CSV</button>` : ''}${can('equipamentos', 'R') ? `<button class="btn" id="qrs">▦ Imprimir QRs</button><button class="btn" id="pdf">⬇ Matriz (PDF)</button>` : ''}`, `Matriz consolidada: 1 linha por máquina · múltiplos tipos de manutenção independentes · histórico imutável ${counts.late ? badge(counts.late + ' atrasado(s)', 'red') : ''}${counts.warn ? badge(counts.warn + ' vence(m) em breve', 'amber') : ''}`)}
     <div class="row mb8"><select id="f-dept" style="max-width:180px;min-height:34px;padding:6px 8px"><option value="">Todos os setores</option>${depts.map((d) => `<option ${filt.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select><select id="f-st" style="max-width:170px;min-height:34px;padding:6px 8px"><option value="">Todos os status</option>${EQ_STATUS.map((x) => `<option ${filt.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><input type="text" id="f-q" placeholder="Buscar TAG…" style="max-width:200px" value="${escAttr(q.q || '')}"><span class="hint">Clique numa célula para registrar · clique na linha para abrir a ficha</span></div>
-    <div class="tbl-wrap"><table class="tbl matrix" id="mx"><thead><tr><th>TAG</th><th>Equipamento</th><th>Setor</th><th>Status</th>${types.map((t) => `<th class="rot">${esc(t[1])}</th>`).join('')}</tr></thead><tbody id="mx-body"></tbody></table></div>
+    <div class="tbl-wrap"><table class="tbl matrix sticky-first" id="mx"><thead><tr><th>TAG</th><th>Equipamento</th><th>Setor</th><th>Status</th>${types.map((t) => `<th class="rot">${esc(t[1])}</th>`).join('')}</tr></thead><tbody id="mx-body"></tbody></table></div>
     <p class="hint mt8">Legenda: <span class="badge green">Em dia</span> <span class="badge amber">Vence em breve (até ${S().due_soon_days} dias)</span> <span class="badge red">Atrasado</span> <span class="badge blue">Pendente (nunca executada)</span> <span class="badge gray">Não se aplica</span> · Selos mostram a próxima data prevista calculada automaticamente.</p>
     <div class="grid3 mt16">${equipmentCriticalAlerts().length ? `<div class="alert err"><b>Equipamentos críticos com verificação/calibração vencida:</b> ${equipmentCriticalAlerts().map((a) => `<a href="#/equipamentos/${a.eq.id}" style="display:block">${esc(a.eq.tag_code)} — ${esc(planLabel(a.plan))}</a>`).join('')}</div>` : ''}${s.equipment_maintenance_plans.filter((p) => p.equipment_id && (by(s.equipment, p.equipment_id) || {}).critical_params_json?.temp_min).length ? `<div class="alert warn"><b>Equipamentos térmicos:</b> faixa operacional estrita (ex.: MOD.001 — 197 a 214 °C); valor fora da faixa dispara alerta vermelho imediato.</div>` : ''}</div>`;
   const body = main.querySelector('#mx-body'); const qq = (q.q || '').toLowerCase();
@@ -9304,18 +9854,42 @@ function qrTagSVG(eq) { try { const q = qrcode(0, 'M'); q.addData(qrPayload(eq))
 const BATCH_STATUS = ['producing', 'inspection', 'released', 'blocked_lot'];
 const BATCH_STATUS_LABEL = { producing: 'Em produção', inspection: 'Em inspeção', released: 'Liberado para Venda', blocked_lot: 'Bloqueado' };
 function fefoBadge(l) { const c = fefoCheck(l); return c.expired ? badge('VENCIDO', 'red') : c.skipped ? badge('FEFO violado — usar ' + c.earliest.lot_code, 'amber') : badge('FEFO ok', 'green'); }
+function volFefoBadge(v) {
+  const st = MaterialFlow.statusOf(v);
+  if (st.key === 'quarantine') return badge('Bloqueado — aguardando aprovação', 'amber');
+  if (st.key === 'rejected') return badge('Bloqueado — reprovado', 'red');
+  if (st.key === 'consumed') return badge('Consumido', 'blue');
+  if (st.key === 'expired') return badge('VENCIDO — bloqueado', 'red');
+  const c = MaterialFlow.fefoCheck(v); return c.skipped ? badge('FEFO violado — usar ' + c.earliest.code, 'amber') : badge('FEFO ok', 'green');
+}
 Routes.producao = { module: 'producao', render: async (p, q, main) => {
-  require('producao', 'V'); const s = DB.state; const readOnly = !can('producao', 'C'); const tab = q.tab || 'lotes';
-  main.innerHTML = `${crumbs([{ label: 'Produção (DHR)' }])}${pageHead('Produção, Lotes (DHR) e FEFO', `${!readOnly ? `<button class="btn primary" id="new">＋ Novo lote</button><button class="btn" id="import">Importar OPs (CSV/XLSX)</button>` : ''}`, 'História completa de cada lote (Registro Histórico do Produto) · coexistência com o ERP SGC Litos via planilha')}
-    <div class="tabs" id="ptabs"></div><div id="pbody"></div>`;
-  const tabs = new Tabs('#ptabs', [{ id: 'lotes', label: 'Lotes de produção', count: s.production_batches.length }, { id: 'insumos', label: 'Insumos e lotes de entrada (FEFO)', count: s.input_lots.length }], (t) => render(t));
-  const newB = main.querySelector('#new'), im = main.querySelector('#import'); if (newB) newB.onclick = () => batchForm(null); if (im) im.onclick = () => importBatchesUI();
+  require('producao', 'V'); const s = DB.state; if (typeof MaterialFlow !== 'undefined') MaterialFlow.ensure(s); const readOnly = !can('producao', 'C'); const vols = s.material_volumes || [];
+  main.innerHTML = `${crumbs([{ label: 'Produção (DHR)' }])}${pageHead('Produção, Lotes (DHR) e FEFO', `${!readOnly ? `<button class="btn primary" id="new">＋ Novo lote</button><button class="btn" id="import">Importar OPs (CSV/XLSX)</button>` : ''}<button class="btn" id="trace">🔎 Rastreabilidade</button>`, 'História completa de cada lote (Registro Histórico do Produto) · consumo somente de volumes Aprovados/Liberados · rastreabilidade bidirecional produto final ↔ matéria-prima')}
+    <div id="ptabs"></div><div id="pbody"></div>`;
+  const tabs = new Tabs('#ptabs', [{ id: 'lotes', label: 'Lotes de produção', count: s.production_batches.length }, { id: 'insumos', label: 'Insumos e volumes (FEFO)', count: vols.length }, { id: 'rastreio', label: 'Rastreabilidade / recall' }], (t) => render(t));
+  const newB = main.querySelector('#new'), im = main.querySelector('#import'), trb = main.querySelector('#trace'); if (newB) newB.onclick = () => batchForm(null); if (im) im.onclick = () => importBatchesUI(); if (trb) trb.onclick = () => traceUI();
   function render(t) {
     const b = main.querySelector('#pbody'); tabs.cur = t; tabs.render();
     if (t === 'lotes') { b.innerHTML = '<div id="bl"></div>'; new DataTable('#bl', { columns: [{ key: 'code', label: 'Lote', render: (x) => `<a href="#/producao/${x.id}"><b>${esc(x.batch_code)}</b></a>` }, { key: 'prod', label: 'Produto', render: (x) => esc(x.product_name) }, { key: 'op', label: 'OP (ERP)', render: (x) => esc(x.erp_op_number || '—') }, { key: 'q', label: 'Planejada / Produzida / Reproc.', render: (x) => `${x.planned_qty} / ${x.produced_qty ?? '—'} / ${x.reworked_qty || 0}`, num: true }, { key: 'd', label: 'Início · Término', render: (x) => `${fmtDate(x.started_at)} · ${fmtDate(x.finished_at)}` }, { key: 'st', label: 'Status', render: (x) => badge(BATCH_STATUS_LABEL[x.status] || x.status, STATUS_COLOR[x.status] || 'gray') + (x.mandatory_inspections.some((i) => i.status === 'pending') ? ' ' + badge('inspeção pendente', 'amber') : '') }, { key: 'a', label: 'Ações', render: (x) => `${can('producao', 'R') ? `<button class="btn xs" data-dhr="${x.id}">DHR (PDF)</button>` : ''}${x.status === 'inspection' && can('producao', 'A') ? `<button class="btn xs primary" data-rel="${x.id}">Liberar</button>` : ''}` }], rows: s.production_batches.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)), searchPlaceholder: 'Buscar lote, produto, OP…', csv: can('producao', 'R'), empty: 'Nenhum lote. Cadastre ou importe as Ordens de Produção do ERP.' }); b.querySelectorAll('[data-dhr]').forEach((x) => (x.onclick = () => { require('producao', 'R'); savePDF(dhrPDF(by(s.production_batches, x.dataset.dhr)), 'DHR_' + sanitizeFileName(by(s.production_batches, x.dataset.dhr).batch_code) + '.pdf'); })); b.querySelectorAll('[data-rel]').forEach((x) => (x.onclick = () => releaseUI(by(s.production_batches, x.dataset.rel)))); }
-    else { b.innerHTML = `<p class="hint">Ordenação automática FEFO (First Expired, First Out): o insumo que vence primeiro deve sair primeiro. Vincular insumo vencido é bloqueado; usar lote mais novo havendo outro mais próximo do vencimento gera alerta.</p>${!readOnly ? '<button class="btn primary sm mb8" id="new-lot">＋ Novo lote de insumo</button>' : ''}<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th>Fornecedor</th><th>Lote de entrada</th><th>Validade</th><th>Dias p/ vencer</th><th>Qtde</th><th>FEFO</th><th>Consumido em</th></tr></thead><tbody>${fefoSuggestions().map((l) => { const sup = by(s.suppliers, l.supplier_id); const used = s.production_batches.filter((x) => (x.inputs || []).some((i) => i.input_lot_id === l.id)).map((x) => x.batch_code).join(', '); const left = daysBetween(todayISO(), l.expiry_date); return `<tr><td>${esc(l.input_name)}</td><td>${esc(sup ? sup.name : '—')}</td><td class="mono">${esc(l.lot_code)}</td><td>${fmtDate(l.expiry_date)}</td><td>${badge(left, left < 0 ? 'red' : left <= 15 ? 'amber' : 'green')}</td><td>${l.qty}</td><td>${fefoBadge(l)}</td><td class="muted">${esc(used || '—')}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="8">Nenhum lote de insumo cadastrado.</td></tr>'}</tbody></table></div>`; const nl = b.querySelector('#new-lot'); if (nl) nl.onclick = () => inputLotForm(); }
+    else if (t === 'rastreio') {
+      const v0 = vols[0] || null; const b0 = (s.production_batches || [])[0] || null;
+      b.innerHTML = `<div class="card tight"><p class="hint">Consulta bidirecional: informe o <b>lote/OP do produto final</b> para ver as matérias-primas, volumes, lotes de fornecedor (e fornecedores) usados, ou informe o <b>código/QR do volume</b> ou o <b>lote do fornecedor</b> para ver em quais produtos finais ele foi usado (recall).</p>
+        <div class="row mt8"><input type="text" id="trace-inline-q" class="grow" style="min-width:200px" placeholder="Ex.: L2026/0451, MP-2026-0001-01, token do QR ou lote do fornecedor" value="${escAttr(q.q || '')}"><button class="btn primary" id="trace-inline-go">Consultar</button></div>
+        <div class="row gap6 mt8"><span class="hint">Exemplos:</span>${b0 ? `<button class="btn xs" data-tq="${escAttr(b0.batch_code)}">Lote produto ${esc(b0.batch_code)}</button>` : ''}${v0 ? `<button class="btn xs" data-tq="${escAttr(v0.code)}">Volume ${esc(v0.code)}</button>` : ''}</div>
+        <div id="trace-inline-out" class="mt12"></div></div>`;
+      const out = b.querySelector('#trace-inline-out'); const inp2 = b.querySelector('#trace-inline-q');
+      const run = () => { const res = MaterialFlow.trace(inp2.value); out.innerHTML = traceResultHTML(res); };
+      b.querySelector('#trace-inline-go').onclick = run; inp2.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+      b.querySelectorAll('[data-tq]').forEach((x) => (x.onclick = () => { inp2.value = x.dataset.tq; run(); }));
+      if (inp2.value.trim()) run(); else out.innerHTML = traceResultHTML(null);
+    }
+    else {
+      const rows = vols.slice().sort((a, c2) => { const ra = MaterialFlow.statusOf(a).key === 'approved' ? 0 : 1, rb = MaterialFlow.statusOf(c2).key === 'approved' ? 0 : 1; return ra - rb || String(a.expiry_date || '9999').localeCompare(String(c2.expiry_date || '9999')) || String(a.code).localeCompare(String(c2.code)); });
+      b.innerHTML = `<p class="hint">Ordenação FEFO (First Expired, First Out) entre os volumes <b>Aprovados/Liberados</b> com saldo e dentro da validade. Volumes em quarentena, reprovados ou vencidos ficam <b>bloqueados</b> e não aparecem para seleção em Produção/DHR. Vincular volume vencido é bloqueado; usar volume com validade mais distante havendo outro mais próximo do vencimento gera alerta.</p><div class="row wrap gap8 mb8">${!readOnly ? '<button class="btn primary sm" id="new-lot">＋ Receber matéria-prima (gera volumes/QR)</button>' : ''}<a class="btn sm" href="#/fornecedores?tab=volumes">Aprovar / gerenciar volumes</a><a class="btn sm" href="#/fornecedores?tab=recebimentos">Recebimentos</a></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Volume / QR</th><th>Matéria-prima</th><th>Fornecedor</th><th>Lote do fornecedor</th><th>Validade</th><th>Dias p/ vencer</th><th>Disponível / total</th><th>FEFO / situação</th><th>Consumido em</th></tr></thead><tbody>${rows.map((v) => { const used = MaterialFlow.batchesOfVolume(v).map((x) => x.batch_code).join(', '); const left = v.expiry_date ? daysBetween(todayISO(), v.expiry_date) : null; return `<tr><td><a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a></td><td>${esc(v.material_name)}</td><td>${esc(v.supplier_name || '—')}</td><td class="mono">${esc(v.supplier_lot || '—')}</td><td>${fmtDate(v.expiry_date)}</td><td>${left == null ? '—' : badge(left, left < 0 ? 'red' : left <= 15 ? 'amber' : 'green')}</td><td>${fmtNum(MaterialFlow.availableQty(v))} / ${fmtNum(v.qty)} ${esc(v.unit || 'un')}</td><td>${volFefoBadge(v)}</td><td class="muted">${esc(used || '—')}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="9">Nenhum volume de matéria-prima recebido. Use “Receber matéria-prima” ou “Novo lote de insumo”.</td></tr>'}</tbody></table></div>`;
+      const nl = b.querySelector('#new-lot'); if (nl) nl.onclick = () => receiptForm();
+    }
   }
-  render(q.tab || 'lotes');
+  render(['lotes', 'insumos', 'rastreio'].includes(q.tab) ? q.tab : 'lotes');
 } };
 function inputLotForm(lot) {
   require('producao', 'C', 'Cadastrar lote de insumo'); const s = DB.state;
@@ -9348,8 +9922,8 @@ Routes.producao_detalhe = { module: 'producao', render: async (p, q, main) => {
     ${pageHead(`Lote ${esc(b.batch_code)} — ${esc(b.product_name)}`, `${!readOnly ? `<button class="btn" id="edit">Editar lote</button><button class="btn" id="add-input">＋ Insumo consumido</button><button class="btn" id="add-del">＋ Entrega</button>` : ''}${b.status === 'inspection' && can('producao', 'A') ? `<button class="btn primary" id="rel">Liberar para venda</button>` : ''}${can('producao', 'R') ? `<button class="btn" id="dhr">⬇ Dossiê do Lote (PDF)</button>` : ''}<button class="btn" id="act">Atividade</button>`, `OP ${esc(b.erp_op_number || '—')} · ${fmtDate(b.started_at)} a ${fmtDate(b.finished_at)} · ${badge(BATCH_STATUS_LABEL[b.status] || b.status, STATUS_COLOR[b.status] || 'gray')} ${b.release_signature_id ? sigHTML('production_batches', b.id) : ''}`)}
     <div class="grid2"><div class="card"><h2>Identificação</h2><dl class="kv"><dt>Quantidade planejada / produzida</dt><dd>${b.planned_qty} / ${b.produced_qty ?? '—'}</dd><dt>Reprocessadas</dt><dd>${b.reworked_qty || 0} (${b.produced_qty ? pct(b.reworked_qty || 0, b.produced_qty).toFixed(1) : '—'}%)</dd><dt>Máquinas usadas</dt><dd>${(b.machine_tags || []).map((t) => `<a href="#/equipamentos/${(s.equipment.find((e) => e.tag_code === t) || {}).id}">${esc(t)}</a>`).join(', ') || '—'}</dd><dt>Liberação</dt><dd>${b.released_by ? `${esc(userName(b.released_by))} em ${fmtDateTime(b.released_at)}` : 'Pendente'}</dd></dl></div>
     <div class="card"><h2>Inspeções obrigatórias</h2>${b.mandatory_inspections.map((i) => `<div class="row mb8"><span class="grow">${esc(i.name)}</span>${badge(i.status === 'approved' ? 'Aprovada' : i.status === 'rejected' ? 'Reprovada' : 'Pendente', i.status === 'approved' ? 'green' : i.status === 'rejected' ? 'red' : 'amber')}${!readOnly && i.status === 'pending' ? `<button class="btn xs" data-ins-ok="${i.id}">Aprovar</button><button class="btn xs danger" data-ins-rej="${i.id}">Reprovar</button>` : ''}</div>`).join('')}${ncs.length ? `<h2 class="mt12">NCs / reprocessos vinculados</h2>${ncs.map((n) => `<div class="row mb8"><a href="#/nc-capas/${n.id}"><b>${esc(n.code)}</b></a><span class="grow">${esc(n.description)}</span>${badge(STATUS_LABEL[n.status] || n.status, STATUS_COLOR[n.status] || 'gray')}${['Crítica', 'Alta'].includes(n.severity) && n.status !== 'closed' ? badge('decisão do RT exigida p/ liberar', 'red') : ''}${can('nc_capa', 'A') && n.status !== 'closed' ? `<button class="btn xs" data-dec="${n.id}">Registrar decisão do RT</button>` : ''}</div>`).join('')}</div>` : ''}</div></div>
-    <h3 class="section-title">Insumos consumidos <small>(lotes de entrada com validade e FEFO)</small></h3>
-    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th>Lote de entrada</th><th>Validade</th><th>Quantidade</th><th>FEFO</th><th></th></tr></thead><tbody>${(b.inputs || []).map((i) => { const l = by(s.input_lots, i.input_lot_id) || {}; return `<tr><td>${esc(l.input_name || '—')}</td><td class="mono">${esc(l.lot_code || '—')}</td><td>${fmtDate(l.expiry_date)}</td><td>${i.qty}</td><td>${l.id ? fefoBadge(l) : '—'}</td><td>${!readOnly ? `<button class="btn xs" data-rm="${i.input_lot_id}">Remover</button>` : ''}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="6">Nenhum insumo vinculado.</td></tr>'}</tbody></table></div>
+    <h3 class="section-title">Insumos consumidos — matérias-primas rastreadas por volume/QR <small>(somente volumes Aprovados/Liberados)</small></h3>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Volume (QR)</th><th>Matéria-prima</th><th>Lote do fornecedor</th><th>Fornecedor</th><th>Validade</th><th>Quantidade</th><th>Situação / FEFO</th><th></th></tr></thead><tbody>${(b.inputs || []).map((i) => { const l = by(s.input_lots, i.input_lot_id) || {}; const vol = i.volume_id ? by(s.material_volumes || [], i.volume_id) : null; const ref = vol ? vol.id : (i.input_lot_id || i.volume_code || ''); const rc = i.volume_code || (vol && vol.code); const exp = i.expiry_date || (vol && vol.expiry_date) || l.expiry_date; const fefo = vol ? volFefoBadge(vol) : (l.id ? fefoBadge(l) : '—'); return `<tr><td>${vol ? `<a href="#/volumes/${vol.id}" class="mono"><b>${esc(rc)}</b></a>` : `<span class="mono">${esc(rc || '—')}</span>`}${i.qr_token || (vol && vol.qr_token) ? `<br><small class="muted mono">QR ${esc(String(i.qr_token || vol.qr_token).slice(0, 12))}…</small>` : ''}</td><td>${esc(i.material_name || (vol && vol.material_name) || l.input_name || '—')}</td><td class="mono">${esc(i.supplier_lot || (vol && vol.supplier_lot) || l.lot_code || '—')}</td><td>${esc(i.supplier_name || (vol && vol.supplier_name) || '—')}</td><td>${fmtDate(exp)}</td><td>${fmtNum(i.qty)} ${esc((vol && vol.unit) || 'un')}</td><td>${fefo}</td><td>${!readOnly ? `<button class="btn xs" data-rm="${escAttr(ref)}" title="Estornar consumo e devolver o saldo ao volume">Estornar</button>` : ''}</td></tr>`; }).join('') || '<tr><td class="empty" colspan="8">Nenhum insumo vinculado. Use “＋ Insumo consumido” para selecionar volumes Aprovados/Liberados.</td></tr>'}</tbody></table></div>
     <h3 class="section-title">Entregas / destinatários <small>(rastreio para recolhimento)</small></h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Destinatário</th><th>Quantidade</th></tr></thead><tbody>${deliveries.map((d) => `<tr><td>${fmtDate(d.date)}</td><td>${esc(d.recipient)}</td><td>${d.qty}</td></tr>`).join('') || '<tr><td class="empty" colspan="3">Sem entregas registradas.</td></tr>'}</tbody></table></div>
     ${subs.length ? `<h3 class="section-title">Registros de qualidade vinculados</h3><table class="tbl"><tbody>${subs.map((x) => { const t = templateVersionOf(x); return `<tr><td><a href="#/registros/${x.id}">${esc(t ? t.name : 'RQ')}</a></td><td>${esc((x.sp_submitted_at || '').slice(0, 16).replace('T', ' '))}</td><td>${badge(STATUS_LABEL[x.status], STATUS_COLOR[x.status])}</td></tr>`; }).join('')}</tbody></table>` : ''}`;
   const ed = main.querySelector('#edit'); if (ed) ed.onclick = () => batchForm(b);
@@ -9358,17 +9932,19 @@ Routes.producao_detalhe = { module: 'producao', render: async (p, q, main) => {
   const rl = main.querySelector('#rel'); if (rl) rl.onclick = async () => { try { await releaseUI(b); } catch (e) { if (e.code !== 499) toast(e.message, 'err'); } };
   const dh = main.querySelector('#dhr'); if (dh) dh.onclick = () => { require('producao', 'R'); savePDF(dhrPDF(b), 'DHR_' + sanitizeFileName(b.batch_code) + '.pdf'); };
   main.querySelector('#act').onclick = () => openActivity('production_batches', b.id, 'Lote ' + b.batch_code);
-  main.querySelectorAll('[data-rm]').forEach((x) => (x.onclick = async () => { await DB.tx(() => { b.inputs = b.inputs.filter((i) => i.input_lot_id !== x.dataset.rm); audit('update', 'production_batches', b.id, null, null, 'Insumo desvinculado do lote'); }); route(); }));
+  main.querySelectorAll('[data-rm]').forEach((x) => (x.onclick = async () => { try { await MaterialFlow.reverseConsumption(b, x.dataset.rm, 'Estorno registrado na tela de Produção/DHR'); toast('Consumo estornado e saldo devolvido ao volume.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); } }));
   main.querySelectorAll('[data-ins-ok]').forEach((x) => (x.onclick = async () => { const ins = b.mandatory_inspections.find((i) => i.id === x.dataset.insOk); await DB.tx(() => { ins.status = 'approved'; ins.approved_by = Auth.current().id; ins.approved_at = nowUTC(); audit('approve', 'production_batches', b.id, null, { inspection: ins.name }, 'Inspeção aprovada'); if (b.status === 'producing') b.status = 'inspection'; }); route(); }));
   main.querySelectorAll('[data-ins-rej]').forEach((x) => (x.onclick = async () => { const ins = b.mandatory_inspections.find((i) => i.id === x.dataset.insRej); await DB.tx(async () => { ins.status = 'rejected'; audit('reject', 'production_batches', b.id, null, { inspection: ins.name }, 'Inspeção reprovada — NC automática'); await createNC({ origin_type: 'Inspeção de produção', description: `Lote ${b.batch_code}: inspeção "${ins.name}" reprovada.`, severity: 'Alta', batch_id: b.id, source: 'Reprovação de inspeção obrigatória' }); }); toast('Inspeção reprovada e NC aberta automaticamente.', 'warn'); route(); }));
   main.querySelectorAll('[data-dec]').forEach((x) => (x.onclick = async () => { const n = s.non_conformities.find((z) => z.id === x.dataset.dec); const m = modal({ title: 'Decisão do RT sobre ' + n.code + ' (RN-008)', body: `<label class="fld">Decisão (ex.: lote liberado com reprocesso validado / bloqueado / descarte)<textarea id="dec"></textarea></label>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Registrar decisão</button>`, onMount: (bd, close) => { bd.parentElement.querySelector('[data-a=c]').onclick = close; bd.parentElement.querySelector('[data-a=ok]').onclick = async () => { const t = bd.querySelector('#dec').value.trim(); if (t.length < 5) { toast('Descreva a decisão.', 'warn'); return; } await DB.tx(() => { n.rt_decision = t; n.rt_decision_by = Auth.current().id; n.rt_decision_at = nowUTC(); audit('approve', 'non_conformities', n.id, null, { decision: t }, 'Decisão do RT registrada para liberação de lote'); }); close(); route(); }; } }); }));
 } };
 async function addInputUI(b) {
-  require('producao', 'C', 'Vincular insumo'); const s = DB.state; const lots = fefoSuggestions();
-  const m = modal({ title: 'Vincular insumo consumido ao lote ' + b.batch_code, size: 'lg', body: `<p class="hint">Lista ordenada por FEFO (vence primeiro, sai primeiro).</p><table class="tbl"><thead><tr><th>Insumo</th><th>Lote</th><th>Validade</th><th>FEFO</th><th>Qtde disponível</th><th>Qtde usada</th><th></th></tr></thead><tbody>${lots.map((l) => `<tr><td>${esc(l.input_name)}</td><td class="mono">${esc(l.lot_code)}</td><td>${fmtDate(l.expiry_date)}</td><td>${fefoBadge(l)}</td><td>${l.qty}</td><td><input type="number" data-qty="${l.id}" style="max-width:90px" value="0"></td><td><button class="btn xs primary" data-add="${l.id}">Vincular</button></td></tr>`).join('') || '<tr><td class="empty" colspan="7">Nenhum lote de insumo — cadastre na aba de Insumos.</td></tr>'}</tbody></table>`, foot: '<button class="btn" data-a="c">Fechar</button>', onMount: (bd, close) => {
+  require('producao', 'C', 'Vincular insumo'); const s = DB.state; if (typeof MaterialFlow !== 'undefined') MaterialFlow.ensure(s);
+  const vols = MaterialFlow.consumableVolumes(); const blocked = (s.material_volumes || []).filter((v) => !vols.some((x) => x.id === v.id));
+  const blockedHint = blocked.length ? `<details class="mt8"><summary class="hint">${blocked.length} volume(s) bloqueado(s) para consumo (quarentena, reprovado, vencido ou sem saldo) — clique para ver por quê</summary><div class="tbl-wrap mt8"><table class="tbl"><thead><tr><th>Volume</th><th>Matéria-prima</th><th>Lote do fornecedor</th><th>Validade</th><th>Saldo</th><th>Motivo do bloqueio</th></tr></thead><tbody>${blocked.map((v) => `<tr><td class="mono">${esc(v.code)}</td><td>${esc(v.material_name)}</td><td class="mono">${esc(v.supplier_lot || '—')}</td><td>${fmtDate(v.expiry_date)}</td><td>${fmtNum(MaterialFlow.availableQty(v))} / ${fmtNum(v.qty)}</td><td>${volFefoBadge(v)}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+  modal({ title: 'Vincular volume de matéria-prima ao lote ' + b.batch_code, size: 'xl', body: `<div class="alert info mb12">Somente volumes <b>Aprovados/Liberados</b>, dentro da validade e com saldo podem ser consumidos. A lista está ordenada por <b>FEFO</b> (vence primeiro, sai primeiro). Volumes em quarentena ou reprovados não aparecem para seleção.</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Volume / QR</th><th>Matéria-prima</th><th>Fornecedor</th><th>Lote do fornecedor</th><th>Validade</th><th>FEFO</th><th>Saldo disponível</th><th>Qtde usada</th><th></th></tr></thead><tbody>${vols.map((v) => `<tr><td><a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a></td><td>${esc(v.material_name)}</td><td>${esc(v.supplier_name || '—')}</td><td class="mono">${esc(v.supplier_lot || '—')}</td><td>${fmtDate(v.expiry_date)}</td><td>${volFefoBadge(v)}</td><td>${fmtNum(MaterialFlow.availableQty(v))} ${esc(v.unit || 'un')}</td><td><input type="number" data-qty="${v.id}" min="0" step="0.001" max="${MaterialFlow.availableQty(v)}" style="max-width:96px" value="0" aria-label="Quantidade usada do volume ${escAttr(v.code)}"></td><td><button class="btn xs primary" data-add="${v.id}">Vincular</button></td></tr>`).join('') || '<tr><td class="empty" colspan="9">Nenhum volume Aprovado/Liberado com saldo e dentro da validade. Aprove os volumes recebidos em Fornecedores › Volumes e aprovação.</td></tr>'}</tbody></table></div>${blockedHint}`, foot: `${can('fornecedores', 'R') ? '<a class="btn" href="#/fornecedores?tab=volumes">Gerenciar / aprovar volumes</a>' : ''}<button class="btn" data-a="c">Fechar</button>`, onMount: (bd, close) => {
     bd.parentElement.querySelector('[data-a=c]').onclick = close;
-    bd.querySelectorAll('[data-add]').forEach((btn) => (btn.onclick = async () => { const l = by(s.input_lots, btn.dataset.add); const c = fefoCheck(l); if (c.expired) { audit('access.denied', 'production_batches', b.id, null, { lot: l.lot_code }, 'Tentativa de vincular insumo vencido (FEFO)'); toast(`Bloqueado: lote ${l.lot_code} está vencido (${fmtDate(l.expiry_date)}).`, 'err'); return; } if (c.skipped && !(await confirmDlg(`FEFO: existe o lote ${c.earliest.lot_code} do mesmo insumo vencendo antes (${fmtDate(c.earliest.expiry_date)}). Deseja mesmo usar ${l.lot_code} (validade ${fmtDate(l.expiry_date)})?`, { yes: 'Usar mesmo assim', title: 'Alerta FEFO' }))) { audit('fefo.alert', 'production_batches', b.id, null, { used: l.lot_code, suggested: c.earliest.lot_code }, 'Alerta FEFO — operador desistiu'); return; } if (c.skipped) audit('fefo.violation', 'production_batches', b.id, null, { used: l.lot_code, suggested: c.earliest.lot_code }, 'Vinculação fora da ordem FEFO com confirmação do usuário');
-      const q = +bd.querySelector(`[data-qty="${l.id}"]`).value || 0; await DB.tx(() => { (b.inputs = b.inputs || []).push({ input_lot_id: l.id, qty: q }); audit('update', 'production_batches', b.id, null, { input: l.lot_code, qty: q }, 'Insumo vinculado ao lote'); }); close(); toast('Insumo vinculado.', 'ok'); route(); }));
+    bd.querySelectorAll('[data-add]').forEach((btn) => (btn.onclick = async () => { const v = MaterialFlow.volumeById(btn.dataset.add); if (!v) return; const c = MaterialFlow.fefoCheck(v); if (c.expired) { toast(`Bloqueado: volume ${v.code} está vencido (${fmtDate(v.expiry_date)}).`, 'err'); return; } if (c.skipped && !(await confirmDlg(`FEFO: existe o volume ${c.earliest.code} do mesmo material vencendo antes (${fmtDate(c.earliest.expiry_date)}). Deseja mesmo usar ${v.code} (validade ${fmtDate(v.expiry_date)})?`, { yes: 'Usar mesmo assim', title: 'Alerta FEFO' }))) { audit('fefo.alert', 'production_batches', b.id, null, { used: v.code, suggested: c.earliest.code }, 'Alerta FEFO — operador desistiu'); return; } if (c.skipped) audit('fefo.violation', 'production_batches', b.id, null, { used: v.code, suggested: c.earliest.code }, 'Vinculação fora da ordem FEFO com confirmação do usuário');
+      const q = +bd.querySelector(`[data-qty="${v.id}"]`).value || 0; try { await MaterialFlow.consumeVolume(b, v, q); close(); toast(`Volume ${v.code} vinculado ao lote ${b.batch_code}.`, 'ok'); route(); } catch (e) { toast(e.message, 'err'); } }));
   } });
 }
 
@@ -9385,13 +9961,33 @@ function supplierForm(sup) {
 }
 Routes.fornecedores = { module: 'fornecedores', render: async (p, q, main) => {
   require('fornecedores', 'V'); const s = DB.state; const readOnly = !can('fornecedores', 'C');
+  if (typeof MaterialFlow !== 'undefined') MaterialFlow.ensure(s);
   const rows = s.suppliers.filter((x) => x.is_active !== false).map((x) => { x.annual_score = (() => { const ev = s.supplier_evaluations.filter((e) => e.supplier_id === x.id); return ev.length ? Math.round(sum(ev, (e) => e.score) / ev.length) : x.annual_score || 0; })(); return x; });
   const alerts = rows.filter((x) => supplierStatus(x) === 'Reavaliação / Restrição');
-  main.innerHTML = `${crumbs([{ label: 'Fornecedores' }])}${pageHead('Fornecedores e Compras', `${!readOnly ? '<button class="btn primary" id="new">＋ Novo fornecedor</button>' : ''}`, 'Qualificação de fornecedores de matérias-primas e serviços críticos · avaliação periódica 0–100 · alertas de licença e desempenho')}
-    ${alerts.length ? `<div class="alert warn mb12"><b>Reavaliação / Restrição (RN-009):</b> ${alerts.map((x) => `<a href="#/fornecedores/${x.id}" style="display:block">${esc(x.name)} — nota ${x.annual_score} (meta ${S().supplier_target_score})${x.license_expiry < todayISO() ? ' · licença vencida' : ''}</a>`).join('')}</div>` : ''}
-    <div id="fl"></div>`;
-  new DataTable('#fl', { columns: [{ key: 'name', label: 'Fornecedor', render: (x) => `<a href="#/fornecedores/${x.id}"><b>${esc(x.name)}</b></a>` }, { key: 'item', label: 'Item / serviço', render: (x) => esc(x.supplied_item || '—') }, { key: 'crit', label: 'Criticidade', render: (x) => badge(x.criticality, x.criticality === 'Alta' ? 'red' : x.criticality === 'Média' ? 'amber' : 'gray') }, { key: 'lic', label: 'Licença / validade', render: (x) => x.license_expiry ? `${esc(x.license_name || 'Licença')} · ${fmtDate(x.license_expiry)} ${x.license_expiry < todayISO() ? badge('vencida', 'red') : daysBetween(todayISO(), x.license_expiry) <= 30 ? badge(daysBetween(todayISO(), x.license_expiry) + 'd', 'amber') : ''}` : '—' }, { key: 'score', label: 'Nota anual', render: (x) => `<b>${x.annual_score}</b> ${x.annual_score < S().supplier_target_score ? badge('abaixo da meta', 'red') : badge('ok', 'green')}`, num: true }, { key: 'st', label: 'Situação', render: (x) => { const st = supplierStatus(x); return badge(st, st === 'Qualificado' ? 'green' : st === 'Reavaliação / Restrição' ? 'red' : st === 'Bloqueado' ? 'red' : 'amber'); } }], rows, searchPlaceholder: 'Buscar fornecedor…', csv: can('fornecedores', 'R'), empty: 'Nenhum fornecedor cadastrado.', onRow: (x) => (location.hash = '#/fornecedores/' + x.id) });
+  const mats = new Set((s.material_volumes || []).map((v) => v.material_name)); (s.production_batches || []).forEach((b) => { if (b.product_name) mats.add(b.product_name); });
+  main.innerHTML = `${crumbs([{ label: 'Fornecedores e Compras' }])}${pageHead('Fornecedores e Compras', `${!readOnly ? '<button class="btn primary" id="new-mf">＋ Receber matéria-prima</button><button class="btn" id="new">＋ Novo fornecedor</button>' : ''}<button class="btn" id="trace-btn">🔎 Rastreabilidade</button>`, 'Recebimento de matéria-prima por caixas/volumes com código e QR únicos · aprovação individual ou em lote · rastreabilidade bidirecional · qualificação de fornecedores (RN-009)')}
+    <div id="ftabs"></div><div id="fbody"></div>`;
+  const tabs = new Tabs('#ftabs', [
+    { id: 'volumes', label: 'Volumes e aprovação', count: (s.material_volumes || []).length },
+    { id: 'recebimentos', label: 'Recebimentos', count: (s.material_receipts || []).length },
+    { id: 'materiais', label: 'Produtos e matérias-primas', count: mats.size },
+    { id: 'fornecedores', label: 'Fornecedores', count: rows.length }
+  ], (t) => { q.tab = t; renderTab(t); });
   const nw = main.querySelector('#new'); if (nw) nw.onclick = () => supplierForm(null);
+  const nm = main.querySelector('#new-mf'); if (nm) nm.onclick = () => receiptForm();
+  const tr = main.querySelector('#trace-btn'); if (tr) tr.onclick = () => traceUI();
+  function renderSuppliers(b) {
+    b.innerHTML = `${alerts.length ? `<div class="alert warn mb12"><b>Reavaliação / Restrição (RN-009):</b> ${alerts.map((x) => `<a href="#/fornecedores/${x.id}" style="display:block">${esc(x.name)} — nota ${x.annual_score} (meta ${S().supplier_target_score})${x.license_expiry < todayISO() ? ' · licença vencida' : ''}</a>`).join('')}</div>` : ''}<div id="fl"></div>`;
+    new DataTable('#fl', { columns: [{ key: 'name', label: 'Fornecedor', render: (x) => `<a href="#/fornecedores/${x.id}"><b>${esc(x.name)}</b></a>` }, { key: 'item', label: 'Item / serviço', render: (x) => esc(x.supplied_item || '—') }, { key: 'crit', label: 'Criticidade', render: (x) => badge(x.criticality, x.criticality === 'Alta' ? 'red' : x.criticality === 'Média' ? 'amber' : 'gray') }, { key: 'lic', label: 'Licença / validade', render: (x) => x.license_expiry ? `${esc(x.license_name || 'Licença')} · ${fmtDate(x.license_expiry)} ${x.license_expiry < todayISO() ? badge('vencida', 'red') : daysBetween(todayISO(), x.license_expiry) <= 30 ? badge(daysBetween(todayISO(), x.license_expiry) + 'd', 'amber') : ''}` : '—' }, { key: 'score', label: 'Nota anual', render: (x) => `<b>${x.annual_score}</b> ${x.annual_score < S().supplier_target_score ? badge('abaixo da meta', 'red') : badge('ok', 'green')}`, num: true }, { key: 'st', label: 'Situação', render: (x) => { const st = supplierStatus(x); return badge(st, st === 'Qualificado' ? 'green' : st === 'Reavaliação / Restrição' ? 'red' : st === 'Bloqueado' ? 'red' : 'amber'); } }], rows, searchPlaceholder: 'Buscar fornecedor…', csv: can('fornecedores', 'R'), empty: 'Nenhum fornecedor cadastrado.', onRow: (x) => (location.hash = '#/fornecedores/' + x.id) });
+  }
+  function renderTab(t) {
+    const b = main.querySelector('#fbody'); if (!b) return; tabs.cur = t; tabs.render();
+    if (t === 'recebimentos') renderRecebimentosTab(b, q);
+    else if (t === 'materiais') renderMateriaisTab(b);
+    else if (t === 'fornecedores') renderSuppliers(b);
+    else renderVolumesTab(b, q);
+  }
+  renderTab(tabs.tabs.some((t) => t.id === (q.tab || 'volumes')) ? (q.tab || 'volumes') : 'volumes');
 } };
 Routes.fornecedor_detalhe = { module: 'fornecedores', render: async (p, q, main) => {
   require('fornecedores', 'V'); const s = DB.state; const sup = by(s.suppliers, p[0]); if (!sup) throw new AppError('Fornecedor não encontrado.'); const readOnly = !can('fornecedores', 'C'); const evals = s.supplier_evaluations.filter((e) => e.supplier_id === sup.id).sort((a, b) => b.date.localeCompare(a.date)); const insp = s.receiving_inspections.filter((r) => r.supplier_id === sup.id).sort((a, b) => b.date.localeCompare(a.date)); const st = supplierStatus(sup);
@@ -9451,6 +10047,327 @@ function trainingForm(tr) {
   } });
 }
 
+/* ===== page_materiais.js ===== */
+/* ============================================================
+   PÁGINAS — Recebimento de matéria-prima por caixas/volumes,
+   aprovação individual/em lote, rótulos QR, ficha do volume e
+   rastreabilidade bidirecional (produto final ↔ matéria-prima).
+   Integra Fornecedores/Compras, Produtos/Matérias-primas e Produção/DHR.
+   ============================================================ */
+const MF_ACT_LABEL = { created: 'Recebimento criado (quarentena)', approved: 'Aprovado / liberado para produção', rejected: 'Reprovado / bloqueado', reopened: 'Reaberto para quarentena', consumed: 'Consumido em produção', consumption_reversed: 'Consumo estornado (saldo devolvido)', label_printed: 'Rótulo impresso (1ª via)', label_reprinted: 'Rótulo reimpresso' };
+
+function volStatusBadge(vol) {
+  const st = MaterialFlow.statusOf(vol); const consumed = MaterialFlow.consumedQty(vol.id);
+  let html = badge(st.label, st.color, `title="${escAttr(st.help || '')}"`);
+  if (vol.status === 'approved' && consumed > 0 && st.key === 'approved') html += ' ' + badge('parcial', 'blue');
+  return html;
+}
+function volQrPayload(vol) {
+  let base = (S().qr_base_url || '').trim();
+  if (!base && typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) base = window.location.origin + window.location.pathname;
+  if (base) { if (!base.endsWith('/')) base += '/'; return `${base}#/qr/${vol.qr_token}`; }
+  return `MODERAT-SGQ|MP|${vol.code}|${vol.qr_token}`;
+}
+function volQrSvg(vol, cellSize = 3) {
+  try { const q = qrcode(0, 'M'); q.addData(volQrPayload(vol)); q.make(); return q.createSvgTag({ cellSize: cellSize || 3, margin: 2 }); } catch (e) { return '<span class="badge red">QR indisponível</span>'; }
+}
+function volQtyText(vol) { const av = MaterialFlow.availableQty(vol); return `${fmtNum(av)} / ${fmtNum(vol.qty)} ${esc(vol.unit || 'un')}`; }
+
+/* ---------- PDF de rótulos (A4: 8 ou 4 etiquetas por folha) ---------- */
+async function volumeLabelsPDF(volumes, layout) {
+  const lyt = layout === 'a4-4' ? 'a4-4' : 'a4-8'; const per = lyt === 'a4-4' ? 4 : 8; const cols = 2, rows = lyt === 'a4-4' ? 2 : 4;
+  const d = new PDFDoc({ orientation: 'portrait', title: 'Rótulos de matéria-prima — ' + COMPANY.name, footerLeft: 'Rótulos QR de volumes · ' + COMPANY.name + ' · AFE ' + COMPANY.afe });
+  const M = 25, W = 262, Hh = lyt === 'a4-4' ? 372 : 184, GX = 21, GY = 10;
+  const clip = (s, n) => { const t = String(s == null ? '' : s); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  const draw = (v, x, top) => {
+    const y = top - Hh;
+    d.rect(x, y, W, Hh, '#ffffff'); d.cur.push('0.1 0.1 0.15 RG 1 w ' + x + ' ' + y + ' ' + W + ' ' + Hh + ' re S');
+    d.raw(clip(COMPANY.name, 44), x + 8, top - 12, 7, 'F2', [0.06, 0.22, 0.22]); d.raw('CONTROLE DE MATÉRIA-PRIMA · ' + (v.receipt_code || '—'), x + 8, top - 21, 5.8, 'F1', [0.35, 0.35, 0.4]);
+    if (lyt === 'a4-8') {
+      const qs = 96; d.qr(x + 10, top - 28 - qs, qs, volQrPayload(v));
+      const tx = x + 116, tw = W - 122;
+      d.raw(clip(v.code, 22), tx, top - 42, 12.5, 'F2');
+      d.text(clip(v.material_name, 46), { x: tx, y: top - 52, size: 7.5, width: tw, nowrap: true });
+      d.raw(clip('Lote forn.: ' + (v.supplier_lot || '—'), 30), tx, top - 69, 7, 'F1');
+      d.raw(clip('Fornecedor: ' + (v.supplier_name || '—'), 32), tx, top - 80, 6.6, 'F1', [0.3, 0.3, 0.35]);
+      d.raw('Validade: ' + fmtDate(v.expiry_date), tx, top - 96, 8.5, 'F2');
+      d.raw('Volume ' + (v.seq || 1) + ' de ' + (((MaterialFlow.receiptById(v.receipt_id) || {}).volumes_count) || 1) + ' · ' + fmtNum(v.qty) + ' ' + (v.unit || 'un'), tx, top - 109, 6.6, 'F1');
+      d.raw('Recebido em ' + fmtDate(v.received_at), tx, top - 120, 6.2, 'F1', [0.35, 0.35, 0.4]);
+      d.raw('QR ' + String(v.qr_token || '').slice(0, 20), tx, top - 131, 5.8, 'F1', [0.45, 0.45, 0.5]);
+      d.cur.push('0.75 0.75 0.8 RG 0.5 w ' + (x + 8) + ' ' + (y + 26) + ' m ' + (x + W - 8) + ' ' + (y + 26) + ' l S');
+      d.raw('Aponte a câmera: ficha do volume, aprovar/reprovar e rastreabilidade.', x + 8, y + 16, 5.8, 'F1', [0.35, 0.35, 0.4]);
+      d.raw('Impresso em ' + spDateTime(nowUTC()).slice(0, 16) + ' · ' + (v.prints ? ((+v.prints + 1) + 'ª via') : '1ª via'), x + 8, y + 6, 5.6, 'F1', [0.45, 0.45, 0.5]);
+      return;
+    }
+    const qs = 170; d.qr(x + (W - qs) / 2, top - 36 - qs, qs, volQrPayload(v));
+    const cw = strW(v.code, 17); d.raw(v.code, x + Math.max(6, (W - cw) / 2), top - 230, 17, 'F2');
+    const m1 = clip(v.material_name, 40); d.raw(m1, x + Math.max(6, (W - strW(m1, 8.5)) / 2), top - 246, 8.5, 'F1');
+    const l1 = clip('Lote do fornecedor: ' + (v.supplier_lot || '—'), 46); d.raw(l1, x + Math.max(6, (W - strW(l1, 7.5)) / 2), top - 260, 7.5, 'F1', [0.3, 0.3, 0.35]);
+    const f1 = clip('Fornecedor: ' + (v.supplier_name || '—'), 46); d.raw(f1, x + Math.max(6, (W - strW(f1, 7.5)) / 2), top - 273, 7.5, 'F1', [0.3, 0.3, 0.35]);
+    const e1 = 'Validade: ' + fmtDate(v.expiry_date) + ' · Volume ' + (v.seq || 1) + ' de ' + (((MaterialFlow.receiptById(v.receipt_id) || {}).volumes_count) || 1) + ' · ' + fmtNum(v.qty) + ' ' + (v.unit || 'un');
+    d.raw(e1, x + Math.max(6, (W - strW(e1, 8)) / 2), top - 292, 8, 'F2');
+    const h1 = 'Aponte a câmera: ficha do volume, aprovar/reprovar e rastreabilidade.'; d.raw(h1, x + Math.max(6, (W - strW(h1, 6.2)) / 2), top - 332, 6.2, 'F1', [0.4, 0.4, 0.45]);
+    d.raw('Impresso em ' + spDateTime(nowUTC()).slice(0, 16) + ' · ' + (v.prints ? ((+v.prints + 1) + 'ª via') : '1ª via'), x + 8, y + 7, 5.8, 'F1', [0.45, 0.45, 0.5]);
+  };
+  volumes.forEach((v, n) => { if (n && n % per === 0) d.addPage(); const k = n % per; draw(v, M + (k % cols) * (W + GX), d.H - 24 - Math.floor(k / cols) * (Hh + GY)); });
+  return d.build();
+}
+async function printVolumeLabels(volumes, opts = {}) {
+  require('fornecedores', 'R', 'Imprimir rótulos de volumes');
+  const list = (volumes || []).filter(Boolean); if (!list.length) { toast('Selecione ao menos um volume para imprimir.', 'warn'); return null; }
+  const layout = opts.layout === 'a4-4' ? 'a4-4' : 'a4-8';
+  const pdf = await volumeLabelsPDF(list, layout);
+  const name = list.length === 1 ? 'Rotulo_MP_' + sanitizeFileName(list[0].code) + '.pdf' : 'Rotulos_MP_' + list.length + '_volumes.pdf';
+  savePDF(pdf, name);
+  const done = await MaterialFlow.registerPrint(list.map((v) => v.id), { layout, reprint: !!opts.reprint });
+  toast(`${done.length} rótulo(s) ${done.every((v) => (+v.prints || 0) > 1) ? 'reimpresso(s)' : 'impresso(s)'} (${layout === 'a4-4' ? 'A4 · 4 etiquetas' : 'A4 · 8 etiquetas'}).`, 'ok');
+  return done;
+}
+
+/* ---------- Aprovação / reprovação / reabertura ---------- */
+function approveVolumeUI(volumes, opts = {}) {
+  require('fornecedores', 'A', 'Aprovar volumes'); const list = (volumes || []).filter((v) => v && v.status === 'quarantine');
+  if (!list.length) { toast('Nenhum volume em "Aguardando aprovação" na seleção.', 'warn'); return; }
+  modal({ title: `Aprovar ${list.length === 1 ? 'volume' : list.length + ' volumes'} e liberar para produção`, size: 'lg',
+    body: `<div class="alert info">A aprovação é registrada individualmente por volume/QR, com responsável, data/hora e observação. Somente os volumes marcados abaixo serão aprovados; os não marcados continuam em quarentena.</div>
+      <div class="mf-check-list mt12">${list.map((v) => `<label class="chk mf-check"><input type="checkbox" data-approve="${v.id}" checked><span class="grow"><b class="mono">${esc(v.code)}</b> · ${esc(v.material_name)}<br><small>Lote do fornecedor ${esc(v.supplier_lot || '—')} · val. ${fmtDate(v.expiry_date)} · ${fmtNum(v.qty)} ${esc(v.unit || 'un')} · ${esc(v.supplier_name || '—')}</small></span></label>`).join('')}</div>
+      <div class="row mt8"><button class="btn sm" id="mf-sel-all" type="button">Marcar todos</button><button class="btn sm" id="mf-sel-none" type="button">Desmarcar todos</button><span class="hint" id="mf-sel-count"></span></div>
+      <label class="fld mt12">Observação da aprovação (opcional)<input type="text" name="note" id="mf-approve-note" placeholder="Ex.: inspeção visual conforme POP-004, certificado do fornecedor conferido"></label>`,
+    foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Aprovar e liberar selecionados</button>`,
+    onMount: (b, close) => {
+      const count = () => { const n = b.querySelectorAll('[data-approve]:checked').length; const c = b.querySelector('#mf-sel-count'); if (c) c.textContent = `${n} de ${list.length} marcado(s)`; const ok = b.parentElement.querySelector('[data-a=ok]'); if (ok) { ok.disabled = n === 0; ok.textContent = n ? `Aprovar e liberar ${n} volume(s)` : 'Selecione volumes'; } return n; };
+      b.querySelectorAll('[data-approve]').forEach((cb) => (cb.onchange = count)); count();
+      b.querySelector('#mf-sel-all').onclick = () => { b.querySelectorAll('[data-approve]').forEach((cb) => (cb.checked = true)); count(); };
+      b.querySelector('#mf-sel-none').onclick = () => { b.querySelectorAll('[data-approve]').forEach((cb) => (cb.checked = false)); count(); };
+      b.parentElement.querySelector('[data-a=c]').onclick = close;
+      b.parentElement.querySelector('[data-a=ok]').onclick = async () => {
+        const ids = [...b.querySelectorAll('[data-approve]:checked')].map((cb) => cb.dataset.approve); const note = b.querySelector('#mf-approve-note').value.trim();
+        if (!ids.length) { toast('Marque ao menos um volume.', 'warn'); return; }
+        try { const res = await MaterialFlow.approveVolumes(ids, { note }); close(); toast(`${res.approved.length} volume(s) aprovado(s) e liberado(s): ${res.approved.map((v) => v.code).join(', ')}${res.skipped.length ? ` · ${res.skipped.length} ignorado(s) (${res.skipped.map((s) => s.code || s.id).join(', ')})` : ''}`, res.skipped.length ? 'warn' : 'ok', 7000); route(); } catch (e) { toast(e.message, 'err'); }
+      };
+    } });
+}
+function rejectVolumeUI(vol) {
+  require('fornecedores', 'A', 'Reprovar volume');
+  modal({ title: 'Reprovar e bloquear volume ' + vol.code, body: `<div class="alert err">O volume será marcado como <b>Reprovado / Bloqueado</b> e não poderá ser consumido em Produção/DHR. Uma Não Conformidade (NC) será aberta automaticamente e ficará vinculada ao volume e ao fornecedor.</div><label class="fld mt12">Motivo / observação da reprovação *<textarea name="note" id="mf-reject-note" placeholder="Ex.: embalagem violada, validade divergente da NF, desvio visual no tecido…"></textarea></label>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn danger" data-a="ok">Reprovar volume e abrir NC</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; b.parentElement.querySelector('[data-a=ok]').onclick = async () => { const note = b.querySelector('#mf-reject-note').value.trim(); if (note.length < 3) { toast('Informe o motivo da reprovação.', 'warn'); return; } try { const res = await MaterialFlow.rejectVolume(vol.id, note); close(); toast(`Volume ${vol.code} reprovado e bloqueado.${res.nc ? ' NC ' + res.nc.code + ' aberta automaticamente.' : ''}`, 'warn', 7000); route(); } catch (e) { toast(e.message, 'err'); } }; } });
+}
+function reopenVolumeUI(vol) {
+  require('fornecedores', 'A', 'Reabrir volume');
+  modal({ title: 'Reabrir volume ' + vol.code + ' para quarentena', body: `<p class="hint">O volume volta para "Aguardando aprovação" e poderá ser aprovado ou reprovado novamente. O histórico e a NC eventualmente aberta são preservados.</p><label class="fld mt12">Motivo da reabertura *<input type="text" name="note" id="mf-reopen-note" placeholder="Ex.: laudo do fornecedor reavaliado pelo RT"></label>`, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Reabrir para quarentena</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; b.parentElement.querySelector('[data-a=ok]').onclick = async () => { const note = b.querySelector('#mf-reopen-note').value.trim(); if (note.length < 3) { toast('Informe o motivo da reabertura.', 'warn'); return; } try { await MaterialFlow.reopenVolume(vol.id, note); close(); toast(`Volume ${vol.code} reaberto para quarentena.`, 'ok'); route(); } catch (e) { toast(e.message, 'err'); } }; } });
+}
+
+/* ---------- Ficha do volume (rota #/volumes/:id e QR #/qr/:token) ---------- */
+function volumeFichaHTML(vol) {
+  const s = DB.state; const receipt = MaterialFlow.receiptById(vol.receipt_id) || {}; const st = MaterialFlow.statusOf(vol); const events = MaterialFlow.historyOf(vol.id).slice().reverse(); const batches = MaterialFlow.batchesOfVolume(vol);
+  const canA = can('fornecedores', 'A'); const canR = can('fornecedores', 'R'); const canC = can('fornecedores', 'C'); const left = vol.expiry_date ? daysBetween(todayISO(), vol.expiry_date) : null;
+  const actions = [];
+  if (vol.status === 'quarantine' && canA) actions.push(`<button class="btn primary big" data-vact="approve">✅ Aprovar / liberar</button><button class="btn danger big" data-vact="reject">⛔ Reprovar / bloquear</button>`);
+  if (vol.status === 'rejected' && canA) actions.push(`<button class="btn big" data-vact="reopen">↩ Reabrir para quarentena</button>`);
+  if (canR) actions.push(`<button class="btn big" data-vact="print">🖨 ${vol.prints ? 'Reimprimir rótulo' : 'Imprimir rótulo'}</button>`);
+  if (canC && vol.status !== 'rejected') actions.push(`<button class="btn big" data-vact="trace">🔎 Onde foi usado (recall)</button>`);
+  return `${crumbs([{ label: 'Fornecedores', href: '#/fornecedores' }, { label: 'Volumes', href: '#/fornecedores?tab=volumes' }, { label: vol.code }])}
+    ${pageHead(`<span class="mono">${esc(vol.code)}</span> ${volStatusBadge(vol)}`, '', `${esc(vol.material_name)} · Recebimento <a href="#/fornecedores?tab=recebimentos&amp;rec=${encodeURIComponent(vol.receipt_id)}" class="mono">${esc(vol.receipt_code || receipt.code || '—')}</a> · Lote do fornecedor <b class="mono">${esc(vol.supplier_lot || '—')}</b>`)}
+    ${vol.status === 'quarantine' ? `<div class="alert warn mb12">⏳ <b>Aguardando aprovação:</b> este volume está em quarentena e <b>não pode ser consumido</b> em Produção/DHR/ordem de produção até ser Aprovado/Liberado.</div>` : ''}
+    ${vol.status === 'rejected' ? `<div class="alert err mb12">⛔ <b>Reprovado / Bloqueado:</b> consumo bloqueado em Produção/DHR.${vol.nc_id && by(s.non_conformities, vol.nc_id) ? ` NC vinculada: <a href="#/nc-capas/${vol.nc_id}">${esc(by(s.non_conformities, vol.nc_id).code)}</a>.` : ''}${vol.rejection_note ? ` Motivo: ${esc(vol.rejection_note)}.` : ''}</div>` : ''}
+    ${st.key === 'expired' ? `<div class="alert err mb12">⛔ <b>Volume vencido</b> em ${fmtDate(vol.expiry_date)}: consumo bloqueado pelo FEFO.</div>` : (st.key === 'approved' && left != null && left <= 15 ? `<div class="alert warn mb12">⚠️ Validade próxima: vence em ${fmtDate(vol.expiry_date)} (${left} dia(s)).</div>` : '')}
+    <div class="mf-ficha">
+      <div class="card mf-qr-card"><div class="mf-qr-box">${volQrSvg(vol, 4)}</div><div class="mono mf-qr-code">${esc(vol.code)}</div><div class="hint center">QR único deste volume<br>Escaneie para abrir esta ficha</div>${actions.length ? `<div class="mf-actions">${actions.join('')}</div>` : ''}</div>
+      <div class="card"><h2>Dados do volume</h2><dl class="kv">
+        <dt>Matéria-prima / produto</dt><dd>${esc(vol.material_name)}</dd>
+        <dt>Fornecedor</dt><dd>${vol.supplier_id ? `<a href="#/fornecedores/${vol.supplier_id}">${esc(vol.supplier_name || '—')}</a>` : esc(vol.supplier_name || '—')}</dd>
+        <dt>Lote do fornecedor</dt><dd class="mono">${esc(vol.supplier_lot || '—')}</dd>
+        <dt>Nota fiscal / recebimento</dt><dd>${esc(vol.nf_number || '—')} · ${esc(vol.receipt_code || '—')} (recebido em ${fmtDate(vol.received_at)})</dd>
+        <dt>Fabricação / validade</dt><dd>${vol.manufacture_date ? fmtDate(vol.manufacture_date) + ' · ' : ''}<b>${fmtDate(vol.expiry_date)}</b>${left != null ? ` (${left < 0 ? 'vencido há ' + Math.abs(left) + ' dia(s)' : left + ' dia(s) restante(s)'})` : ''}</dd>
+        <dt>Quantidade</dt><dd><b>${fmtNum(vol.qty)} ${esc(vol.unit || 'un')}</b> neste volume · disponível <b>${fmtNum(MaterialFlow.availableQty(vol))}</b> · consumido ${fmtNum(MaterialFlow.consumedQty(vol.id))} · <span class="mono">${esc(String(vol.seq || 1) + '/' + (receipt.volumes_count || '?'))}</span> no recebimento</dd>
+        <dt>Situação</dt><dd>${volStatusBadge(vol)}</dd>
+        <dt>Aprovação / reprovação</dt><dd>${vol.status === 'approved' ? `${esc(vol.approved_by_name || '—')} em ${fmtDateTime(vol.approved_at)}${vol.approval_note ? ' · ' + esc(vol.approval_note) : ''}` : vol.status === 'rejected' ? `${esc(vol.rejected_by_name || '—')} em ${fmtDateTime(vol.rejected_at)}${vol.rejection_note ? ' · ' + esc(vol.rejection_note) : ''}` : 'Pendente de aprovação do responsável'}${vol.legacy_input_lot_id ? '<br><small class="muted">Volume migrado do cadastro legado de insumos (input_lots) — vínculo preservado.</small>' : ''}</dd>
+        <dt>Rótulo / QR</dt><dd>${vol.prints ? `${vol.prints} via(s) · última em ${fmtDateTime(vol.last_printed_at)} por ${esc(vol.last_printed_by_name || userName(vol.last_printed_by) || '—')}` : 'Ainda não impresso'} · token <span class="mono">${esc(vol.qr_token || '—')}</span></dd>
+        ${receipt.notes ? `<dt>Observações do recebimento</dt><dd>${esc(receipt.notes)}</dd>` : ''}
+      </dl></div>
+    </div>
+    <h3 class="section-title">Rastreabilidade — produto final que consumiu este volume <small>(recall por volume / lote / fornecedor)</small></h3>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Lote do produto final</th><th>Produto</th><th>OP</th><th>Quantidade consumida</th><th>Consumido em</th><th>Situação do lote</th></tr></thead><tbody>${batches.length ? batches.map((b) => { const inp = (b.inputs || []).find((i) => i.volume_id === vol.id || (!i.volume_id && vol.legacy_input_lot_id && i.input_lot_id === vol.legacy_input_lot_id)) || {}; return `<tr><td><a href="#/producao/${b.id}" class="mono"><b>${esc(b.batch_code)}</b></a></td><td>${esc(b.product_name || '—')}</td><td>${esc(b.erp_op_number || '—')}</td><td>${fmtNum(inp.qty)} ${esc(vol.unit || 'un')}</td><td>${fmtDateTime(inp.consumed_at)}</td><td>${badge(BATCH_STATUS_LABEL[b.status] || b.status, STATUS_COLOR[b.status] || 'gray')}</td></tr>`; }).join('') : `<tr><td class="empty" colspan="6">Este volume ainda não foi consumido em nenhum lote de produção.${st.key === 'quarantine' || st.key === 'rejected' ? ' O consumo está bloqueado enquanto não estiver Aprovado/Liberado.' : ''}</td></tr>`}</tbody></table></div>
+    <h3 class="section-title">Histórico do volume <small>(append-only · responsável, data/hora e observação)</small></h3>
+    ${events.length ? `<div class="timeline">${events.map((e) => `<div class="tl-item"><div><b>${esc(MF_ACT_LABEL[e.action] || e.action)}</b> <span class="badge blue">${esc(String(e.sp_at || e.at || '').replace('T', ' ').slice(0, 16))}</span> <span class="muted">por ${esc(e.by_name || '—')}</span></div>${e.note ? `<div class="small">${esc(e.note)}</div>` : ''}</div>`).join('')}</div>` : '<p class="muted">Sem eventos.</p>'}`;
+}
+function bindVolumeActions(root, vol) {
+  root.querySelectorAll('[data-vact]').forEach((btn) => (btn.onclick = async () => {
+    const a = btn.dataset.vact;
+    try {
+      if (a === 'approve') return approveVolumeUI([MaterialFlow.volumeById(vol.id)]);
+      if (a === 'reject') return rejectVolumeUI(MaterialFlow.volumeById(vol.id));
+      if (a === 'reopen') return reopenVolumeUI(MaterialFlow.volumeById(vol.id));
+      if (a === 'print') return printVolumeLabels([MaterialFlow.volumeById(vol.id)], { reprint: (+vol.prints || 0) > 0 }).then(() => route());
+      if (a === 'trace') return traceUI(vol.code);
+    } catch (e) { if (e.code !== 499) toast(e.message, 'err'); }
+  }));
+}
+Routes.volumes = { module: 'fornecedores', render: async (p, q, main) => { require('fornecedores', 'V'); const vol = MaterialFlow.volumeById(p[0]); if (!vol) throw new AppError('Volume não encontrado.'); main.innerHTML = volumeFichaHTML(vol); bindVolumeActions(main, vol); } };
+Routes.volume_detalhe = { module: 'fornecedores', render: async (p, q, main) => Routes.volumes.render(p, q, main) };
+
+/* ---------- Formulário de recebimento (gera 1 volume + QR por caixa) ---------- */
+function receiptForm(prefill = {}) {
+  require('fornecedores', 'C', 'Registrar recebimento de matéria-prima'); const s = DB.state; const sups = (s.suppliers || []).filter((x) => x.is_active !== false);
+  const mats = [...new Set([...(s.material_volumes || []).map((v) => v.material_name), ...(s.input_lots || []).map((l) => l.input_name), ...sups.map((x) => x.supplied_item)].filter(Boolean))].sort();
+  if (!sups.length) { toast('Cadastre um fornecedor antes de registrar o recebimento.', 'warn'); return supplierForm(null); }
+  modal({ title: 'Receber matéria-prima — controle por caixas/volumes', size: 'lg',
+    body: `<div class="alert info mb12">Cada caixa/volume gera um <b>código sequencial único</b> (ex.: <span class="mono">MP-${todayISO().slice(0, 4)}-0001-01</span>, <span class="mono">-02</span>, <span class="mono">-03</span>) e um <b>QR próprio</b>, mesmo compartilhando o lote do fornecedor. Todos nascem <b>Aguardando aprovação</b> — o consumo em produção fica bloqueado até a aprovação individual ou em lote.</div>
+      <div class="form-grid">
+        ${field('Fornecedor *', `<select name="supplier_id"><option value="">Selecione…</option>${sups.map((x) => `<option value="${x.id}" ${prefill.supplier_id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
+        ${field('Matéria-prima / produto *', `<input type="text" name="material_name" list="mf-materials" value="${escAttr(prefill.material_name || '')}" placeholder="Ex.: Malha de poliamida com elastano" autocomplete="off"><datalist id="mf-materials">${mats.map((m) => `<option value="${escAttr(m)}"></option>`).join('')}</datalist>`)}
+        ${field('Lote do fornecedor *', inp('supplier_lot', `placeholder="Ex.: MP-2026/1180"`))}
+        ${field('Nota fiscal (NF)', inp('nf_number', `placeholder="Ex.: 001234"`))}
+        ${field('Data de fabricação', `<input type="date" name="manufacture_date">`)}
+        ${field('Validade *', `<input type="date" name="expiry_date">`)}
+        ${field('Data de recebimento *', `<input type="date" name="received_at" value="${todayISO()}">`)}
+        ${field('Nº de caixas / volumes *', `<input type="number" name="volumes_count" min="1" max="200" step="1" value="1">`)}
+        ${field('Quantidade por volume *', `<input type="number" name="qty_per_volume" min="0.001" step="0.001" placeholder="Ex.: 40">`)}
+        ${field('Unidade', `<select name="unit">${['un', 'kg', 'g', 'm', 'rolo', 'caixa', 'par'].map((u) => `<option>${u}</option>`).join('')}</select>`)}
+      </div>
+      <div id="mf-preview" class="mf-preview mt12"></div>
+      <label class="fld mt12">Observações do recebimento<input type="text" name="notes" placeholder="Ex.: conferido lacre e certificado do fornecedor"></label>`,
+    foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn primary" data-a="ok">Gerar volumes, códigos e QRs</button>`,
+    onMount: (b, close) => {
+      const get = (n) => b.querySelector(`[name=${n}]`).value.trim();
+      const preview = () => { const n = Math.min(200, Math.max(0, Math.round(+get('volumes_count') || 0))); const q = +get('qty_per_volume') || 0; const y = (get('received_at') || todayISO()).slice(0, 4); const p = b.querySelector('#mf-preview'); if (!p) return; if (!n) { p.innerHTML = ''; return; } const codes = Array.from({ length: Math.min(n, 6) }, (_, i) => `MP-${y}-(próximo)-${pad2(i + 1)}`); p.innerHTML = `<div class="alert ok"><b>${n} volume(s)</b> serão criados, cada um com código e QR exclusivos${q ? ` · ${fmtNum(n * q)} ${esc(get('unit') || 'un')} no total` : ''}.<br><span class="mono">${esc(codes.join(' · '))}${n > 6 ? ' · …' : ''}</span></div>`; };
+      b.querySelectorAll('[name=volumes_count],[name=qty_per_volume],[name=received_at],[name=unit]').forEach((el) => el.addEventListener('input', preview)); preview();
+      b.parentElement.querySelector('[data-a=c]').onclick = close;
+      b.parentElement.querySelector('[data-a=ok]').onclick = async () => {
+        try {
+          const res = await MaterialFlow.createReceipt({ supplier_id: get('supplier_id'), material_name: get('material_name'), supplier_lot: get('supplier_lot'), nf_number: get('nf_number'), manufacture_date: get('manufacture_date'), expiry_date: get('expiry_date'), received_at: get('received_at'), volumes_count: +get('volumes_count'), qty_per_volume: +get('qty_per_volume'), unit: get('unit'), notes: get('notes') });
+          close(); toast(`Recebimento ${res.receipt.code} criado: ${res.volumes.length} volume(s) em quarentena.`, 'ok', 6000); route(); receiptResultUI(res);
+        } catch (e) { toast(e.message, 'err'); }
+      };
+    } });
+}
+function receiptResultUI(res) {
+  modal({ title: `Recebimento ${res.receipt.code} — volumes gerados`, size: 'lg',
+    body: `<div class="alert warn mb12">⏳ Os ${res.volumes.length} volume(s) abaixo estão <b>Aguardando aprovação</b>. Imprima os rótulos e aprove individualmente ou em lote (RT/Diretoria) para liberar o consumo.</div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Volume</th><th>QR (token)</th><th>Status</th></tr></thead><tbody>${res.volumes.map((v) => `<tr><td><a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a></td><td class="mono">${esc(v.qr_token)}</td><td>${volStatusBadge(v)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint mt8">${esc(res.receipt.material_name)} · lote do fornecedor ${esc(res.receipt.supplier_lot)} · ${esc(res.receipt.supplier_name)} · validade ${fmtDate(res.receipt.expiry_date)}</p>`,
+    foot: `${can('fornecedores', 'R') ? '<button class="btn primary" data-a="print">🖨 Imprimir rótulos dos volumes</button>' : ''}<button class="btn" data-a="c">Fechar</button>`,
+    onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; const pr = b.parentElement.querySelector('[data-a=print]'); if (pr) pr.onclick = async () => { try { await printVolumeLabels(res.volumes); close(); route(); } catch (e) { toast(e.message, 'err'); } }; } });
+}
+
+/* ---------- Aba "Volumes e aprovação" ---------- */
+function renderVolumesTab(host, q) {
+  const s = DB.state; const canA = can('fornecedores', 'A'); const canR = can('fornecedores', 'R'); const canC = can('fornecedores', 'C');
+  const st = MaterialFlow.stats(); const sups = (s.suppliers || []).filter((x) => (s.material_volumes || []).some((v) => v.supplier_id === x.id));
+  const sel = new Set(); const qs = String(q.q || '').trim().toLowerCase();
+  host.innerHTML = `<div class="mf-stats">
+      <div class="card tight stat warn" data-fstatus="quarantine"><span class="lbl">Aguardando aprovação</span><span class="val">${st.quarantine}</span><span class="sub">consumo bloqueado</span></div>
+      <div class="card tight stat ok" data-fstatus="approved"><span class="lbl">Aprovados / liberados</span><span class="val">${st.approved}</span><span class="sub">disponíveis p/ produção</span></div>
+      <div class="card tight stat late" data-fstatus="rejected"><span class="lbl">Reprovados / bloqueados</span><span class="val">${st.rejected}</span><span class="sub">com NC automática</span></div>
+      <div class="card tight stat info" data-fstatus="consumed"><span class="lbl">Consumidos / vencidos</span><span class="val">${st.consumed + st.expired}</span><span class="sub">${st.consumed} consumido(s) · ${st.expired} vencido(s)</span></div>
+    </div>
+    <div class="card tight mb8 mf-filters">
+      <label class="fld">Buscar (código, material, lote, fornecedor, QR)<input type="text" id="vf-q" value="${escAttr(q.q || '')}" placeholder="Ex.: MP-2026-0001-02, lote MP-2026/1180, malha…"></label>
+      <label class="fld">Situação<select id="vf-status"><option value="">Todas</option>${Object.keys(MaterialFlow.STATUS).map((k) => `<option value="${k}" ${(q.status || '') === k ? 'selected' : ''}>${esc(MaterialFlow.STATUS[k].label)}</option>`).join('')}</select></label>
+      <label class="fld">Fornecedor<select id="vf-sup"><option value="">Todos</option>${sups.map((x) => `<option value="${x.id}" ${q.sup === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="fld">Matéria-prima<select id="vf-mat"><option value="">Todas</option>${[...new Set((s.material_volumes || []).map((v) => v.material_name))].sort().map((m) => `<option value="${escAttr(m)}" ${q.mat === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+      <label class="fld">Recebimento<select id="vf-rec"><option value="">Todos</option>${(s.material_receipts || []).slice().sort((a, b) => b.code.localeCompare(a.code)).map((r) => `<option value="${r.id}" ${q.rec === r.id ? 'selected' : ''}>${esc(r.code)} · ${esc(r.material_name)}</option>`).join('')}</select></label>
+    </div>
+    <div class="row mb8 mf-bulk"><label class="chk"><input type="checkbox" id="vf-selall"> Selecionar todos em “Aguardando aprovação” (filtro atual)</label><span class="hint grow" id="vf-selinfo"></span></div>
+    <div id="vlist"></div>
+    <p class="hint mt8">Fluxo: <b>Recebido/Em quarentena</b> → <b>Aguardando aprovação</b> → <b>Aprovado/Liberado</b> (consumo permitido em Produção/DHR) ou <b>Reprovado/Bloqueado</b> (NC automática). A aprovação em lote registra cada volume individualmente com responsável, data/hora e observação.</p>`;
+  const hostList = host.querySelector('#vlist');
+  const cols = [
+    { key: 'sel', label: '☐', render: (v) => `<input type="checkbox" data-vsel="${v.id}" ${v.status === 'quarantine' ? '' : 'disabled'} ${sel.has(v.id) ? 'checked' : ''} aria-label="Selecionar ${escAttr(v.code)}">`, csvVal: () => '' },
+    { key: 'code', label: 'Volume / QR', render: (v) => `<a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a><br><small class="muted">${esc(v.receipt_code || '')}${v.prints ? ' · ' + v.prints + 'ª via' : ''}</small>`, csvVal: (v) => v.code },
+    { key: 'material_name', label: 'Matéria-prima', render: (v) => esc(v.material_name) },
+    { key: 'supplier', label: 'Fornecedor / lote do fornecedor', render: (v) => `${esc(v.supplier_name || '—')}<br><small class="muted mono">Lote ${esc(v.supplier_lot || '—')}${v.nf_number ? ' · NF ' + esc(v.nf_number) : ''}</small>`, csvVal: (v) => `${v.supplier_name || ''} ${v.supplier_lot || ''}` },
+    { key: 'expiry_date', label: 'Validade', render: (v) => { const d = v.expiry_date ? daysBetween(todayISO(), v.expiry_date) : null; return `${fmtDate(v.expiry_date)}${d != null ? ' ' + badge(d < 0 ? 'vencido' : d + 'd', d < 0 ? 'red' : d <= 15 ? 'amber' : 'green') : ''}`; }, csvVal: (v) => v.expiry_date || '' },
+    { key: 'qty', label: 'Disponível / total', num: false, render: (v) => volQtyText(v), csvVal: (v) => `${MaterialFlow.availableQty(v)}/${v.qty}` },
+    { key: 'status', label: 'Situação', render: (v) => volStatusBadge(v) + (v.approved_by_name && v.status === 'approved' ? `<br><small class="muted">${esc(v.approved_by_name)} · ${esc(String(v.approved_at || '').slice(0, 10).split('-').reverse().join('/'))}</small>` : ''), csvVal: (v) => MaterialFlow.statusOf(v).label },
+    { key: 'acoes', label: 'Ações', render: (v) => `<div class="row gap4">${v.status === 'quarantine' && canA ? `<button class="btn xs primary" data-vrow="approve" data-id="${v.id}">Aprovar</button><button class="btn xs danger" data-vrow="reject" data-id="${v.id}">Reprovar</button>` : ''}${canR ? `<button class="btn xs" data-vrow="print" data-id="${v.id}">${v.prints ? 'Reimprimir' : 'Imprimir'}</button>` : ''}<a class="btn xs" href="#/volumes/${v.id}">Ficha</a></div>`, csvVal: () => '' }
+  ];
+  const tools = `${canC ? '<button class="btn sm primary" data-vact="new">＋ Receber matéria-prima</button>' : ''}${canA ? '<button class="btn sm" data-vact="approve-sel" disabled>Aprovar selecionados</button>' : ''}${canR ? '<button class="btn sm" data-vact="print-sel" disabled>Imprimir rótulos</button>' : ''}`;
+  const dt = new DataTable(hostList, { columns: cols, rows: [], pageSize: 20, search: false, toggle: true, csv: can('fornecedores', 'R'), tools, empty: 'Nenhum volume encontrado para os filtros. Use “＋ Receber matéria-prima” para gerar volumes com código e QR únicos.' });
+  const getFilters = () => ({ q: host.querySelector('#vf-q').value.trim(), status: host.querySelector('#vf-status').value, sup: host.querySelector('#vf-sup').value, mat: host.querySelector('#vf-mat').value, rec: host.querySelector('#vf-rec').value });
+  const syncUrl = (f) => { const p = new URLSearchParams(); if (f.q) p.set('q', f.q); if (f.status) p.set('status', f.status); if (f.sup) p.set('sup', f.sup); if (f.mat) p.set('mat', f.mat); if (f.rec) p.set('rec', f.rec); try { history.replaceState(null, '', '#/fornecedores?tab=volumes' + (p.toString() ? '&' + p.toString() : '')); } catch (e) { /* ambientes sem history */ } };
+  const filtered = () => { const f = getFilters(); return (s.material_volumes || []).filter((v) => { if (f.status && MaterialFlow.statusOf(v).key !== f.status) return false; if (f.sup && v.supplier_id !== f.sup) return false; if (f.mat && v.material_name !== f.mat) return false; if (f.rec && v.receipt_id !== f.rec) return false; if (f.q) { const hay = `${v.code} ${v.qr_token} ${v.material_name} ${v.supplier_name} ${v.supplier_lot} ${v.receipt_code} ${v.nf_number}`.toLowerCase(); if (!f.q.toLowerCase().split(/\s+/).every((t) => hay.includes(t))) return false; } return true; }).sort((a, b) => (a.status === 'quarantine' ? 0 : 1) - (b.status === 'quarantine' ? 0 : 1) || String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(a.code).localeCompare(String(b.code))); };
+  const updateBulk = () => { const n = sel.size; const info = host.querySelector('#vf-selinfo'); if (info) info.textContent = n ? `${n} volume(s) selecionado(s)` : 'Marque volumes em “Aguardando aprovação”.'; const ap = hostList.querySelector('[data-vact=approve-sel]'); if (ap) { ap.disabled = n === 0; ap.textContent = n ? `Aprovar selecionados (${n})` : 'Aprovar selecionados'; } const pr = hostList.querySelector('[data-vact=print-sel]'); if (pr) { pr.disabled = n === 0; pr.textContent = n ? `Imprimir rótulos (${n})` : 'Imprimir rótulos'; } const all = host.querySelector('#vf-selall'); if (all) { const qs2 = filtered().filter((v) => v.status === 'quarantine'); all.checked = qs2.length > 0 && qs2.every((v) => sel.has(v.id)); } };
+  const refresh = () => { dt.update(filtered()); updateBulk(); };
+  const applyFilters = () => { syncUrl(getFilters()); sel.clear(); refresh(); };
+  ['#vf-status', '#vf-sup', '#vf-mat', '#vf-rec'].forEach((selx) => (host.querySelector(selx).onchange = applyFilters));
+  host.querySelector('#vf-q').addEventListener('input', debounce(applyFilters, 200));
+  host.querySelector('#vf-selall').onchange = (e) => { const rows = filtered().filter((v) => v.status === 'quarantine'); rows.forEach((v) => (e.target.checked ? sel.add(v.id) : sel.delete(v.id))); refresh(); };
+  host.querySelectorAll('[data-fstatus]').forEach((card) => (card.onclick = () => { host.querySelector('#vf-status').value = card.dataset.fstatus === 'consumed' ? 'consumed' : card.dataset.fstatus; applyFilters(); hostList.scrollIntoView({ block: 'start', behavior: 'smooth' }); }));
+  hostList.addEventListener('change', (e) => { const cb = e.target.closest('[data-vsel]'); if (!cb || cb.disabled) return; if (cb.checked) sel.add(cb.dataset.vsel); else sel.delete(cb.dataset.vsel); updateBulk(); });
+  hostList.addEventListener('click', async (e) => {
+    const rowBtn = e.target.closest('[data-vrow]'); if (rowBtn) { e.preventDefault(); const v = MaterialFlow.volumeById(rowBtn.dataset.id); if (!v) return; try { if (rowBtn.dataset.vrow === 'approve') approveVolumeUI([v]); else if (rowBtn.dataset.vrow === 'reject') rejectVolumeUI(v); else if (rowBtn.dataset.vrow === 'print') { await printVolumeLabels([v], { reprint: (+v.prints || 0) > 0 }); } } catch (err) { if (err.code !== 499) toast(err.message, 'err'); } return; }
+    const act = e.target.closest('[data-vact]'); if (!act) return; const a = act.dataset.vact;
+    try { if (a === 'new') receiptForm({ material_name: getFilters().mat || '' }); else if (a === 'approve-sel') { const vols = [...sel].map((id) => MaterialFlow.volumeById(id)).filter((v) => v && v.status === 'quarantine'); if (!vols.length) { toast('Nenhum volume em “Aguardando aprovação” na seleção.', 'warn'); return; } approveVolumeUI(vols); } else if (a === 'print-sel') { const vols = [...sel].map((id) => MaterialFlow.volumeById(id)).filter(Boolean); if (!vols.length) { toast('Selecione volumes para imprimir.', 'warn'); return; } await printVolumeLabels(vols); refresh(); } } catch (err) { if (err.code !== 499) toast(err.message, 'err'); }
+  });
+  refresh();
+}
+
+/* ---------- Aba "Recebimentos" ---------- */
+function renderRecebimentosTab(host, q) {
+  const s = DB.state; const canC = can('fornecedores', 'C'); const canR = can('fornecedores', 'R');
+  const recs = (s.material_receipts || []).slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || String(b.code).localeCompare(String(a.code)));
+  host.innerHTML = `<div class="row mb8"><span class="hint grow">Cada recebimento gera um registro por caixa/volume, com código e QR exclusivos. Clique em um recebimento para ver/aprovar seus volumes.</span>${canC ? '<button class="btn primary sm" id="r-new">＋ Receber matéria-prima</button>' : ''}</div>
+    ${recs.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Recebimento</th><th>Data</th><th>Fornecedor</th><th>Matéria-prima</th><th>Lote do fornecedor</th><th>NF</th><th>Volumes e situação</th><th>Ações</th></tr></thead><tbody>${recs.map((r) => { const c = MaterialFlow.receiptSummary(r.id); const vols = MaterialFlow.volumesOfReceipt(r.id); return `<tr data-rec="${r.id}"><td><b class="mono">${esc(r.code)}</b>${r.migrated ? '<br><small class="muted">migrado do legado</small>' : ''}</td><td>${fmtDate(r.received_at)}</td><td>${r.supplier_id ? `<a href="#/fornecedores/${r.supplier_id}">${esc(r.supplier_name)}</a>` : esc(r.supplier_name || '—')}</td><td>${esc(r.material_name)}</td><td class="mono">${esc(r.supplier_lot || '—')}</td><td>${esc(r.nf_number || '—')}</td><td><b>${c.total}</b> volume(s)${c.quarantine ? ' ' + badge(c.quarantine + ' aguardando', 'amber') : ''}${c.approved ? ' ' + badge(c.approved + ' liberado(s)', 'green') : ''}${c.rejected ? ' ' + badge(c.rejected + ' reprovado(s)', 'red') : ''}${c.consumed ? ' ' + badge(c.consumed + ' consumido(s)', 'blue') : ''}${c.expired ? ' ' + badge(c.expired + ' vencido(s)', 'red') : ''}<br><small class="muted">${fmtNum(r.qty_per_volume)} ${esc(r.unit || 'un')} por volume · validade ${fmtDate(r.expiry_date)}</small></td><td><div class="row gap4"><a class="btn xs" href="#/fornecedores?tab=volumes&amp;rec=${encodeURIComponent(r.id)}">Ver volumes</a>${vols.length === 1 ? `<a class="btn xs" href="#/volumes/${vols[0].id}">Ficha</a>` : ''}${canR ? `<button class="btn xs" data-print-rec="${r.id}">${vols.some((v) => v.prints) ? 'Reimprimir' : 'Imprimir'} rótulos</button>` : ''}${r.quarantine ? '' : ''}</div></td></tr>`; }).join('')}</tbody></table></div>` : emptyState('📦', 'Nenhum recebimento registrado. Registre a entrada da matéria-prima informando o número de caixas/volumes — cada uma recebe código e QR próprios.', canC ? '<button class="btn primary" id="r-new2">＋ Receber matéria-prima</button>' : '')}`;
+  const open = () => receiptForm();
+  const nw = host.querySelector('#r-new'); if (nw) nw.onclick = open; const nw2 = host.querySelector('#r-new2'); if (nw2) nw2.onclick = open;
+  host.querySelectorAll('[data-print-rec]').forEach((b) => (b.onclick = async (e) => { e.stopPropagation(); try { await printVolumeLabels(MaterialFlow.volumesOfReceipt(b.dataset.printRec), { reprint: true }); renderRecebimentosTab(host, q); } catch (err) { toast(err.message, 'err'); } }));
+  host.querySelectorAll('tr[data-rec]').forEach((tr) => (tr.onclick = (e) => { if (e.target.closest('button,a,input,select')) return; const r = MaterialFlow.receiptById(tr.dataset.rec); if (r) receiptDetailUI(r); }));
+}
+function receiptDetailUI(receipt) {
+  const vols = MaterialFlow.volumesOfReceipt(receipt.id);
+  modal({ title: `Recebimento ${receipt.code} — ${receipt.material_name}`, size: 'lg', body: `<p class="hint">${esc(receipt.supplier_name)} · lote do fornecedor <b class="mono">${esc(receipt.supplier_lot)}</b> · NF ${esc(receipt.nf_number || '—')} · recebido em ${fmtDate(receipt.received_at)} · validade ${fmtDate(receipt.expiry_date)}${receipt.notes ? ' · ' + esc(receipt.notes) : ''}</p><div class="tbl-wrap mt8"><table class="tbl"><thead><tr><th>Volume</th><th>QR (token)</th><th>Disponível / total</th><th>Situação</th><th>Ações</th></tr></thead><tbody>${vols.map((v) => `<tr><td><a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a></td><td class="mono">${esc(v.qr_token)}</td><td>${volQtyText(v)}</td><td>${volStatusBadge(v)}</td><td><div class="row gap4"><a class="btn xs" href="#/volumes/${v.id}">Ficha</a>${v.status === 'quarantine' && can('fornecedores', 'A') ? `<button class="btn xs primary" data-rap="${v.id}">Aprovar</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`, foot: `${can('fornecedores', 'R') ? '<button class="btn" data-a="print">🖨 Imprimir rótulos de todos</button>' : ''}<button class="btn" data-a="c">Fechar</button>`, onMount: (b, close) => { b.parentElement.querySelector('[data-a=c]').onclick = close; const pr = b.parentElement.querySelector('[data-a=print]'); if (pr) pr.onclick = async () => { try { await printVolumeLabels(vols, { reprint: true }); close(); route(); } catch (e) { toast(e.message, 'err'); } }; b.querySelectorAll('[data-rap]').forEach((x) => (x.onclick = () => { close(); approveVolumeUI([MaterialFlow.volumeById(x.dataset.rap)]); })); } });
+}
+
+/* ---------- Aba "Produtos e matérias-primas" ---------- */
+function renderMateriaisTab(host) {
+  const s = DB.state; const canC = can('fornecedores', 'C'); const vols = s.material_volumes || [];
+  const mats = {}; vols.forEach((v) => { const k = (v.material_name || '—').trim(); mats[k] = mats[k] || { name: k, suppliers: new Set(), lots: new Set(), total: 0, quarantine: 0, approved: 0, rejected: 0, consumed: 0, expired: 0 }; const m = mats[k]; m.total++; m.suppliers.add(v.supplier_name || '—'); m.lots.add(v.supplier_lot || '—'); const st = MaterialFlow.statusOf(v).key; if (m[st] != null) m[st]++; });
+  const matRows = Object.values(mats).sort((a, b) => a.name.localeCompare(b.name));
+  const prods = {}; (s.production_batches || []).forEach((b) => { const k = (b.product_name || '—').trim(); prods[k] = prods[k] || { name: k, batches: 0, released: 0, releasedInputs: 0, materials: new Set(), lots: new Set() }; const p = prods[k]; p.batches++; if (b.status === 'released') p.released++; (b.inputs || []).forEach((i) => { p.releasedInputs++; const v = i.volume_id ? vols.find((x) => x.id === i.volume_id) : null; if (i.material_name || (v && v.material_name)) p.materials.add(i.material_name || v.material_name); if (i.supplier_lot || (v && v.supplier_lot)) p.lots.add(i.supplier_lot || v.supplier_lot); }); });
+  const prodRows = Object.values(prods).sort((a, b) => a.name.localeCompare(b.name));
+  host.innerHTML = `<h3 class="section-title">Matérias-primas recebidas <small>(produtos de entrada controlados por volumes/lotes)</small></h3>
+    ${matRows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Matéria-prima</th><th>Fornecedor(es)</th><th>Lotes do fornecedor</th><th>Volumes</th><th>Situação dos volumes</th><th>Ações</th></tr></thead><tbody>${matRows.map((m) => `<tr><td><b>${esc(m.name)}</b></td><td>${[...m.suppliers].map(esc).join(', ')}</td><td class="mono">${[...m.lots].slice(0, 6).map(esc).join(', ')}${m.lots.size > 6 ? ' +' + (m.lots.size - 6) : ''}</td><td><b>${m.total}</b></td><td>${m.quarantine ? badge(m.quarantine + ' aguardando', 'amber') + ' ' : ''}${m.approved ? badge(m.approved + ' liberado(s)', 'green') + ' ' : ''}${m.rejected ? badge(m.rejected + ' reprovado(s)', 'red') + ' ' : ''}${m.consumed ? badge(m.consumed + ' consumido(s)', 'blue') + ' ' : ''}${m.expired ? badge(m.expired + ' vencido(s)', 'red') : ''}${!m.quarantine && !m.approved && !m.rejected && !m.consumed && !m.expired ? '—' : ''}</td><td><div class="row gap4"><a class="btn xs" href="#/fornecedores?tab=volumes&amp;mat=${encodeURIComponent(m.name)}">Ver volumes / lotes</a>${canC ? `<button class="btn xs primary" data-mat-recv="${escAttr(m.name)}">＋ Receber</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>` : emptyState('🧵', 'Nenhuma matéria-prima recebida ainda. Registre um recebimento para criar os volumes com QR e acompanhar lotes e fornecedores.', canC ? '<button class="btn primary" id="mat-new">＋ Receber matéria-prima</button>' : '')}
+    <h3 class="section-title">Produtos finais e matérias-primas utilizadas <small>(rastreabilidade para recall)</small></h3>
+    ${prodRows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Produto final</th><th>Lotes de produção</th><th>Liberados p/ venda</th><th>Matérias-primas usadas</th><th>Lotes de fornecedor usados</th><th>Ações</th></tr></thead><tbody>${prodRows.map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${p.batches}</td><td>${p.released}</td><td>${p.materials.size ? [...p.materials].map(esc).join(', ') : '—'}</td><td class="mono">${p.lots.size ? [...p.lots].map(esc).join(', ') : '—'}</td><td><div class="row gap4"><a class="btn xs" href="#/producao">Ver lotes (DHR)</a><button class="btn xs" data-trace-prod="${escAttr(p.name)}">🔎 Rastrear</button></div></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nenhum lote de produção cadastrado. Ao vincular volumes aprovados aos lotes em Produção/DHR, o vínculo produto final ↔ matéria-prima aparece aqui e na ficha de cada volume.</p>'}
+    <p class="hint mt8">A consulta bidirecional também está disponível em <b>Produção (DHR) › Rastreabilidade</b> ou pelo botão 🔎 no topo da tela.</p>`;
+  const nw = host.querySelector('#mat-new'); if (nw) nw.onclick = () => receiptForm();
+  host.querySelectorAll('[data-mat-recv]').forEach((b) => (b.onclick = () => receiptForm({ material_name: b.dataset.matRecv })));
+  host.querySelectorAll('[data-trace-prod]').forEach((b) => (b.onclick = () => traceUI(b.dataset.traceProd)));
+}
+
+/* ---------- Consulta de rastreabilidade bidirecional ---------- */
+function traceResultHTML(res) {
+  if (!res || !res.query) return '<p class="hint">Digite o código/QR do produto final (lote de produção ou OP) ou o código/QR/lote do volume de matéria-prima.</p>';
+  if (!res.batches.length && !res.volumes.length) return `<div class="alert warn">Nenhum registro encontrado para <b>${esc(res.query)}</b>. Verifique o código do lote do produto final, o código do volume (ex.: MP-2026-0001-01), o token do QR ou o lote do fornecedor.</div>`;
+  const stB = (b) => badge(BATCH_STATUS_LABEL[b.status] || b.status, STATUS_COLOR[b.status] || 'gray');
+  const volRows = res.volumes.map((v) => `<tr><td><a href="#/volumes/${v.id}" class="mono"><b>${esc(v.code)}</b></a><br><small class="muted">${esc(v.receipt_code || '')}</small></td><td>${esc(v.material_name)}</td><td class="mono">${esc(v.supplier_lot || '—')}</td><td>${esc(v.supplier_name || '—')}</td><td>${fmtDate(v.expiry_date)}</td><td>${volStatusBadge(v)}</td><td><a class="btn xs" href="#/volumes/${v.id}">Ficha</a></td></tr>`).join('');
+  const batchRows = res.batches.map((b) => `<tr><td><a href="#/producao/${b.id}" class="mono"><b>${esc(b.batch_code)}</b></a></td><td>${esc(b.product_name || '—')}</td><td>${esc(b.erp_op_number || '—')}</td><td>${fmtDate(b.finished_at || b.started_at)}</td><td>${stB(b)}</td></tr>`).join('');
+  const linkRows = res.links.map((l) => `<tr><td><a href="#/producao/${l.batch_id}" class="mono"><b>${esc(l.batch_code)}</b></a><br><small class="muted">${esc(l.product_name || '')}</small></td><td>${l.volume_id ? `<a href="#/volumes/${l.volume_id}" class="mono"><b>${esc(l.volume_code)}</b></a>` : `<span class="mono">${esc(l.volume_code)}</span>`}</td><td class="mono">${esc(l.supplier_lot || '—')}</td><td>${esc(l.supplier_name || '—')}</td><td>${fmtNum(l.qty)}</td><td>${fmtDateTime(l.consumed_at)}</td></tr>`).join('');
+  return `<div class="row mb8">${badge(res.kind === 'batch' ? 'Consulta por produto final' : res.kind === 'volume' ? 'Consulta por volume/QR' : 'Consulta por lote/fornecedor', 'teal')}<span class="hint">${res.kind === 'batch' ? 'Produto final → matérias-primas, volumes, lotes e fornecedores usados.' : 'Matéria-prima / volume → produtos finais em que foi usado (recall).'}</span></div>
+    <h4>Matérias-primas / volumes envolvidos (${res.volumes.length})</h4>
+    ${res.volumes.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Volume</th><th>Matéria-prima</th><th>Lote do fornecedor</th><th>Fornecedor</th><th>Validade</th><th>Situação</th><th></th></tr></thead><tbody>${volRows}</tbody></table></div>` : '<p class="muted">Nenhum volume de matéria-prima vinculado (lote legado sem volume migrado ou lote sem insumos).</p>'}
+    <h4 class="mt12">Produtos finais envolvidos (${res.batches.length})</h4>
+    ${res.batches.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Lote do produto final</th><th>Produto</th><th>OP</th><th>Data</th><th>Situação</th></tr></thead><tbody>${batchRows}</tbody></table></div>` : '<p class="muted">Nenhum lote de produção consumiu este(s) volume(s) até o momento.</p>'}
+    <h4 class="mt12">Vínculos de consumo (${res.links.length})</h4>
+    ${res.links.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Produto final</th><th>Volume consumido</th><th>Lote do fornecedor</th><th>Fornecedor</th><th>Qtde</th><th>Consumido em</th></tr></thead><tbody>${linkRows}</tbody></table></div>` : ''}`;
+}
+function traceUI(initialQuery) {
+  require('fornecedores', 'V'); const q0 = initialQuery || '';
+  modal({ title: '🔎 Rastreabilidade bidirecional — produto final ↔ matéria-prima', size: 'xl',
+    body: `<div class="row mb8"><input type="text" id="trace-q" class="grow" style="min-width:200px" placeholder="Lote do produto final (ex.: L2026/0451), OP, código/QR do volume (MP-2026-0001-01) ou lote do fornecedor" value="${escAttr(q0)}"><button class="btn primary" id="trace-go">Consultar</button></div>
+      <div class="row gap6 mb8"><span class="hint">Exemplos:</span><button class="btn xs" data-trace-ex="MP-">ver volumes…</button></div>
+      <div id="trace-out">${traceResultHTML(null)}</div>`,
+    foot: '<button class="btn" data-a="c">Fechar</button>',
+    onMount: (b, close) => {
+      const out = b.querySelector('#trace-out'); const input = b.querySelector('#trace-q'); const ex = b.querySelector('[data-trace-ex]');
+      const run = () => { const res = MaterialFlow.trace(input.value); out.innerHTML = traceResultHTML(res); };
+      b.parentElement.querySelector('[data-a=c]').onclick = close; b.querySelector('#trace-go').onclick = run; input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+      if (ex) { const v = (DB.state.material_volumes || [])[0]; if (v) { ex.textContent = v.code; ex.dataset.traceEx = v.code; } else ex.classList.add('hidden'); }
+      b.querySelectorAll('[data-trace-ex]').forEach((x) => (x.onclick = () => { if (x.dataset.traceEx) { input.value = x.dataset.traceEx; run(); } }));
+      if (q0) run();
+    } });
+}
+
 /* ===== page_nc.js ===== */
 /* ============================================================
    PÁGINA — Não Conformidades, CAPA e Controle de Mudanças
@@ -9500,7 +10417,13 @@ function changeControlForm(cc) {
   } });
 }
 Routes.nc_detalhe = { module: 'nc_capa', render: async (p, q, main) => {
-  require('nc_capa', 'V'); const s = DB.state; const nc = by(s.non_conformities, p[0]); if (!nc) throw new AppError('Não Conformidade não encontrada.'); const capa = capaOf(nc); const readOnly = !can('nc_capa', 'C'); const canApprove = can('nc_capa', 'A'); const stageIdx = NC_STAGES.findIndex(([k]) => k === nc.status);
+  require('nc_capa', 'V'); const s = DB.state; const nc = by(s.non_conformities, p[0]); if (!nc) throw new AppError('Não Conformidade não encontrada.');
+  // Compatibilidade: NCs antigas (ou criadas antes do CAPA automático) podem não ter CAPA vinculada.
+  // A ficha continua abrindo em modo leitura e o CAPA é criado sob demanda na primeira edição.
+  let capa = capaOf(nc);
+  const ensureCapa = () => { if (!capa) { capa = { id: uid(), nc_id: nc.id, code: 'CAPA-' + seq('capa'), type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() }; s.capas.push(capa); audit('create', 'capas', capa.id, null, { nc_id: nc.id, code: nc.code }, 'CAPA criada para NC sem plano vinculado'); } return capa; };
+  if (!capa) capa = { id: null, nc_id: nc.id, code: '—', type: 'corrective', status: 'open', actions: [], efficacy_due_date: null, efficacy_verified_at: null, efficacy_evidence: '', created_at: nowUTC() };
+  const readOnly = !can('nc_capa', 'C'); const canApprove = can('nc_capa', 'A'); const stageIdx = NC_STAGES.findIndex(([k]) => k === nc.status);
   const step = (i) => { const [k, l] = NC_STAGES[i]; const cls = i < stageIdx ? 'done' : i === stageIdx ? 'now' : ''; return `<span class="step ${cls}">${l}</span>`; };
   const acts = capa.actions || []; const allDone = acts.length && acts.every((a) => a.done);
   main.innerHTML = `${crumbs([{ label: 'NCs, CAPA e Mudanças', href: '#/nc-capas' }, { label: nc.code }])}
@@ -9524,8 +10447,8 @@ Routes.nc_detalhe = { module: 'nc_capa', render: async (p, q, main) => {
   main.querySelector('#act').onclick = () => openActivity('non_conformities', nc.id, nc.code);
   const sc = main.querySelector('#save-cont'); if (sc) sc.onclick = async () => { await DB.tx(() => { nc.containment = main.querySelector('[name=containment]').value.trim(); if (nc.status === 'open' && nc.containment) nc.status = 'contained'; audit('update', 'non_conformities', nc.id, null, { containment: nc.containment }, 'Contenção registrada'); }); toast('Contenção salva.', 'ok'); route(); };
   const sr = main.querySelector('#save-root'); if (sr) sr.onclick = async () => { const root = main.querySelector('[name=root]').value.trim(); if (root.length < 5) { toast('Descreva a causa raiz.', 'warn'); return; } await DB.tx(() => { nc.root_cause = root; nc.root_cause_method = main.querySelector('[name=method]').value; if (['open', 'contained'].includes(nc.status)) nc.status = 'investigating'; audit('update', 'non_conformities', nc.id, null, { root }, 'Causa raiz registrada'); }); toast('Causa raiz registrada.', 'ok'); route(); };
-  const aa = main.querySelector('#add-act'); if (aa) aa.onclick = async () => { const what = main.querySelector('#a-what').value.trim(), who = main.querySelector('#a-who').value.trim(), due = main.querySelector('#a-due').value; if (!what || !who) { toast('Informe o quê e quem.', 'warn'); return; } await DB.tx(() => { capa.actions.push({ what, who, due, done: false, done_at: null }); if (nc.status === 'investigating') nc.status = 'action'; audit('update', 'capas', capa.id, null, { action: what }, 'Ação adicionada ao plano'); }); route(); };
-  main.querySelectorAll('[data-done]').forEach((x) => (x.onclick = async () => { await DB.tx(() => { const a = capa.actions[+x.dataset.done]; a.done = true; a.done_at = nowUTC(); nc.status = 'executing'; if (capa.actions.every((z) => z.done)) { nc.status = 'verifying'; capa.status = 'verifying'; capa.efficacy_due_date = addDays(todayISO(), S().efficacy_days); notify(usersWithRole('RT', 'GQ').map((u) => u.id), 'Verificação de eficácia agendada', `${capa.code}: verificação prevista para ${fmtDate(capa.efficacy_due_date)}.`, { severity: 'warn', link: '#/nc-capas/' + nc.id }); audit('status', 'capas', capa.id, null, { efficacy_due_date: capa.efficacy_due_date }, 'Verificação de eficácia agendada automaticamente (30 dias)'); } audit('update', 'capas', capa.id, null, { done: a.what }, 'Ação do plano concluída'); }); toast(capa.actions.every((z) => z.done) ? 'Todas as ações concluídas — verificação de eficácia agendada em ' + S().efficacy_days + ' dias.' : 'Ação concluída.', 'ok'); route(); }));
+  const aa = main.querySelector('#add-act'); if (aa) aa.onclick = async () => { const what = main.querySelector('#a-what').value.trim(), who = main.querySelector('#a-who').value.trim(), due = main.querySelector('#a-due').value; if (!what || !who) { toast('Informe o quê e quem.', 'warn'); return; } await DB.tx(() => { ensureCapa().actions.push({ what, who, due, done: false, done_at: null }); if (nc.status === 'investigating') nc.status = 'action'; audit('update', 'capas', capa.id, null, { action: what }, 'Ação adicionada ao plano'); }); route(); };
+  main.querySelectorAll('[data-done]').forEach((x) => (x.onclick = async () => { await DB.tx(() => { ensureCapa(); const a = capa.actions[+x.dataset.done]; if (!a) return; a.done = true; a.done_at = nowUTC(); nc.status = 'executing'; if (capa.actions.every((z) => z.done)) { nc.status = 'verifying'; capa.status = 'verifying'; capa.efficacy_due_date = addDays(todayISO(), S().efficacy_days); notify(usersWithRole('RT', 'GQ').map((u) => u.id), 'Verificação de eficácia agendada', `${capa.code}: verificação prevista para ${fmtDate(capa.efficacy_due_date)}.`, { severity: 'warn', link: '#/nc-capas/' + nc.id }); audit('status', 'capas', capa.id, null, { efficacy_due_date: capa.efficacy_due_date }, 'Verificação de eficácia agendada automaticamente (30 dias)'); } audit('update', 'capas', capa.id, null, { done: a.what }, 'Ação do plano concluída'); }); toast(capa.actions.every((z) => z.done) ? 'Todas as ações concluídas — verificação de eficácia agendada em ' + S().efficacy_days + ' dias.' : 'Ação concluída.', 'ok'); route(); }));
   const se = main.querySelector('#save-ev'); if (se) se.onclick = async () => { await DB.tx(() => { nc.justification = (main.querySelector('#nc-just') || {}).value?.trim() || ''; nc.correction_plan = (main.querySelector('#nc-corr') || {}).value?.trim() || ''; nc.efficacy_evidence = (main.querySelector('#evidence') || {}).value?.trim() || ''; audit('update', 'non_conformities', nc.id, null, { justification: nc.justification, correction_plan: nc.correction_plan }, 'Dados de encerramento salvos'); }); toast('Dados de encerramento salvos.', 'ok'); };
   const cl = main.querySelector('#close'); if (cl) cl.onclick = async () => {
     const just = main.querySelector('#nc-just') ? main.querySelector('#nc-just').value.trim() : (nc.justification || '');
@@ -9849,7 +10772,7 @@ function renderLogin(msg) {
     <div class="hero"><div class="logo-big">M</div><h1>SGQ Moderat</h1><p>Sistema Web de Gestão da Qualidade da <b>${esc(COMPANY.name)}</b> — fabricante de malhas e vestimentas de compressão pós-cirúrgicas (produtos médicos).</p>
       <div class="row"><span class="badge teal">RDC Anvisa 665/2022</span><span class="badge teal">AFE ${esc(COMPANY.afe)}</span><span class="badge teal">ALCOA+</span><span class="badge teal">LGPD</span></div>
       <p>Ingestão inteligente de POPs e RQs por IA com revisão humana · Trilha de auditoria imutável · Assinatura eletrônica · Agenda de rotinas · Equipamentos com QR Code · Dossiê de inspeção.</p>
-      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.5.0 · ambiente: ${esc(S().env)}</small></div>
+      <small>RT: ${esc(COMPANY.rt.name)} (${esc(COMPANY.rt.registry)}) · Representante Legal: ${esc(COMPANY.legal.name)} · v2.6.0 · ambiente: ${esc(S().env)}</small></div>
     <div class="form"><h2>Entrar no workspace</h2>${storageWarn('margin:0 0 12px')}${msg ? `<div class="alert err mb12">${esc(msg)}</div>` : ''}
       <div class="col gap4"><label class="fld">E-mail institucional<input type="email" id="li-email" autocomplete="username" value="${escAttr(DB.state.users[0] ? DB.state.users[0].email : '')}"></label><label class="fld">Senha<input type="password" id="li-pw" autocomplete="current-password"></label><button class="btn primary big w100" id="li-go">Entrar</button></div>
       ${demoUsers.length ? `<div class="mt16"><b>Perfis de demonstração</b> <small class="muted">(1 clique — senha de teste "${DEMO_PASSWORD}", PIN ${DEMO_PIN})</small><div class="profile-pick mt8">${demoUsers.map((u) => `<button data-demo="${u.id}">${badge(u.role, 'teal')}<span><b>${esc(u.first_name)}</b><br><small>${esc(u.job_title || u.department)}</small></span></button>`).join('')}</div></div>` : `<p class="hint mt12">Primeiro acesso: <b>${esc(COMPANY.email)}</b> com a senha inicial <code>${DEMO_PASSWORD}</code> (altere em Configurações › Meu acesso). A senha/PIN de demonstração são padrão da instalação.</p>`}

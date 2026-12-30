@@ -23,7 +23,11 @@ src/assistant_*.js          Assistente IA do SGQ: contexto compacto, catálogo d
 src/rdc665_data.js          Seed oficial do checklist RDC 665/2022 (146 itens da auditoria de out/2023, com baseline e sugestões de plano)
 src/rdc665.js               Domínio da Conformidade RDC 665 (RDC665): seed idempotente, planos, vínculos, cobertura, avaliações, CSV/PDF
 src/page_conformidade_rdc.js  Tela "Conformidade RDC 665" + indicador/botão de cobertura RDC no detalhe do documento
+src/material_flow.js        Recebimento de matéria-prima por caixas/volumes (MaterialFlow): recibos, volumes com código/QR único, aprovação/reprovação, consumo FEFO bloqueado, estorno, rótulos e rastreabilidade bidirecional
+src/page_materiais.js       UI de volumes/QR: ficha do volume (#/volumes/:id), aprovação individual/em lote, rótulos PDF A4 (2×4 e 2×2), abas de Fornecedores (volumes, recebimentos, matérias-primas) e consulta de recall
 scripts/                    build do arquivo único + testes automatizados
+scripts/test_material_flow.mjs  Testes do fluxo de matérias-primas/volumes (16 blocos: códigos/QR, migração, aprovação, bloqueio de consumo, FEFO, estorno, rastreabilidade, rótulos)
+scripts/test_responsive.mjs Testes estáticos de responsividade global, drawer, alvos ≥44px, build e regressões (loadDemo, NC sem CAPA)
 scripts/test_rdc665.mjs     Testes da Conformidade RDC 665 (seed/baseline, planos, vínculos, permissões, avaliações, IA, exports)
 scripts/test_assistant.mjs  Testes do Assistente IA (IA simulada, sem API real)
 scripts/test_cloud.mjs      Testes unitários da nuvem (REST simulado)
@@ -86,6 +90,8 @@ node scripts/test_local.mjs        # extrator local
 node scripts/test_ingest_cancel.mjs  # exclusão lógica da fila de ingestão (RN-003/CT-013)
 node scripts/test_assistant.mjs    # Assistente IA: contexto, ações confirmadas, revisão RT, permissões e erros
 node scripts/test_rdc665.mjs       # Conformidade RDC 665: seed/baseline (146 itens), planos, vínculos, permissões, avaliações, IA, CSV/PDF
+node scripts/test_material_flow.mjs  # v2.6.0: volumes/QR, migração de input_lots, aprovação/reprovação, bloqueio de consumo, FEFO, estorno, rastreabilidade
+node scripts/test_responsive.mjs   # v2.6.0: responsividade global (CSS/UI/build), drawer, alvos ≥44px e regressões de loadDemo/NC sem CAPA
 node scripts/test_doc_code.mjs     # Código documental (POP/MAN/RQ) e normalização
 node scripts/test_cloud.mjs        # Nuvem: configuração, PATCH, provisionamento, primeiro envio, restauração
 node scripts/test_realtime.mjs     # Tempo real: WebSocket, reconexão, merge de 3 vias, corrida de PATCH, eco
@@ -383,6 +389,37 @@ atualização); a tela não edita o texto do requisito (é o texto oficial do se
 (Playwright/PostgreSQL) não foi executada nesta rodada porque o ambiente não tem Python — ver
 `tests/plano-testes.md › Limitações dos testes`.
 
+## 3.16) 📦 Recebimento de matéria-prima por caixas/volumes, QR, rastreabilidade e responsividade global (v2.6.0)
+
+Complemento da **v2.6.0** (o módulo Conformidade RDC 665 da v2.5.0 foi preservado integralmente).
+
+### 3.16.1 Fluxo de recebimento e volumes (`MaterialFlow` + tela Fornecedores › Volumes e aprovação)
+- **Receber matéria-prima** (Fornecedores › *＋ Receber matéria-prima*, ou Produção › Insumos › *＋ Receber matéria-prima*): fornecedor, matéria-prima, lote do fornecedor, NF, fabricação/validade, quantidade, data de recebimento, **nº de caixas/volumes** e quantidade por volume. A pré-visualização mostra os volumes que serão gerados antes de confirmar.
+- Cada volume vira um **registro individual** com código sequencial único (`MP-AAAA-NNNN-01`, `-02`, …) e **QR próprio** (token `MV…`, único contra volumes e equipamentos). Lotes/fornecedores diferentes sempre geram códigos/QRs diferentes; a sequência é anual (`meta.seq.mp_AAAA`) e os lotes legados migrados consomem a numeração.
+- **Status:** `Recebido / Em quarentena` → `Aguardando aprovação` → **`Aprovado / Liberado para produção`** ou **`Reprovado / Bloqueado`**. `Consumido` (parcial/total) e `Vencido` são situações derivadas; o histórico de cada volume é append-only (`material_volume_events`).
+- **Aprovação individual ou em lote** (Fornecedores › Volumes e aprovação, com checkboxes, contador “N de M marcado(s)” e observação): registra responsável, data/hora e observação; volumes vencidos são recusados com motivo (`vencido em … — não pode ser liberado`) e nada é aprovado se nenhum for elegível. A tela informa exatamente quais volumes foram aprovados e quais foram ignorados.
+- **Reprovação** exige observação (≥ 3 caracteres), bloqueia o volume, abre **NC** (`origin_type: 'Recebimento'`, severidade Alta) e registra inspeção de recebimento vinculada. Volume reprovado pode ser **reaberto** para quarentena (permanece bloqueado para consumo até nova aprovação).
+- **Bloqueio de consumo:** somente volumes `Aprovado / Liberado`, dentro da validade e com saldo podem ser vinculados em Produção/DHR. Quarentena, reprovados, vencidos, consumidos ou sem saldo aparecem em `<details>` “volume(s) bloqueado(s)” com o motivo, sem botão de vínculo. A regra também vale para chamadas diretas ao domínio (erros 409/422/400 e auditoria `consumption.blocked`).
+- **Consumo FEFO e estorno:** a lista de consumo é ordenada por validade (vence primeiro, sai primeiro), com alerta quando se escolhe validade mais distante havendo outra mais próxima. O consumo grava no lote de produção o vínculo `{volume_id, volume_code, qr_token, supplier_lot, supplier_id, supplier_name, material_name, expiry_date, qty, consumed_at, consumed_by}`; o botão *Estornar* devolve o saldo e registra `consumption_reversed`.
+- **QR e rótulos:** o QR abre a ficha do volume (`#/qr/<token>`, `#/volumes/<id>`, leitor pela câmera ou entrada manual). A ficha mostra código, QR, fornecedor, lote, validade, saldo, status, histórico e ações **Aprovar / Reprovar / Reabrir**, **Imprimir rótulo**, **Reimprimir** e **Onde foi usado**. Rótulos individuais em PDF A4 com 8 etiquetas (2×4) ou 4 etiquetas (2×2); cada impressão/reimpressão é registrada (`prints`, `last_printed_at/by`, eventos e auditoria).
+- **Leitor antigo preservado:** `#/qr/EQ…` continua abrindo a tela do equipamento; o QR público (sem login) de um volume mostra apenas o aviso para entrar com perfil autorizado.
+- **Rastreabilidade bidirecional (recall):** consulta por lote/OP/produto final, código do volume, token/URL do QR ou lote do fornecedor. Mostra matérias-primas/volumes usados no produto final e, a partir de um volume/lote de matéria-prima, todos os lotes de produto final em que foi usado — em Fornecedores › *🔎 Rastreabilidade*, na aba Produção › *Rastreabilidade / recall* e no Dossiê/PDF do DHR (que lista volume, QR, lote do fornecedor, fornecedor e validade por insumo).
+- **Compatibilidade:** `input_lots` legados são migrados uma única vez para recibo/volume `approved` (`migrated: true`, `legacy_input_lot_id`), mantendo as funções antigas (`fefoSuggestions`, `fefoCheck`, `inputLotForm`). As coleções novas (`material_receipts`, `material_volumes`, `material_volume_events`) vivem no JSON `app_state`/IndexedDB com o mesmo merge por `id` da nuvem/Realtime — sem alteração estrutural de schema.
+- **Permissões:** aprovar/reprovar/reabrir exigem `fornecedores A` (RT/Diretoria); registrar recebimento exige `fornecedores C` (RT/GQ); imprimir rótulo exige `R` (inclui auditor temporário); Líder vê e consome volumes em Produção; Operador não acessa Fornecedores.
+
+### 3.16.2 Responsividade global (360/390/414/768 px e desktop)
+- **Shell:** em ≤900 px a sidebar vira **drawer** (260 px) aberto pelo hambúrguer, com fundo escurecido clicável (`#sidebar-backdrop`), fechando por backdrop, botão ✕, clique em link ou `Esc`. Em notebooks pequenos/tablets (≤1240 px) os botões demorados da topbar dão lugar ao menu lateral; em ≤960 px o nome do workspace e a tag de ambiente saem da topbar; em ≤640 px a busca vira botão de ícone 44×44 que abre a paleta em tela cheia (também acessível por Enter/Espaço e `Ctrl+K`).
+- **Sem rolagem lateral da página:** `#app` usa `minmax(0,1fr)` (inclusive com a sidebar recolhida), `.kv` usa `minmax(120px,170px) minmax(0,1fr)` com `overflow-wrap:anywhere`; tabelas `.tbl` são envolvidas automaticamente em `.tbl-wrap` com rolagem horizontal interna (inclusive as criadas dinamicamente, via `MutationObserver`); abas rolam horizontalmente; calendário mensal rola em `.cal-wrap`; popovers e menus de coluna ficam dentro da viewport.
+- **Coluna fixa:** o sticky da primeira coluna vale apenas para `.tbl.sticky-first` (matriz de equipamentos); FMEA e demais tabelas rolam normalmente. Em larguras intermediárias a matriz não prende a coluna para não cobrir o conteúdo.
+- **Alvos de toque ≥44 px** em botões, `.btn.xs`, abas, paginador, chips, campos e ícones (≤900 px, com `!important` para vencer a especificidade das regras base); rodapé de modal com botões ≥46 px; campos com fonte 16 px (sem zoom automático no iOS); barra inferior com itens de 56 px.
+- **Matérias-primas/QR:** estatísticas 4→2→1 colunas, filtros em grade que colapsa (2 colunas → 1), lista de seleção em lote com altura máxima e rolagem, ficha do volume em 2 colunas → 1 coluna (≤760 px), caixa de QR 240/220 px, ações em largura total. Modais têm largura/altura máximas (92vh no celular), cabeçalho e rodapé fixos e corpo rolável.
+- **RDC 665:** filtros e rótulos de vínculos quebram em largura total ≤640 px e a barra de filtros passa a 2 colunas só abaixo de 1380 px (onde antes estourava em ~1024 px).
+- **Auditoria real em Chrome (harness de iframe, 30 rotas × 17 larguras = 510 medições, 320 a 1440 px):** zero overflow horizontal, zero sobreposição/estouro na topbar, zero controles abaixo de 44 px em ≤900 px, zero erros de renderização; drawer, backdrop, paleta de busca e modais (recebimento, rastreabilidade, vínculo de insumo, inspeção, fornecedor) verificados em 360/390/768/1280 px. As evidências e limitações estão em `tests/plano-testes.md`.
+
+### 3.16.3 Correções de regressão encontradas na auditoria
+- **Carga de demonstração (`loadDemo`):** falhava sempre em `POP-010` com “Este envio já foi ativado.” porque `ingest` marcava `job.status='approved'` antes de `activateJob()`. A atribuição prematura foi removida; a demo volta a carregar 7 usuários, 5 documentos, 5 uploads/40 itens, 19 registros, 2 lotes, 3 fornecedores, 3 volumes legados, 146 requisitos RDC, 8 ações, 7 KPIs, 10 equipamentos, 45 logs de manutenção e a NC-001/2026 com CAPA.
+- **NC sem CAPA (`Routes.nc_detalhe`):** abrir uma NC sem plano vinculado quebrava com `Cannot read properties of undefined (reading 'actions')`. Agora a tela abre em modo somente-leitura e cria a CAPA (`CAPA-…`) sob demanda ao adicionar a primeira ação ou concluir uma ação; a demo passou a criar a CAPA da NC-001/2026.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -483,6 +520,12 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
 - Na rodada v2.5.0 (Conformidade RDC 665) a suíte Node foi executada integralmente, mas os testes
   Python (Playwright/PostgreSQL) não rodaram neste ambiente (sem Python); os fluxos novos de UI foram
   verificados com jsdom sobre o build e o snapshot real da nuvem.
+- Na rodada v2.6.0 (volumes/QR/rastreabilidade + responsividade global) a suíte Node inteira foi
+  executada (10 arquivos, todos verdes), o fluxo de volumes foi coberto por teste de domínio (16 blocos)
+  e por smoke jsdom sobre o build, e a responsividade foi auditada em Chrome real com harness de iframe
+  em 17 larguras (320–1440 px). Os testes Python (Playwright/PostgreSQL) seguem sem execução neste
+  ambiente; o leitor de QR pela câmera depende de permissão do navegador e não foi exercitado sem
+  câmera física (o parsing de token/URL/payload offline foi testado no domínio).
 
 Todas as suposições e como mudar cada uma: [`ASSUMPTIONS.md`](ASSUMPTIONS.md).
 Evidências de aceite: [`tests/plano-testes.md`](tests/plano-testes.md).

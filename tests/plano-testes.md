@@ -109,6 +109,12 @@ python3 scripts/test_supabase.py
 
 # 9) Tempo real + merge de 3 vias (Node, WebSocket/REST simulados, sem rede)
 node scripts/test_realtime.mjs
+
+# 10) v2.6.0 — Recebimento de matéria-prima por volumes/QR, aprovação, FEFO, estorno e rastreabilidade (Node, 16 blocos)
+node scripts/test_material_flow.mjs
+
+# 11) v2.6.0 — Responsividade global (CSS/UI/build), drawer, alvos ≥44px, regressões loadDemo/NC sem CAPA (Node, estático)
+node scripts/test_responsive.mjs
 ```
 
 ## CT-001 — Upload de POP .docx (POP-010) → rascunho com confiança e âncoras; nada ativa sem o RT
@@ -327,7 +333,97 @@ real: menu "✅ Conformidade RDC 665", `#/conformidade-rdc?tab=checklist&doc=POP
 `?item=22` → modal, chip POP-004 → `#/documentos/<id>` com o botão de cobertura. Sem erros de runtime
 do app (apenas o `crypto.subtle` ausente no jsdom, contornado com `webcrypto` no teste de rota).
 
+## Volumes, QR, rastreabilidade e responsividade global (v2.6.0) — 30/12/2026
+
+### 1) Domínio de matérias-primas — `node scripts/test_material_flow.mjs` (16/16 blocos OK)
+Cobre, sem navegador e com estado em memória: `ensure` idempotente e migração única de `input_lots`
+legados (`mrec-leg-*`/`mvol-leg-*`, `status: approved`, `migrated: true`, `legacy_input_lot_id`);
+sequência anual `MP-AAAA-NNNN-CX` (legados consomem a sequência; lotes diferentes → códigos/QRs
+diferentes; token `MV…` único contra equipamentos); `receive` com N caixas/volumes e preview;
+`approveVolumes` individual e em lote (só quarentena e não vencidos; `skipped` com motivo; 409 se nada
+elegível, sem alterar nada); `rejectVolume` (observação obrigatória, NC `origin_type: Recebimento`
+severidade Alta, `receiving_inspections` com `volume_id`/`nc_id`, bloqueio); `reopenVolume` (só
+reprovado, volta a quarentena); `consumeVolume` (bloqueia quarentena/reprovado/vencido/consumido/saldo
+insuficiente/qtd ≤ 0 com erros 409/422/400 e auditoria `consumption.blocked`; mensagens com vírgula
+pt-BR; re-resolve `batchRef`/`volumeRef` após rollback/sync); FEFO (`consumableVolumes`, `fefoCheck`);
+`reverseConsumption` por `volume_id` ou `input_lot_id` legado com evento `consumption_reversed`;
+`registerPrint` (`prints`, `last_printed_*`, eventos `label_printed`/`label_reprinted`);
+`volumeByToken` (token puro, `#/qr/<token>`, `qr/<token>` e payload offline
+`MODERAT-SGQ|MP|<código>|<token>`); `trace` bidirecional (lote do produto final → volumes, código do
+volume → lotes finais, token/QR normalizado, lote do fornecedor); `stats`/`receiptSummary`.
+
+### 2) Smoke de rotas/UI em jsdom sobre o build — `mf_route_smoke.mjs` (harness temporário, não versionado)
+Resultado: **MATERIAL FLOW ROUTE SMOKE OK**, `ERROS: []`. Percorre login RT → `loadDemo` → `renderShell`
+e exercita: `#/fornecedores` com 4 abas (`Volumes e aprovação`, `Recebimentos`, `Produtos e
+matérias-primas`, `Fornecedores`); modal `#new-mf` com preview de 3 volumes; confirmação gera recibo
+`REC-2026-0003` e volumes `MP-2026-0003-01..03` com QRs distintos; aba Recebimentos com 3 linhas;
+aprovação em lote via checkboxes (`#mf-sel-count`, `#mf-approve-note`); ficha `#/volumes/<id>` com QR
+e ações; aprovação individual; reprovação pela ficha (`#mf-reject-note`) cria NC e
+`receiving_inspections=1` e mostra “Reabrir para quarentena”; `#/qr/<token do volume>` abre a mesma
+ficha; `[data-vact=print]` gera `Rotulo_MP_MP-2026-0003-0X.pdf` e `prints=1`; `#/qr/EQ…` continua
+abrindo o equipamento; `#/producao` com abas `lotes`/`insumos`/`rastreio`; modal de vínculo lista
+consumíveis por FEFO e bloqueados em `<details>` (5 linhas), vincula volume legado e estorna; modal
+`#trace-btn` e consulta inline do recall mostram `L2026/0451` e `MP-2026-0001-01`; aba `materiais`
+mostra “Matérias-primas recebidas”.
+
+### 3) Responsividade global — estático (`node scripts/test_responsive.mjs`) + auditoria em Chrome real
+- **Estático (Node, 24 verificações):** `#app` e `.kv` com `minmax(0,…)`; sticky só em
+  `.tbl.sticky-first`; topbar compacta em ≤1240/960/640 px; drawer/backdrop e z-index; alvos ≥44 px
+  com `!important` em `.btn`, `.btn.sm`, `.btn.xs`, `button:not(.btn)`, abas, paginador, chips, campos
+  e `.icon-btn`; ficha em 1 coluna ≤760 px; grids/filtros/RDC/calendário/popover/toasts/modais em
+  ≤640 px; cards 1 coluna e `env-tag` oculta ≤360 px; componentes `mf-*`; shell (backdrop após a
+  sidebar, handlers de fechamento, busca acessível); `wrapBareTables`/`MutationObserver`/`dt-colmenu`;
+  agenda `.cal-wrap`; matriz `sticky-first`; rotas/componentes de volumes, abas e rastreabilidade;
+  domínio; correções de `loadDemo` e NC sem CAPA; `ORDER` do build; `index.html` ≡ `SGQ-Moderat.html`;
+  documentação.
+- **Chrome real (harness de iframe redimensionável, 30 rotas × 17 larguras = 510 medições):**
+  larguras **320, 360, 390, 414, 600, 640, 768, 900, 901, 960, 961, 1024, 1100, 1240, 1241, 1280,
+  1440 px**. Rotas: Meu Dia, Ingestão IA, Documentos, Conformidade RDC 665, Agenda, Equipamentos,
+  Formulários/RQs, Produção (`lotes`, `insumos`, `rastreio`), Fornecedores (4 abas), Treinamentos,
+  NC/CAPA, Reclamações, Auditorias/Riscos, Indicadores/KPI, Dossiê, Configurações, Volumes e os
+  detalhes de documento, equipamento, lote de produção, fornecedor, NC, reclamação, auditoria e
+  volume. Resultado: **0 overflow horizontal** (`scrollWidth` da página = viewport; `#main` sem
+  estouro), **0 estouro/sobreposição na topbar**, **0 alvos < 44 px** (≤900 px), **0 erros de
+  renderização** em todas as 510 medições.
+- **Abas e modais (Chrome real, animações desativadas no harness):** todas as abas de Fornecedores,
+  Produção, Conformidade RDC 665, Configurações, Auditorias e Treinamentos medidas em 360 px — sem
+  overflow, sem alvos pequenos e sem sobreposição. Modais `#new-mf`, `#new`, `#trace-btn`, `#insp` e
+  `#add-input` medidos em 360/390/768/1280 px: largura ≤ viewport, altura ≤ viewport com `.m-body`
+  rolável (`#new-mf`: 1228 px de conteúdo em 528 px visíveis a 360×780), 0 controles < 44 px, tabelas
+  do modal rolando dentro de `.tbl-wrap` (`overflow-x:auto`). Drawer a 360/768 px: sidebar 260 px,
+  backdrop cobrindo a viewport, z-index 80 > 75, fecha ao clicar no backdrop; busca vira botão
+  44×44 e a paleta abre em tela cheia retornando resultados (ex.: “POP” → POP-010).
+- **Defeitos encontrados e corrigidos durante a auditoria:** (a) em 901–1024 px a topbar estourava
+  porque `#app` usava `1fr` e os botões grandes não cediam — corrigido com `minmax(0,1fr)` nas duas
+  trilhas e compactação da topbar em ≤1240 px (esconde “Novo” e QR) e ≤960 px (esconde workspace e
+  ambiente); (b) `.kv` com `170px 1fr` estourava a
+  ficha de equipamento em ~901 px — corrigido com `minmax(0,1fr)` e `overflow-wrap:anywhere`;
+  (c) a barra de filtros RDC (4 colunas) estourava em ~1024 px — agora 2 colunas até 1380 px e 1
+  coluna em ≤640 px; (d) botões/abas/controles ficavam em 36–40 px porque `button:not(.btn.xs)`
+  vencia `.btn` por especificidade — corrigido com `!important` nas regras de alvo de toque ≤900 px;
+  (e) `#add-input`/`#add-act` e a ficha de NC sem CAPA quebravam — ver correções abaixo.
+- **Regressões corrigidas e cobertas:** `loadDemo` (atribuição prematura `job.status='approved'` antes
+  de `activateJob()`; agora carrega 7 usuários, 5 documentos, 5 uploads/40 itens, 19 registros, 2
+  lotes, 3 fornecedores, 3 volumes legados, 146 requisitos RDC, 8 ações, 7 KPIs, 10 equipamentos, 45
+  logs de manutenção e CAPA da NC-001/2026); `Routes.nc_detalhe` (NC sem CAPA abre em somente-leitura
+  e cria `CAPA-…` sob demanda ao adicionar/concluir a primeira ação — `ensureCapa()`).
+
+### 4) Suíte Node completa na rodada v2.6.0 (30/12/2026)
+`test_material_flow` 16/16 · `test_rdc665` 17/17 · `test_assistant` 20/20 · `test_cloud` 10/10 ·
+`test_cloud_conflict` 13/13 · `test_doc_code` OK · `test_ingest_cancel` 14/14 · `test_local` OK ·
+`test_realtime` 14/14 · `test_responsive` (estático, ver acima).
+
 ## Limitações dos testes (honestidade)
+- **Rodada v2.6.0 (30/12/2026):** a suíte Node inteira passou (10 arquivos). Os testes **Python**
+  (`test_smoke.py`, `test_flows.py`, `test_sql.py`, `test_mobile.py`, `test_preview.py`,
+  `test_supabase.py`, `test_zod.cjs`) **não foram executados** por ausência de Python/PostgreSQL/
+  Playwright/`zod` neste ambiente. A responsividade foi validada em **Chrome real** por harness de
+  iframe temporário (não versionado; não substitui `test_mobile.py` no CI) e o fluxo de volumes por
+  teste de domínio + smoke jsdom. O **leitor de QR pela câmera** não foi exercitado com câmera física
+  (o parsing de token/URL/payload offline foi testado no domínio); a **impressão física** dos rótulos
+  não foi testada (o PDF A4 de 8 e 4 etiquetas é gerado e o registro de impressão é validado).
+  O `loadDemo` deixou de falhar em `POP-010`; o harness Chrome carregou a demo duas vezes no mesmo
+  perfil descartável sem erro (a carga é idempotente o suficiente para o conjunto de demonstração).
 - **Rodada v2.5.0 (30/12/2026):** a suíte Node foi executada integralmente (`test_assistant` 20/20,
   `test_cloud` 10/10, `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14,
   `test_local` OK, `test_rdc665` 17/17, `test_realtime` 14/14). Os testes **Python** (`test_smoke.py`,

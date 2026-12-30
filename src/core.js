@@ -97,7 +97,8 @@ const DB = {
       electronic_signatures: [], audit_logs: [], notifications: [], email_outbox: [], comments: [], attachments: [],
       document_uploads: [], extraction_jobs: [], extracted_items: [], extraction_approvals: [], unresolved_references: [], ai_usage: [],
       temp_access: [], deliveries: [], controlled_copies: [], event_occurrences: [], settings: null,
-      rdc_requirements: [], rdc_actions: [], rdc_evaluations: []
+      rdc_requirements: [], rdc_actions: [], rdc_evaluations: [],
+      material_receipts: [], material_volumes: [], material_volume_events: []
     };
   },
   async load() {
@@ -147,6 +148,7 @@ function migrateSettings(st) {
   s.ai = Object.assign(defaultSettings().ai, s.ai || {});
   if (s.ai.provider === 'cloud') s.ai.api_key = '';
   if (typeof RDC665 !== 'undefined') { try { RDC665.ensure(st); } catch (e) { console.error('Falha ao inicializar Conformidade RDC 665:', e); } }
+  if (typeof MaterialFlow !== 'undefined') { try { MaterialFlow.ensure(st); } catch (e) { console.error('Falha ao inicializar recebimento de matéria-prima:', e); } }
   return st;
 }
 const S = () => DB.state.settings;

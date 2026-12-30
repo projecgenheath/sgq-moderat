@@ -82,7 +82,7 @@ class DataTable {
       <div class="tbl-wrap" style="${this.menuOpen ? '' : ''}"><table class="tbl ${o.cls || ''}"><thead><tr>${cols.map((c) => `<th data-k="${escAttr(c.key)}" class="${c.num ? 'num' : ''}" ${c.nowrap ? 'style="white-space:nowrap"' : ''}>${esc(c.label)}${this.sort === c.key ? (this.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
       <tbody>${view.length ? view.map((r, i) => { const extra = o.rowAttr(r, start + i); return `<tr data-i="${start + i}" class="${o.onRow ? 'clickable' : ''} ${extra.cls || ''}" ${extra.attrs || ''}>${cols.map((c) => `<td class="${c.num ? 'num' : ''}" ${c.nowrap ? 'style="white-space:nowrap"' : ''}>${c.render ? c.render(r) : esc(r[c.key])}</td>`).join('')}</tr>`; }).join('') : `<tr><td class="empty" colspan="${cols.length}">${o.empty}</td></tr>`}</tbody></table>
       <div class="tbl-foot"><span class="muted">${rows.length} registro${rows.length === 1 ? '' : 's'}</span>${rows.length > o.pageSize ? `<div class="pager"><button data-a="prev">‹ Anterior</button><span>Página ${this.page} de ${pages}</span><button data-a="next">Próxima ›</button></div>` : ''}</div></div>
-      ${this.menuOpen ? `<div class="card tight" style="position:absolute;z-index:5;background:var(--card);box-shadow:var(--shadow-lg);margin-top:4px;display:inline-block">${this.o.columns.map((c) => `<label class="chk" style="display:flex;padding:3px 6px"><input type="checkbox" data-c="${escAttr(c.key)}" ${this.hidden.has(c.key) ? '' : 'checked'}> ${esc(c.label)}</label>`).join('')}</div>` : ''}`;
+      ${this.menuOpen ? `<div class="card tight dt-colmenu" style="position:absolute;z-index:5;background:var(--card);box-shadow:var(--shadow-lg);margin-top:4px;display:inline-block">${this.o.columns.map((c) => `<label class="chk" style="display:flex;padding:3px 6px"><input type="checkbox" data-c="${escAttr(c.key)}" ${this.hidden.has(c.key) ? '' : 'checked'}> ${esc(c.label)}</label>`).join('')}</div>` : ''}`;
     this.host.style.position = 'relative';
     const si = this.host.querySelector('.tbl-tools input'); if (si) si.oninput = debounce(() => { this.q = si.value; this.page = 1; this.render(); }, 120);
     this.host.querySelectorAll('.tbl-tools [data-a]').forEach((b) => (b.onclick = () => this.toolAction(b.dataset.a, b)));
@@ -174,6 +174,33 @@ function visibleModules() {
   const role = Auth.isTempAuditor() ? 'AUDITOR' : Auth.current().role;
   return MODULES.filter(([k]) => k === 'meu_dia' || permFor(k, role));
 }
+/* Responsividade global: qualquer tabela .tbl renderizada fora de um .tbl-wrap
+   (inclusive em modais e em páginas legadas) é envolvida automaticamente num
+   contêiner com rolagem horizontal, para nunca estourar a largura da tela. */
+function wrapBareTables(root) {
+  if (!root || root.nodeType !== 1) return;
+  const list = [];
+  if (root.matches && root.matches('table.tbl')) list.push(root);
+  root.querySelectorAll && root.querySelectorAll('table.tbl').forEach((t) => list.push(t));
+  list.forEach((t) => {
+    if (!t.parentNode || (t.closest && t.closest('.tbl-wrap'))) return;
+    const w = document.createElement('div'); w.className = 'tbl-wrap';
+    t.parentNode.insertBefore(w, t); w.appendChild(t);
+  });
+}
+let __tblWrapObs = null;
+function ensureTableWrapObserver() {
+  if (__tblWrapObs || typeof MutationObserver === 'undefined') return;
+  __tblWrapObs = new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.closest && n.closest('.tbl-wrap')) continue;
+      if (n.matches && n.matches('table.tbl')) { wrapBareTables(n.parentNode && n.parentNode.nodeType === 1 && !n.parentNode.closest('.tbl-wrap') ? n.parentNode : n); continue; }
+      if (n.querySelector && n.querySelector('table.tbl')) wrapBareTables(n);
+    }
+  });
+  __tblWrapObs.observe(document.body, { childList: true, subtree: true });
+}
 function renderShell() {
   const u = Auth.display(); const mods = visibleModules(); const env = S().env;
   if (idb.mem) setTimeout(() => toast('Armazenamento local bloqueado neste modo de exibição: os dados desta sessão NÃO serão salvos. Baixe o arquivo e abra direto no navegador.', 'warn', 9000), 600);
@@ -182,13 +209,14 @@ function renderShell() {
   <div id="app">
     <aside id="sidebar"><div class="brand"><span class="logo">M</span><b>SGQ Moderat</b><button class="icon-btn close-side" id="close-side">✕</button></div>
       <nav>${nav}</nav>
-      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.5.0 · ALCOA+</div></aside>
+      <div class="foot">AFE ${esc(COMPANY.afe)} · RDC 665/2022<br>v2.6.0 · ALCOA+</div></aside>
+    <div id="sidebar-backdrop" aria-hidden="true"></div>
     <header id="topbar">
       <button class="icon-btn" id="open-side" title="Menu">☰</button>
       <div class="ws"><b>${esc(COMPANY.name)}</b><small>Workspace · AFE ${esc(COMPANY.afe)}</small></div>
       <span class="env-tag ${esc(env)}">${esc(env)}</span>
       ${typeof Cloud !== 'undefined' && Cloud.connected() ? `<span id="rt-pill" class="rt-pill hide-m" data-status="${escAttr(Cloud.realtimeStatus())}" title="Sincronização em tempo real"><span class="rt-dot"></span><span class="rt-tx">${Cloud.realtimeStatus() === 'connected' ? 'Tempo real' : 'Conectando…'}</span></span>` : ''}
-      <div id="searchbox"><span class="ico">🔍</span><input placeholder="Buscar POP, RQ, OV.001, Lote…" readonly aria-label="Busca global"><kbd>Ctrl+K</kbd></div>
+      <div id="searchbox" role="button" tabindex="0" aria-label="Busca global" title="Busca global (Ctrl+K)"><span class="ico">🔍</span><input placeholder="Buscar POP, RQ, OV.001, Lote…" readonly aria-label="Busca global" tabindex="-1"><kbd>Ctrl+K</kbd></div>
       ${can('ingestao', 'C') ? `<a class="btn primary hide-m" href="#/ingestao">＋ Enviar POP/RQ</a>` : ''}
       ${!Auth.isTempAuditor() ? `<button class="btn hide-m" id="btn-qr">▦ Ler QR Code</button>` : ''}
       <button class="icon-btn hide-m" id="btn-theme" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">${THEME.get() === 'dark' ? '☀️' : '🌙'}</button>      <div class="bell hide-m"><button class="icon-btn" id="btn-bell" title="Notificações" aria-label="Notificações">🔔<span class="count hidden" id="bell-count"></span></button></div>
@@ -202,10 +230,16 @@ function renderShell() {
       <a href="#/formularios" data-m="formularios"><span class="ico">📝</span>Registros</a>
     </nav>
   </div><div id="toasts"></div>` + storageWarn('');
-  const ap = document.getElementById('app');
-  document.getElementById('open-side').onclick = () => { if (window.innerWidth < 900) document.getElementById('sidebar').classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
-  document.getElementById('close-side').onclick = () => document.getElementById('sidebar').classList.remove('open');
-  const sb = document.getElementById('searchbox'); sb.onclick = openSearch;
+  const ap = document.getElementById('app'); const sbEl = document.getElementById('sidebar'); const sbBack = document.getElementById('sidebar-backdrop');
+  const closeSide = () => { if (sbEl) sbEl.classList.remove('open'); };
+  // Alinhado ao @media (max-width:900px): até 900 px inclusive a sidebar é drawer; acima, recolhe/expande.
+  document.getElementById('open-side').onclick = () => { if (window.innerWidth <= 900) sbEl.classList.add('open'); else ap.classList.toggle('sidebar-collapsed'); };
+  document.getElementById('close-side').onclick = closeSide;
+  if (sbBack) sbBack.onclick = closeSide;
+  sbEl.querySelectorAll('nav a').forEach((a) => a.addEventListener('click', closeSide));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSide(); });
+  const sb = document.getElementById('searchbox'); sb.onclick = openSearch; sb.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSearch(); } };
+  ensureTableWrapObserver(); wrapBareTables(document.body);
   document.getElementById('btn-bell').onclick = (e) => toggleBell(e.currentTarget);
   document.getElementById('btn-theme').onclick = (e) => { const t = THEME.toggle(); e.currentTarget.textContent = t === 'dark' ? '☀️' : '🌙'; };
   const qrHandler = () => Pages.qr.scan(); document.getElementById('btn-qr').onclick = qrHandler; document.getElementById('m-qr').onclick = (e) => { e.preventDefault(); qrHandler(); };
