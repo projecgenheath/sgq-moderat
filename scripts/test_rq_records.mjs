@@ -251,10 +251,10 @@ test('UI: aba "Registros" em documento_detalhe, contador real na lista/modo ráp
 
 test('Build e documentação: v2.6.9 nos fontes, bundle idêntico com o agregador e docs atualizados', () => {
   const ui = src('ui.js'), app = src('app.js');
-  has(ui, 'v2.6.9 · ALCOA+'); has(app, 'v2.6.9 · ambiente');
+  has(ui, 'v2.7.0 · ALCOA+'); has(app, 'v2.7.0 · ambiente');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   if (idx !== bundle) throw new Error('index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['v2.6.9 · ALCOA+', 'v2.6.9 · ambiente', 'function rqLinkedRecords', 'RQ_MAINT_FALLBACK', "id: 'records', label: 'Registros'", 'Registros vinculados', 'rqRecordsTabHTML']) has(bundle, k, 'token ausente no bundle');
+  for (const k of ['v2.7.0 · ALCOA+', 'v2.7.0 · ambiente', 'function rqLinkedRecords', 'RQ_MAINT_FALLBACK', "id: 'records', label: 'Registros'", 'Registros vinculados', 'rqRecordsTabHTML']) has(bundle, k, 'token ausente no bundle');
   has(read('README.md'), '2.6.9', 'README deve registrar a v2.6.9');
   has(read('ASSUMPTIONS.md'), '2.6.9', 'ASSUMPTIONS deve registrar a v2.6.9');
   has(read('tests/plano-testes.md'), '2.6.9', 'plano de testes deve registrar a v2.6.9');

@@ -1,9 +1,12 @@
 /* ============================================================
    PÁGINA — CONFORMIDADE RDC 665/2022
-   Checklist oficial de auditoria (out/2023 — 146 itens) com baseline
-   preservado, situação atual editável, dashboard, filtros, vínculos
-   com POP/MAN/RQ, cobertura por documento, planos de ação (NCs/OBS),
-   avaliações internas (histórico de ciclos) e exportação CSV/PDF.
+   Checklist oficial de auditoria (out/2023 — 146 itens): o baseline é
+   HISTÓRICO preservado e não representa a situação atual. A situação
+   atual nasce Pendente, só considera itens avaliados com evidência
+   (RT/auditor), gera planos apenas para NC/OBS atuais e mostra a
+   cobertura documental como vínculos (não conformidade). Inclui painel
+   de diagnóstico dos registros reais do SGQ, avaliações internas e
+   exportação CSV/PDF.
    ============================================================ */
 
 const RDC_TABS = ['checklist', 'planos', 'avaliacoes', 'docs'];
@@ -62,19 +65,75 @@ function openRdcRq(code, reqId) {
   } });
 }
 
-/* ---------- cobertura RDC no detalhe do documento (usado em page_documentos.js) ---------- */
+/* ---------- cobertura RDC no detalhe do documento (usado em page_documentos.js) ----------
+   Vínculos = cobertura documental (não conformidade). O estado de avaliação atual é exibido
+   separadamente: sem itens reavaliados (C/NC/OBS) o documento fica "pendente de reavaliação". */
 function rdcDocCoverageBadge(doc) {
   if (!doc || typeof RDC665 === 'undefined' || !can('conformidade_rdc', 'V')) return '';
   const cov = RDC665.docCoverage(doc.code, DB.state);
   if (!cov.linked) return `<span class="badge gray" title="Nenhum requisito do checklist RDC 665 está vinculado a este documento">RDC 665: sem requisitos vinculados</span> `;
-  if (cov.nc) return `<span class="badge red" title="Requisitos RDC 665 vinculados a este documento">RDC 665: ${cov.linked} req. · ${cov.nc} NC${cov.obs ? ' · ' + cov.obs + ' OBS' : ''}</span> `;
-  if (cov.obs) return `<span class="badge amber" title="Requisitos RDC 665 vinculados a este documento">RDC 665: ${cov.linked} req. · ${cov.obs} OBS</span> `;
-  return `<span class="badge ${cov.pct != null && cov.pct >= 90 ? 'green' : 'amber'}" title="Cobertura RDC 665: requisitos vinculados e % de conformidade">RDC 665: ${cov.linked} req. · ${cov.pct == null ? '—' : fmtPct(cov.pct)}</span> `;
+  const evaluated = cov.C + cov.NC + cov.OBS;
+  const coverage = `<span class="badge blue" title="Cobertura documental: requisitos do checklist RDC 665 vinculados a este documento (não representa conformidade)">RDC 665: ${cov.linked} requisito(s) vinculado(s)</span> `;
+  if (!evaluated) return coverage + `<span class="badge amber" title="Os itens vinculados estão Pendentes até reavaliação com evidência pelo RT/auditor; o baseline de out/2023 é histórico">RDC 665: pendente de reavaliação</span> `;
+  const tone = cov.NC ? 'red' : cov.OBS ? 'amber' : 'blue';
+  return coverage + `<span class="badge ${tone}" title="Resultado dos itens vinculados já avaliados na situação atual (o baseline de out/2023 é histórico e não entra aqui)">RDC 665 avaliação atual: ${cov.C} C · ${cov.NC} NC · ${cov.OBS} OBS</span> `;
 }
 function rdcDocCoverageButton(doc) {
   if (!doc || typeof RDC665 === 'undefined' || !can('conformidade_rdc', 'V')) return '';
   const cov = RDC665.docCoverage(doc.code, DB.state);
   return `<a class="btn" id="rdc-doc-reqs" href="#/conformidade-rdc?tab=checklist&doc=${encodeURIComponent(doc.code)}" title="Abrir o checklist RDC 665 filtrado pelos requisitos vinculados a ${escAttr(doc.code)}">✅ Ver requisitos RDC relacionados${cov.linked ? ' (' + cov.linked + ')' : ''}</a>`;
+}
+
+/* ---------- diagnóstico dos registros reais do SGQ (não declara conformidade) ---------- */
+function rdcDiagnostics(st) {
+  const s = st || DB.state; const arr = (k) => (Array.isArray(s[k]) ? s[k] : []);
+  const popManActive = arr('documents').filter((d) => d && d.status === 'active' && ['POP', 'MAN'].includes(d.doc_type)).length;
+  const isVoid = (x, fn) => (typeof fn === 'function' ? fn(x) : !!(x && (x.voided || x.status === 'voided')));
+  const done = arr('routine_executions').filter((e) => e && e.status === 'done');
+  const ncs = arr('non_conformities'), capas = arr('capas');
+  return {
+    form_submissions: arr('form_submissions').length,
+    pop_man_active: popManActive,
+    rdc_evaluations: arr('rdc_evaluations').length,
+    audits: arr('audits').length,
+    trainings: arr('trainings').length,
+    training_acks_signed: arr('training_acknowledgments').filter((a) => a && a.status === 'signed').length,
+    non_conformities_valid: ncs.filter((n) => !isVoid(n, typeof ncIsVoid === 'function' ? ncIsVoid : null)).length,
+    non_conformities_voided: ncs.filter((n) => isVoid(n, typeof ncIsVoid === 'function' ? ncIsVoid : null)).length,
+    capas_valid: capas.filter((c) => !isVoid(c, typeof capaIsVoid === 'function' ? capaIsVoid : null)).length,
+    capas_voided: capas.filter((c) => isVoid(c, typeof capaIsVoid === 'function' ? capaIsVoid : null)).length,
+    suppliers: arr('suppliers').length,
+    supplier_evaluations: arr('supplier_evaluations').length,
+    risk_assessments: arr('risk_assessments').length,
+    management_reviews: arr('management_reviews').length,
+    production_batches: arr('production_batches').length,
+    receiving_inspections: arr('receiving_inspections').length,
+    routine_done: done.length,
+    routine_done_without_record: done.filter((e) => !e.form_submission_id && !e.evidence_attachment_id).length
+  };
+}
+function rdcDiagHtml(st) {
+  const d = rdcDiagnostics(st);
+  const item = (label, val, sub) => `<div class="rdc-diag-item"><span class="rdc-diag-lbl">${esc(label)}</span><b>${esc(String(val))}</b>${sub ? `<small class="muted">${esc(sub)}</small>` : ''}</div>`;
+  return `<details class="card tight mb8 rdc-diag" open><summary><b>Diagnóstico de registros do SGQ</b> <span class="muted">— o que existe de fato no sistema para sustentar a situação atual</span></summary>
+    <div class="rdc-diag-grid mt8">
+      ${item('Formulários preenchidos (form_submissions)', d.form_submissions)}
+      ${item('POP/MAN ativos', d.pop_man_active)}
+      ${item('Avaliações internas', d.rdc_evaluations)}
+      ${item('Auditorias', d.audits)}
+      ${item('Treinamentos', d.trainings, d.training_acks_signed ? d.training_acks_signed + ' ciência(s) assinada(s)' : '')}
+      ${item('NCs válidas (não anuladas)', d.non_conformities_valid, d.non_conformities_voided ? d.non_conformities_voided + ' anulada(s)' : '')}
+      ${item('CAPAs válidas (não anuladas)', d.capas_valid, d.capas_voided ? d.capas_voided + ' anulada(s)' : '')}
+      ${item('Fornecedores / avaliações', d.suppliers + ' / ' + d.supplier_evaluations)}
+      ${item('Riscos (avaliações de risco)', d.risk_assessments)}
+      ${item('Revisões gerenciais', d.management_reviews)}
+      ${item('Lotes de produção', d.production_batches)}
+      ${item('Inspeções de recebimento', d.receiving_inspections)}
+      ${item('Rotinas concluídas', d.routine_done)}
+      ${item('Rotinas concluídas sem formulário/evidência', d.routine_done_without_record)}
+    </div>
+    <div class="alert warn mt8"><div><b>Nenhum item foi declarado conforme automaticamente; a avaliação é do RT/auditor.</b> A existência de POP/MAN, rotinas ou registros não comprova conformidade: o item permanece <b>Pendente</b> até ser reavaliado com evidência objetiva na situação atual.</div></div>
+  </details>`;
 }
 
 /* ---------- vínculos no modal do requisito ---------- */
@@ -94,7 +153,7 @@ function rdcLinksHtml(r, canE) {
 function rdcDetailHtml(r, opts = {}) {
   const canE = !!opts.canE, canA = !!opts.canA; const c = r.current, b = r.baseline || {};
   const hist = (r.history || []).slice().reverse();
-  const typeLabel = { baseline: 'Baseline', status: 'Status', prazo: 'Responsável / prazo', plano: 'Plano de ação', tratamento: 'Tratamento', eficacia: 'Eficácia', evidencia: 'Evidência', observacao: 'Observação', vinculo: 'Vínculos', avaliacao: 'Avaliação interna' };
+  const typeLabel = { baseline: 'Baseline histórico', status: 'Status', prazo: 'Responsável / prazo', plano: 'Plano de ação', tratamento: 'Tratamento', eficacia: 'Eficácia', evidencia: 'Evidência', observacao: 'Observação', vinculo: 'Vínculos', avaliacao: 'Avaliação interna', reanalise: 'Reanálise' };
   const dis = canE ? '' : 'disabled';
   const actOpts = RDC_ACTION_STATUS.map((k) => `<option value="${k}" ${c.action_status === k ? 'selected' : ''} ${k === 'Validada' && !canA && c.action_status !== 'Validada' ? 'disabled' : ''}>${k}${k === 'Validada' && !canA && c.action_status !== 'Validada' ? ' (exige permissão Aprovar)' : ''}</option>`).join('');
   const histHtml = hist.map((h) => {
@@ -103,11 +162,11 @@ function rdcDetailHtml(r, opts = {}) {
     return `<div class="tl-item"><div><b>${esc(typeLabel[h.type] || h.type)}</b>${simple ? ` <span class="badge ${cls}">${esc((h.from || '—') + ' → ' + (h.to || '—'))}</span>` : ''} <span class="muted">· ${esc(h.by_name || 'Sistema')} · ${fmtDateTime(h.at)}</span></div>${h.note ? `<div class="hint">${esc(h.note)}</div>` : ''}</div>`;
   }).join('');
   return `<div class="rdc-detail">
-    <div class="row" style="gap:6px;flex-wrap:wrap">${badge('Item #' + r.number, 'blue')}${badge(r.article || 'RDC 665', 'gray')}${badge(b.status === c.status ? 'baseline mantido' : 'situação diferente do baseline', b.status === c.status ? 'gray' : 'purple')}${c.last_evaluation ? badge('Última avaliação: ' + c.last_evaluation.code + ' (' + fmtDate(c.last_evaluation.date) + ') → ' + c.last_evaluation.result, 'teal') : ''}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${badge('Item #' + r.number, 'blue')}${badge(r.article || 'RDC 665', 'gray')}${badge(b.status === c.status ? 'situação atual igual ao baseline histórico' : 'situação atual diferente do baseline', b.status === c.status ? 'gray' : 'purple')}${c.status === 'Pendente' ? badge('não reavaliado na situação atual', 'blue') : ''}${c.last_evaluation ? badge('Última avaliação: ' + c.last_evaluation.code + ' (' + fmtDate(c.last_evaluation.date) + ') → ' + c.last_evaluation.result, 'teal') : ''}</div>
     <p class="rdc-req-text mt8">${esc(r.requirement)}</p>
     <div class="hint">${esc(rdcChapterShort(r.chapter))} · ${esc(rdcSectionShort(r.section))}</div>
     <div class="alert ${b.status === 'NC' ? 'err' : b.status === 'OBS' ? 'warn' : 'info'} mt12"><div>
-      <b>Baseline oficial out/2023 (${fmtDate(b.date)}) — ${esc(b.status)} · ${esc(rdcStatusLabel(b.status))}${b.occurrence ? ' · ' + esc(b.occurrence) : ''}</b>
+      <b>Baseline oficial out/2023 (${fmtDate(b.date)}) — histórico · ${esc(b.status)} · ${esc(rdcStatusLabel(b.status))}${b.occurrence ? ' · ' + esc(b.occurrence) : ''}</b>
       <div class="mt8">${esc(b.evidence || 'Sem evidência registrada no baseline.')}</div>
       <div class="hint mt8">Vínculos originais do baseline: ${(b.doc_codes || []).map(esc).join(', ') || '—'}${(b.rq_codes || []).length ? ' · ' + b.rq_codes.map(esc).join(', ') : ''}</div>
       ${r.suggested_action ? `<div class="hint mt8"><b>Plano sugerido no seed:</b> ${esc(r.suggested_action)}${r.suggested_responsible ? ' · Responsável sugerido: ' + esc(r.suggested_responsible) : ''}</div>` : ''}
@@ -118,15 +177,15 @@ function rdcDetailHtml(r, opts = {}) {
     <h4 class="mt12">Situação atual</h4>
     <div class="form-grid mt8">
       ${field('Situação atual', `<select name="status" ${dis}>${RDC_STATUS_ORDER.map((k) => `<option value="${k}" ${c.status === k ? 'selected' : ''}>${k} — ${esc(RDC_STATUS[k].label)}</option>`).join('')}</select>`)}
-      ${field('Responsável (obrigatório para NC / OBS / Pendente)', `<input type="text" name="responsible" list="rdc-resp-list" value="${escAttr(c.responsible || '')}" placeholder="Ex.: Qualidade / Compras" ${dis} autocomplete="off"><datalist id="rdc-resp-list">${RDC665.responsibleOptions().map((x) => `<option value="${escAttr(x)}"></option>`).join('')}</datalist>`)}
+      ${field('Responsável (obrigatório para NC / OBS)', `<input type="text" name="responsible" list="rdc-resp-list" value="${escAttr(c.responsible || '')}" placeholder="Ex.: Qualidade / Compras" ${dis} autocomplete="off"><datalist id="rdc-resp-list">${RDC665.responsibleOptions().map((x) => `<option value="${escAttr(x)}"></option>`).join('')}</datalist>`)}
       ${field('Prazo (AAAA-MM-DD)', `<input type="date" name="due_date" value="${escAttr(c.due_date || '')}" ${dis}>`)}
       ${field('Status do tratamento do plano', `<select name="action_status" ${dis}><option value="">(não se aplica)</option>${actOpts}</select>`)}
       <label class="fld rdc-full">Evidência atual (texto, link ou referência de anexo)${canE ? `<textarea name="evidence" rows="2" placeholder="Evidência objetiva atual, link ou referência ao anexo/registro…">${esc(c.evidence || '')}</textarea>` : `<div class="rdc-readonly">${esc(c.evidence || '—')}</div>`}</label>
       <label class="fld rdc-full">Observação${canE ? `<textarea name="observation" rows="2" placeholder="Notas da Qualidade, justificativas, contexto…">${esc(c.observation || '')}</textarea>` : `<div class="rdc-readonly">${esc(c.observation || '—')}</div>`}</label>
-      <label class="fld rdc-full">Plano de ação (obrigatório para NC / OBS / Pendente)${canE ? `<textarea name="action_plan" rows="3" placeholder="O que será feito, onde e como…">${esc(c.action_plan || '')}</textarea>` : `<div class="rdc-readonly">${esc(c.action_plan || '—')}</div>`}</label>
+      <label class="fld rdc-full">Plano de ação (obrigatório para NC / OBS)${canE ? `<textarea name="action_plan" rows="3" placeholder="O que será feito, onde e como…">${esc(c.action_plan || '')}</textarea>` : `<div class="rdc-readonly">${esc(c.action_plan || '—')}</div>`}</label>
       <label class="fld rdc-full">Evidência de eficácia (obrigatória para concluir ou validar o plano)${canE ? `<textarea name="efficacy_evidence" rows="2" placeholder="Resultado da verificação de eficácia, registro, data…">${esc(c.efficacy_evidence || '')}</textarea>` : `<div class="rdc-readonly">${esc(c.efficacy_evidence || '—')}</div>`}</label>
     </div>
-    <div class="hint mt8" id="rdc-status-hint">${esc(RDC_STATUS[c.status] ? RDC_STATUS[c.status].help : '')}</div>
+    <div class="hint mt8" id="rdc-status-hint">${esc(RDC_STATUS[c.status] ? RDC_STATUS[c.status].help : '')} Situação atual considera somente itens avaliados com evidência; o baseline de out/2023 é histórico.</div>
     <div class="row mt12" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h4 style="margin:0">Histórico do item (${hist.length})</h4><button type="button" class="btn xs" id="rdc-act-btn">Atividade / Comentários / Anexos</button></div>
     <div class="timeline mt8" style="max-height:240px;overflow:auto">${histHtml || '<p class="muted">Sem eventos.</p>'}</div>
   </div>`;
@@ -221,7 +280,7 @@ function openNewEvaluationModal(onDone) {
     <label class="fld mt8">Notas / escopo<textarea name="notes" rows="2" placeholder="Escopo, critérios, documentos avaliados…"></textarea></label>
     <div class="row mt12 mb8" style="gap:8px;flex-wrap:wrap;align-items:center"><b>Resultado por item (146)</b><span class="grow"></span><input type="text" id="rdc-ev-q" placeholder="Filtrar por nº, artigo, texto ou status…" style="max-width:270px" autocomplete="off"><label class="chk"><input type="checkbox" id="rdc-ev-diff"> mostrar somente alterados</label></div>
     <div class="tbl-wrap" style="max-height:42vh"><table class="tbl rdc-ev-tbl"><thead><tr><th>Nº</th><th>Requisito</th><th>Status atual</th><th>Resultado da avaliação</th><th>Observação do item</th></tr></thead><tbody>${reqs.map((r) => `<tr data-n="${r.number}" data-cur="${escAttr(r.current.status)}" data-hay="${escAttr(normKey([r.number, 'item ' + r.number, r.article, r.requirement, r.current.status, rdcStatusLabel(r.current.status), r.section, rdcSearchAliases(r)].join(' ')))}"><td class="nowrap"><b>#${r.number}</b><br><small class="muted">${esc(r.article)}</small></td><td><small>${esc(rdcClip(r.requirement, 140))}</small><br><small class="muted">${esc(rdcChapterShort(r.chapter))}</small></td><td>${rdcStatusBadge(r.current.status)}</td><td><select data-res="${r.number}" style="min-width:150px">${RDC_STATUS_ORDER.map((k) => `<option value="${k}" ${r.current.status === k ? 'selected' : ''}>${k} — ${esc(RDC_STATUS[k].label)}</option>`).join('')}</select></td><td><input type="text" data-note="${r.number}" placeholder="opcional" autocomplete="off"></td></tr>`).join('')}</tbody></table></div>
-    <p class="hint mt8">O resultado de cada item já vem preenchido com o status atual; altere apenas o que a avaliação constatou diferente. Ao salvar sem aplicar, o ciclo fica registrado como histórico e pode ser aplicado depois. Ao aplicar, o status atual é atualizado, o histórico de cada item registra a avaliação e o baseline de out/2023 permanece intacto.</p>`;
+    <p class="hint mt8">O resultado de cada item já vem preenchido com o status atual (<b>Pendente</b> até ser reavaliado com evidência; Pendente <b>não exige</b> plano de ação). Alterar para <b>NC</b> ou <b>OBS</b> exige responsável e plano de ação na situação atual do item. Ao salvar sem aplicar, o ciclo fica registrado como histórico e pode ser aplicado depois. Ao aplicar, o status atual é atualizado, o histórico de cada item registra a avaliação e o baseline de out/2023 permanece intacto como histórico.</p>`;
   modal({ title: 'Nova avaliação interna RDC 665', size: 'xl', body, foot: `<button class="btn" data-a="c">Cancelar</button><button class="btn" data-a="save">Salvar avaliação (sem aplicar)</button>${canEApply ? '<button class="btn primary" data-a="apply">Salvar e aplicar ao status atual</button>' : ''}`, onMount: (b, close) => {
     b.parentElement.querySelector('[data-a=c]').onclick = close;
     const qEl = b.querySelector('#rdc-ev-q'), diffEl = b.querySelector('#rdc-ev-diff'), tbody = b.querySelector('tbody');
@@ -242,7 +301,7 @@ function rdcExportFilterNote(flt) {
   if (flt.section) parts.push('seção ' + rdcSectionShort(flt.section));
   if (flt.status) parts.push('status ' + flt.status + ' (' + rdcStatusLabel(flt.status) + ')');
   if (flt.responsible) parts.push('responsável ' + (flt.responsible === '__none__' ? '(sem responsável)' : flt.responsible));
-  if (flt.only) parts.push({ nc: 'somente NCs', obs: 'somente OBS', na: 'somente N/A', open: 'somente NCs/OBS/Pendentes/Em análise', demand: 'somente NC/OBS/Pendente', pend: 'somente Pendentes/Em análise' }[flt.only] || flt.only);
+  if (flt.only) parts.push({ nc: 'somente NCs', obs: 'somente OBS', na: 'somente N/A', open: 'somente NCs/OBS/Pendentes/Em análise', demand: 'somente NC/OBS atuais (com plano)', pend: 'somente Pendentes/Em análise' }[flt.only] || flt.only);
   if (flt.doc) parts.push('documento ' + flt.doc);
   return parts.join(' · ');
 }
@@ -263,6 +322,55 @@ function rdcRowHtml(r) {
   </tr>`;
 }
 
+/* ---------- dashboard (situação atual x baseline histórico) ---------- */
+function rdcDashboardHtml(st) {
+  const s = st || DB.state;
+  const all = RDC665.requirements(s); const sum = RDC665.stats(all); const plans = RDC665.actionRows(s); const evs = s.rdc_evaluations || [];
+  const openPlans = plans.filter((x) => ['Aberta', 'Em andamento'].includes(x.action_status)).length; const overduePlans = plans.filter((x) => x.overdue).length; const validated = plans.filter((x) => x.action_status === 'Validada').length;
+  const lastEv = evs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  const basePct = sum.baseline.pct == null ? '—' : fmtPct(sum.baseline.pct);
+  return `<div class="grid4">
+      <div class="stat card ${sum.pct == null ? '' : sum.pct >= 90 ? 'ok' : sum.pct >= 75 ? 'warn' : 'late'}" data-rdc-go="status:C" title="Clique para ver os itens conformes na situação atual"><div class="lbl">% Conformidade atual</div><div class="val">${sum.pct == null ? 'Não avaliada' : fmtPct(sum.pct)}</div><div class="sub">${sum.evaluated === 0 ? `0 de ${sum.total} reavaliados · baseline out/2023 (histórico): <b>${basePct}</b> — não é conformidade atual` : `C / (C + NC + OBS) entre ${sum.evaluated} item(ns) avaliado(s) · baseline out/2023 (histórico): <b>${basePct}</b>`}</div></div>
+      <div class="stat card ${sum.C ? 'ok' : ''}" data-rdc-go="status:C"><div class="lbl">Conformes</div><div class="val">${sum.C}</div><div class="sub">situação atual · de ${sum.total} itens · baseline histórico: ${sum.baseline.C} C</div></div>
+      <div class="stat card ${sum.NC ? 'late' : ''}" data-rdc-go="status:NC"><div class="lbl">Não conformes</div><div class="val">${sum.NC}</div><div class="sub">${sum.NC ? 'exigem plano de ação e responsável' : 'nenhuma NC na situação atual'} · baseline histórico: ${sum.baseline.NC}</div></div>
+      <div class="stat card ${sum.OBS ? 'warn' : ''}" data-rdc-go="status:OBS"><div class="lbl">Observações</div><div class="val">${sum.OBS}</div><div class="sub">oportunidades de melhoria na situação atual · baseline histórico: ${sum.baseline.OBS}</div></div>
+    </div>
+    <div class="grid4 mt12">
+      <div class="stat card" data-rdc-go="status:NA"><div class="lbl">Não aplicáveis</div><div class="val" style="color:var(--ink-3)">${sum.NA}</div><div class="sub">excluídos do cálculo · baseline histórico: ${sum.baseline.NA}</div></div>
+      <div class="stat card ${sum.pending ? 'info' : ''}" data-rdc-go="only:pend"><div class="lbl">Pendentes / Em análise</div><div class="val">${sum.pending}</div><div class="sub">${sum.Pendente} pendente(s) · ${sum['Em análise']} em análise · avaliados: ${sum.evaluated}/${sum.total}</div></div>
+      <div class="stat card ${overduePlans ? 'late' : openPlans ? 'warn' : ''}" data-rdc-go="tab:planos"><div class="lbl">Planos de ação em aberto</div><div class="val">${openPlans}</div><div class="sub">${plans.length} plano(s) atual(is) · ${validated} validado(s)${overduePlans ? ' · ' + overduePlans + ' com prazo vencido' : ''}</div></div>
+      <div class="stat card ${evs.length ? 'ok' : ''}" data-rdc-go="tab:avaliacoes"><div class="lbl">Avaliações internas</div><div class="val">${evs.length}</div><div class="sub">${lastEv ? 'última: ' + esc(lastEv.code) + ' · ' + fmtDate(lastEv.date) + ' · ' + esc(lastEv.type) : 'nenhum ciclo registrado'}</div></div>
+    </div>
+    ${sum.evaluated === 0 ? `<div class="alert info mt12"><div><b>Situação atual ainda não avaliada.</b> Os ${sum.total} itens estão <b>Pendentes</b> até a reavaliação com evidência pelo RT/auditor. O baseline de outubro/2023 (${sum.baseline.C} C · ${sum.baseline.NC} NC · ${sum.baseline.OBS} OBS · ${sum.baseline.NA} NA — ${basePct}) é <b>histórico</b> e não representa conformidade atual.</div></div>` : ''}
+    <div class="rdc-chapters mt12">${RDC665.chapterStats(all).map((c) => `<button type="button" class="rdc-chapter" data-chapter="${escAttr(c.chapter)}" title="Filtrar o checklist por este capítulo"><span class="rdc-ch-name">${esc(c.short)}</span><span class="rdc-ch-pct">${c.pct == null ? '—' : fmtPct(c.pct)}</span>${rdcBarOnly(c.pct)}<span class="rdc-ch-sub">${c.total} itens · ${c.C} C · ${c.NC} NC · ${c.OBS} OBS · ${c.NA} NA${c.Pendente + c['Em análise'] ? ' · ' + (c.Pendente + c['Em análise']) + ' pend.' : ''} · baseline hist.: ${c.baseline.pct == null ? '—' : fmtPct(c.baseline.pct)}</span></button>`).join('')}</div>
+    <div class="hint mt8">Baseline oficial de outubro/2023 — <b>histórico, não é a situação atual</b> — preservado: ${sum.baseline.C} C · ${sum.baseline.NC} NC · ${sum.baseline.OBS} OBS · ${sum.baseline.NA} NA (${fmtDate(RDC665_META.baseline_date)}) · ${basePct}. Situação atual: ${sum.C} C · ${sum.NC} NC · ${sum.OBS} OBS · ${sum.NA} NA · ${sum.Pendente} pendente(s) · ${sum['Em análise']} em análise${sum.changed ? ' · ' + sum.changed + ' item(ns) com status atual diferente do baseline' : ''}${sum.relinked ? ' · ' + sum.relinked + ' com vínculos alterados' : ''}.</div>`;
+}
+
+/* ---------- aba Planos de ação (somente NC/OBS atuais) ---------- */
+function rdcPlanosTabHtml(st, opts = {}) {
+  const s = st || DB.state; const canE = !!opts.canE, canA = !!opts.canA;
+  const rows = RDC665.actionRows(s); const sum = RDC665.stats(RDC665.requirements(s));
+  const open = rows.filter((x) => ['Aberta', 'Em andamento'].includes(x.action_status)); const doing = rows.filter((x) => x.action_status === 'Em andamento').length; const done = rows.filter((x) => ['Concluída', 'Validada'].includes(x.action_status)); const late = rows.filter((x) => x.overdue);
+  return `<div class="alert info mb12"><div><b>Planos de ação atuais</b> são gerados somente para itens com status atual <b>NC</b> ou <b>OBS</b> (com responsável e plano de ação na situação atual). O baseline de outubro/2023 é <b>histórico</b> e não cria planos. <b>Concluída</b> e <b>Validada</b> exigem evidência de eficácia; <b>Validada</b> exige perfil com permissão de aprovação (RT / Diretoria).</div></div>
+    <div class="grid4 mb12">
+      <div class="stat card ${open.length ? 'warn' : ''}"><div class="lbl">Planos em aberto</div><div class="val">${open.length}</div><div class="sub">Aberta ou Em andamento · ${doing} em andamento</div></div>
+      <div class="stat card ${late.length ? 'late' : ''}"><div class="lbl">Com prazo vencido</div><div class="val">${late.length}</div><div class="sub">${late.length ? late.map((x) => '#' + x.number).join(', ') : (rows.length ? 'nenhum plano atrasado' : 'nenhum plano atual')}</div></div>
+      <div class="stat card ${done.length ? 'ok' : ''}"><div class="lbl">Concluídos / validados</div><div class="val">${done.length}</div><div class="sub">${rows.filter((x) => x.action_status === 'Validada').length} validado(s) por eficácia</div></div>
+      <div class="stat card"><div class="lbl">Total de planos atuais</div><div class="val">${rows.length}</div><div class="sub">rastreáveis por código PA-665-nnn</div></div>
+    </div>
+    ${rows.length ? `<div class="grid2">${rows.map((x) => rdcPlanCardHtml(x, { canE, canA })).join('')}</div>` : `<div class="card tight"><h4>Nenhum plano de ação atual</h4><p class="hint">As <b>7 NCs</b> e a <b>1 OBS</b> do baseline de outubro/2023 são <b>histórico</b> e não foram transformadas automaticamente em planos atuais. Um plano é criado apenas quando um item é avaliado como <b>NC</b> ou <b>OBS</b> na situação atual (com responsável e plano de ação). Hoje há <b>${sum.pending}</b> item(ns) pendente(s) de reavaliação.</p></div>`}`;
+}
+
+/* ---------- aba Cobertura por documento (vínculo documental ≠ conformidade) ---------- */
+function rdcDocsTabHtml(st) {
+  const s = st || DB.state;
+  const covs = RDC665.coverageByDoc(s); const active = RDC665.activeDocs(s); const without = active.filter((d) => !RDC665.docCoverage(d.code, s).linked); const withLinks = active.length - without.length;
+  return `${without.length ? `<div class="alert warn mb12"><div>${without.length} documento(s) ativo(s) sem vínculo com o checklist RDC 665: ${without.map((d) => `<b>${esc(d.code)}</b>`).join(', ')}. Avalie se o escopo é coberto por outro POP/MAN ou vincule os requisitos aplicáveis no detalhe de cada item.</div></div>` : `<div class="alert ok mb12"><div>Todos os documentos POP/MAN ativos possuem ao menos um requisito RDC 665 vinculado.</div></div>`}
+    <p class="hint mb8">${withLinks} de ${active.length} documentos POP/MAN ativos possuem vínculo com o checklist. <b>Cobertura documental</b> = requisitos do checklist vinculados ao documento — vínculo documental <b>não é conformidade</b>. A <b>avaliação atual</b> (C / NC / OBS) só existe para itens já reavaliados com evidência na situação atual; enquanto não houver reavaliação, o documento fica <b>pendente de reavaliação</b> (—) e o baseline de out/2023 permanece apenas histórico.</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Documento</th><th>Tipo</th><th class="num">Req. vinculados</th><th class="num">C atual</th><th class="num">NC atual</th><th class="num">OBS atual</th><th class="num">NA atual</th><th class="num">Pend.</th><th>Avaliação atual</th><th></th></tr></thead><tbody>${covs.map((c) => { const evaluated = c.C + c.NC + c.OBS; return `<tr><td>${c.doc ? `<a href="#/documentos/${c.doc.id}"><b>${esc(c.code)}</b></a> — ${esc(c.title)}` : `<b>${esc(c.code)}</b> <small class="muted">(sem documento ativo)</small>`}</td><td>${c.doc ? badge(DOC_TYPES[c.doc_type] || c.doc_type, c.doc_type === 'MAN' ? 'purple' : 'blue') : badge('Não cadastrado', 'amber')}</td><td class="num"><b>${c.linked}</b></td><td class="num">${c.C}</td><td class="num">${c.NC}</td><td class="num">${c.OBS}</td><td class="num">${c.NA}</td><td class="num">${c.Pendente + c['Em análise']}</td><td style="min-width:150px">${!c.linked ? badge('sem vínculo', 'amber') : evaluated ? rdcPctBar(c.pct) : badge('pendente de reavaliação', 'amber')}</td><td class="nowrap">${c.linked ? `<button type="button" class="btn xs" data-doc-filter="${escAttr(c.code)}">Ver requisitos</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+    <p class="hint mt8">No detalhe de cada documento (Documentos e Lista Mestra) há o indicador de cobertura documental RDC (requisitos vinculados) e o botão <b>Ver requisitos RDC relacionados</b>.</p>`;
+}
+
 /* ---------- página principal ---------- */
 Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, main) => {
   require('conformidade_rdc', 'V');
@@ -275,7 +383,7 @@ Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, mai
   let tabs = null; let deepOpened = false;
 
   main.innerHTML = `${crumbs([{ label: 'Conformidade RDC 665' }])}
-    ${pageHead('Conformidade RDC 665/2022', `${canR ? '<button class="btn" id="rdc-csv">⬇ Exportar CSV</button><button class="btn" id="rdc-pdf">⬇ Exportar PDF</button>' : ''}${canC ? '<button class="btn primary" id="rdc-new-eval">＋ Nova avaliação interna</button>' : ''}`, 'Checklist oficial da auditoria de outubro/2023 (146 itens) · baseline preservado · situação atual editável · evidências, planos de ação, vínculos, avaliações internas e cobertura por documento')}
+    ${pageHead('Conformidade RDC 665/2022', `${canR ? '<button class="btn" id="rdc-csv">⬇ Exportar CSV</button><button class="btn" id="rdc-pdf">⬇ Exportar PDF</button>' : ''}${canC ? '<button class="btn primary" id="rdc-new-eval">＋ Nova avaliação interna</button>' : ''}`, 'Checklist oficial de outubro/2023 (146 itens) · baseline histórico preservado · situação atual considera somente itens avaliados com evidência (o baseline de out/2023 é histórico) · itens nascem Pendente · planos atuais só para NC/OBS atuais · cobertura documental por documento')}
     <div id="rdc-dash"></div>
     <div id="rdc-tabs" class="mt16"></div>
     <div id="rdc-body"></div>`;
@@ -284,23 +392,7 @@ Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, mai
   const gotoChecklist = (patch) => { Object.assign(flt, { page: 1 }, patch || {}); activeTab = 'checklist'; if (tabs) { tabs.cur = 'checklist'; tabs.render(); } renderBody(); main.scrollTop = 0; };
 
   const renderDash = () => {
-    const all = RDC665.requirements(s); const st = RDC665.stats(all); const plans = RDC665.actionRows(s); const evs = s.rdc_evaluations || [];
-    const openPlans = plans.filter((x) => ['Aberta', 'Em andamento'].includes(x.action_status)).length; const overduePlans = plans.filter((x) => x.overdue).length; const validated = plans.filter((x) => x.action_status === 'Validada').length;
-    const lastEv = evs.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
-    dashEl.innerHTML = `<div class="grid4">
-        <div class="stat card ${st.pct == null ? '' : st.pct >= 90 ? 'ok' : st.pct >= 75 ? 'warn' : 'late'}" data-rdc-go="status:C" title="Clique para ver os itens conformes"><div class="lbl">% Conformidade atual</div><div class="val">${st.pct == null ? '—' : fmtPct(st.pct)}</div><div class="sub">C / (C + NC + OBS) · baseline out/2023: <b>${st.baseline.pct == null ? '—' : fmtPct(st.baseline.pct)}</b></div></div>
-        <div class="stat card ok" data-rdc-go="status:C"><div class="lbl">Conformes</div><div class="val">${st.C}</div><div class="sub">de ${st.total} itens · baseline: ${st.baseline.C} C</div></div>
-        <div class="stat card ${st.NC ? 'late' : 'ok'}" data-rdc-go="status:NC"><div class="lbl">Não conformes</div><div class="val">${st.NC}</div><div class="sub">${st.NC ? 'exigem plano de ação e responsável' : 'nenhuma NC na situação atual'} · baseline: ${st.baseline.NC}</div></div>
-        <div class="stat card ${st.OBS ? 'warn' : 'ok'}" data-rdc-go="status:OBS"><div class="lbl">Observações</div><div class="val">${st.OBS}</div><div class="sub">oportunidades de melhoria · baseline: ${st.baseline.OBS}</div></div>
-      </div>
-      <div class="grid4 mt12">
-        <div class="stat card" data-rdc-go="status:NA"><div class="lbl">Não aplicáveis</div><div class="val" style="color:var(--ink-3)">${st.NA}</div><div class="sub">excluídos do cálculo · baseline: ${st.baseline.NA}</div></div>
-        <div class="stat card ${st.pending ? 'info' : ''}" data-rdc-go="only:pend"><div class="lbl">Pendentes / Em análise</div><div class="val">${st.pending}</div><div class="sub">${st.Pendente} pendente(s) · ${st['Em análise']} em análise · avaliados: ${st.evaluated}/${st.applicable}</div></div>
-        <div class="stat card ${overduePlans ? 'late' : openPlans ? 'warn' : 'ok'}" data-rdc-go="tab:planos"><div class="lbl">Planos de ação em aberto</div><div class="val">${openPlans}</div><div class="sub">${plans.length} plano(s) · ${validated} validado(s)${overduePlans ? ' · ' + overduePlans + ' com prazo vencido' : ''}</div></div>
-        <div class="stat card ${evs.length ? 'ok' : ''}" data-rdc-go="tab:avaliacoes"><div class="lbl">Avaliações internas</div><div class="val">${evs.length}</div><div class="sub">${lastEv ? 'última: ' + esc(lastEv.code) + ' · ' + fmtDate(lastEv.date) + ' · ' + esc(lastEv.type) : 'nenhum ciclo registrado'}</div></div>
-      </div>
-      <div class="rdc-chapters mt12">${RDC665.chapterStats(all).map((c) => `<button type="button" class="rdc-chapter" data-chapter="${escAttr(c.chapter)}" title="Filtrar o checklist por este capítulo"><span class="rdc-ch-name">${esc(c.short)}</span><span class="rdc-ch-pct">${c.pct == null ? '—' : fmtPct(c.pct)}</span>${rdcBarOnly(c.pct)}<span class="rdc-ch-sub">${c.total} itens · ${c.C} C · ${c.NC} NC · ${c.OBS} OBS · ${c.NA} NA${c.Pendente + c['Em análise'] ? ' · ' + (c.Pendente + c['Em análise']) + ' pend.' : ''}</span></button>`).join('')}</div>
-      <div class="hint mt8">Baseline oficial de outubro/2023 preservado: ${st.baseline.C} C · ${st.baseline.NC} NC · ${st.baseline.OBS} OBS · ${st.baseline.NA} NA (${fmtDate(RDC665_META.baseline_date)}) · ${st.changed} item(ns) com status atual diferente do baseline${st.relinked ? ' · ' + st.relinked + ' com vínculos alterados' : ''}.</div>`;
+    dashEl.innerHTML = rdcDashboardHtml(s);
     dashEl.querySelectorAll('[data-rdc-go]').forEach((el) => (el.onclick = () => { const [k, v] = el.dataset.rdcGo.split(':'); if (k === 'tab') { activeTab = v; if (tabs) { tabs.cur = v; tabs.render(); } renderBody(); main.scrollTop = 0; } else if (k === 'status') gotoChecklist({ status: v, only: '' }); else if (k === 'only') gotoChecklist({ only: v, status: '' }); }));
     dashEl.querySelectorAll('[data-chapter]').forEach((el) => (el.onclick = () => gotoChecklist({ chapter: el.dataset.chapter, section: '' })));
   };
@@ -313,13 +405,15 @@ Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, mai
     const all = RDC665.requirements(s); const chapters = RDC665.chapterStats(all); const resps = RDC665.responsibleOptions(all);
     const opt = (v, l, sel) => `<option value="${escAttr(v)}" ${sel ? 'selected' : ''}>${esc(l)}</option>`;
     bodyEl.innerHTML = `${flt.doc ? `<div class="alert info mb8"><div>Mostrando somente requisitos vinculados ao documento <b>${esc(flt.doc)}</b>. <button type="button" class="btn xs" id="rdc-clear-doc">Limpar filtro de documento</button></div></div>` : ''}
+      ${rdcDiagHtml(s)}
+      <div class="hint mb8">Situação atual considera somente itens avaliados com evidência; o baseline de out/2023 é histórico. Itens nascem <b>Pendente</b> e não exigem plano de ação até serem avaliados como <b>NC</b> ou <b>OBS</b> pelo RT/auditor.</div>
       <div class="card tight mb8 rdc-filters">
         <input type="text" id="rdc-q" placeholder="Buscar por nº, artigo, requisito, NC, evidência, responsável, documento…" value="${escAttr(flt.q)}" autocomplete="off" aria-label="Busca livre">
         <select id="rdc-chapter" aria-label="Capítulo"><option value="">Todos os capítulos</option>${chapters.map((c) => opt(c.chapter, c.short + ' (' + c.total + ')', flt.chapter === c.chapter)).join('')}</select>
         <select id="rdc-section" aria-label="Seção"><option value="">Todas as seções</option>${RDC665.sectionOptions(all, flt.chapter).map((x) => opt(x, rdcSectionShort(x), flt.section === x)).join('')}</select>
         <select id="rdc-status" aria-label="Status">${opt('', 'Todos os status', !flt.status)}${RDC_STATUS_ORDER.map((k) => opt(k, k + ' — ' + RDC_STATUS[k].label, flt.status === k)).join('')}</select>
         <select id="rdc-resp" aria-label="Responsável">${opt('', 'Todos os responsáveis', !flt.responsible)}${opt('__none__', '(sem responsável)', flt.responsible === '__none__')}${resps.map((x) => opt(x, x, flt.responsible === x)).join('')}</select>
-        <select id="rdc-only" aria-label="Filtro rápido">${opt('', 'Todos os itens', !flt.only)}${opt('nc', 'Somente NCs', flt.only === 'nc')}${opt('obs', 'Somente OBS', flt.only === 'obs')}${opt('na', 'Somente N/A', flt.only === 'na')}${opt('open', 'Somente NCs / OBS / Pendentes / Em análise', flt.only === 'open')}${opt('demand', 'Somente NC / OBS / Pendente (com plano)', flt.only === 'demand')}${opt('pend', 'Somente Pendentes / Em análise', flt.only === 'pend')}</select>
+        <select id="rdc-only" aria-label="Filtro rápido">${opt('', 'Todos os itens', !flt.only)}${opt('nc', 'Somente NCs', flt.only === 'nc')}${opt('obs', 'Somente OBS', flt.only === 'obs')}${opt('na', 'Somente N/A', flt.only === 'na')}${opt('open', 'Somente NCs / OBS / Pendentes / Em análise', flt.only === 'open')}${opt('demand', 'Somente NC / OBS atuais (com plano)', flt.only === 'demand')}${opt('pend', 'Somente Pendentes / Em análise', flt.only === 'pend')}</select>
         <button type="button" class="btn sm" id="rdc-clear">Limpar filtros</button>
       </div>
       <div id="rdc-list"></div>`;
@@ -351,15 +445,7 @@ Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, mai
 
   /* ----- planos ----- */
   const renderPlanosTab = () => {
-    const rows = RDC665.actionRows(s); const open = rows.filter((x) => ['Aberta', 'Em andamento'].includes(x.action_status)); const doing = rows.filter((x) => x.action_status === 'Em andamento').length; const done = rows.filter((x) => ['Concluída', 'Validada'].includes(x.action_status)); const late = rows.filter((x) => x.overdue);
-    bodyEl.innerHTML = `<div class="alert info mb12"><div>As <b>7 NCs</b> e a <b>1 OBS</b> do baseline de outubro/2023 foram transformadas em planos de ação rastreáveis (sugestões do seed). O baseline nunca é alterado: cada tratamento registra histórico no item e trilha de auditoria. <b>Concluída</b> e <b>Validada</b> exigem evidência de eficácia; <b>Validada</b> exige perfil com permissão de aprovação (RT / Diretoria).</div></div>
-      <div class="grid4 mb12">
-        <div class="stat card ${open.length ? 'warn' : 'ok'}"><div class="lbl">Planos em aberto</div><div class="val">${open.length}</div><div class="sub">Aberta ou Em andamento · ${doing} em andamento</div></div>
-        <div class="stat card ${late.length ? 'late' : 'ok'}"><div class="lbl">Com prazo vencido</div><div class="val">${late.length}</div><div class="sub">${late.length ? late.map((x) => '#' + x.number).join(', ') : 'nenhum plano atrasado'}</div></div>
-        <div class="stat card ${done.length ? 'ok' : ''}"><div class="lbl">Concluídos / validados</div><div class="val">${done.length}</div><div class="sub">${rows.filter((x) => x.action_status === 'Validada').length} validado(s) por eficácia</div></div>
-        <div class="stat card"><div class="lbl">Total de planos</div><div class="val">${rows.length}</div><div class="sub">rastreáveis por código PA-665-nnn</div></div>
-      </div>
-      ${rows.length ? `<div class="grid2">${rows.map((x) => rdcPlanCardHtml(x, { canE, canA: can('conformidade_rdc', 'A') && !Auth.isTempAuditor() })).join('')}</div>` : emptyState('📋', 'Nenhum plano de ação registrado. Itens com status NC, OBS ou Pendente geram um plano automaticamente ao serem salvos.')}`;
+    bodyEl.innerHTML = rdcPlanosTabHtml(s, { canE, canA: can('conformidade_rdc', 'A') && !Auth.isTempAuditor() });
     rdcBindLinks(bodyEl);
     bodyEl.querySelectorAll('[data-open-req]').forEach((b2) => (b2.onclick = () => openRequirementModal(b2.dataset.openReq, refresh)));
     bodyEl.querySelectorAll('[data-plan-status]').forEach((sel) => (sel.onchange = async () => { const id = sel.dataset.planStatus; const next = sel.value; sel.disabled = true; try { await RDC665.setActionStatus(id, next); toast(`Plano do item atualizado: ${next}.`, 'ok'); refresh(); } catch (e) { toast(e.message || String(e), 'err', 7500); sel.value = (RDC665.reqById(id, s).current.action_status || 'Aberta'); sel.disabled = false; } }));
@@ -379,11 +465,7 @@ Routes.conformidade_rdc = { module: 'conformidade_rdc', render: async (p, q, mai
 
   /* ----- cobertura por documento ----- */
   const renderDocsTab = () => {
-    const covs = RDC665.coverageByDoc(s); const active = RDC665.activeDocs(s); const without = active.filter((d) => !RDC665.docCoverage(d.code, s).linked); const withLinks = active.length - without.length;
-    bodyEl.innerHTML = `${without.length ? `<div class="alert warn mb12"><div>${without.length} documento(s) ativo(s) sem vínculo com o checklist RDC 665: ${without.map((d) => `<b>${esc(d.code)}</b>`).join(', ')}. Avalie se o escopo é coberto por outro POP/MAN ou vincule os requisitos aplicáveis no detalhe de cada item.</div></div>` : `<div class="alert ok mb12"><div>Todos os documentos POP/MAN ativos possuem ao menos um requisito RDC 665 vinculado.</div></div>`}
-      <p class="hint mb8">${withLinks} de ${active.length} documentos POP/MAN ativos possuem vínculo com o checklist. Cobertura RDC = requisitos do checklist vinculados ao documento · % Conformidade do documento = C / (C + NC + OBS) entre os vinculados.</p>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Documento</th><th>Tipo</th><th class="num">Req. vinculados</th><th class="num">C</th><th class="num">NC</th><th class="num">OBS</th><th class="num">NA</th><th class="num">Pend.</th><th>% Conformidade</th><th></th></tr></thead><tbody>${covs.map((c) => `<tr><td>${c.doc ? `<a href="#/documentos/${c.doc.id}"><b>${esc(c.code)}</b></a> — ${esc(c.title)}` : `<b>${esc(c.code)}</b> <small class="muted">(sem documento ativo)</small>`}</td><td>${c.doc ? badge(DOC_TYPES[c.doc_type] || c.doc_type, c.doc_type === 'MAN' ? 'purple' : 'blue') : badge('Não cadastrado', 'amber')}</td><td class="num"><b>${c.linked}</b></td><td class="num">${c.C}</td><td class="num">${c.NC}</td><td class="num">${c.OBS}</td><td class="num">${c.NA}</td><td class="num">${c.Pendente + c['Em análise']}</td><td style="min-width:150px">${c.linked ? rdcPctBar(c.pct) : badge('sem vínculo', 'amber')}</td><td class="nowrap">${c.linked ? `<button type="button" class="btn xs" data-doc-filter="${escAttr(c.code)}">Ver requisitos</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-      <p class="hint mt8">No detalhe de cada documento (Documentos e Lista Mestra) há o indicador de cobertura RDC e o botão <b>Ver requisitos RDC relacionados</b>.</p>`;
+    bodyEl.innerHTML = rdcDocsTabHtml(s);
     bodyEl.querySelectorAll('[data-doc-filter]').forEach((b2) => (b2.onclick = () => gotoChecklist({ doc: b2.dataset.docFilter, status: '', only: '', chapter: '', section: '', responsible: '', q: '' })));
   };
 

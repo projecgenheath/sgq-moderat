@@ -285,29 +285,44 @@ e aceita links diretos: `#/conformidade-rdc?item=22` (abre o item), `?tab=planos
 `?tab=avaliacoes`, `?tab=docs`, `?tab=checklist&doc=POP-004` (filtra pelos requisitos vinculados ao
 documento).
 
-**Base oficial (seed idempotente).** O checklist de auditoria de **outubro/2023** (146 itens,
-`src/rdc665_data.js`) é carregado no estado em `rdc_requirements` (id `rdc665-req-001`…`rdc665-req-146`),
-com **baseline imutável** em `r.baseline` (status, ocorrência/NC, evidência 2023, data 25/10/2023,
+**Base oficial (seed idempotente) — baseline é histórico.** O checklist de auditoria de **outubro/2023**
+(146 itens, `src/rdc665_data.js`) é carregado no estado em `rdc_requirements` (id `rdc665-req-001`…`rdc665-req-146`),
+com **baseline imutável e apenas histórico** em `r.baseline` (status, ocorrência/NC, evidência 2023, data 25/10/2023,
 documentos e RQs originais): **126 C · 7 NC · 1 OBS · 12 NA** (NCs 22/004-23, 24/005-23, 25/005-23,
 26/005-23, 39/006-23, 76/007-23, 86/008-23; OBS 14; NA 35, 55, 57, 75, 80, 82, 137–142; itens
-137–142 sem vínculo documental). A **situação atual** fica em `r.current` (status C/NC/OBS/NA/Pendente/
+137–142 sem vínculo documental; **94,0%** = 126/134, NA fora do denominador). A **situação atual** fica em `r.current` (status C/NC/OBS/NA/Pendente/
 Em análise, responsável, prazo, evidência atual, observação, plano de ação, status do tratamento,
 evidência de eficácia e última avaliação) e os vínculos editáveis em `r.doc_codes`/`r.rq_codes`.
+**Todo item nasce `Pendente`** (não copia o baseline): responsável, plano de ação, evidência, observação,
+`action_status`, `efficacy_evidence` vazios, `due_date` nulo e `last_evaluation` nulo. A situação atual só
+considera itens avaliados com evidência pelo RT/auditor — nenhum item é declarado conforme automaticamente.
 `RDC665.ensure()` roda na migração (`migrateSettings`) e em cada render: remove duplicatas do mesmo
 id (mantém a versão mais recente), faz backfill sem sobrescrever edição local e grava
-`meta.rdc665` (`seed_version`, `baseline_date`, `baseline_items: 146`). Nada do baseline é apagado
-quando o status atual muda — o detalhe do item mostra sempre o baseline e o histórico (*timeline*
-append-only) registra cada alteração com autor, data, de → para e observação. As coleções novas
-(`rdc_requirements`, `rdc_actions`, `rdc_evaluations`) entram no `DB.empty()`, no backup JSON, no
-IndexedDB offline e no `app_state` da nuvem (merge/Realtime por `id`/`updated_at`).
+`meta.rdc665` (`seed_version`, `baseline_date`, `baseline_items: 146`, `reanalysis_version`, `reanalysis_at`,
+`reanalysis_items`). **Migração idempotente da reanálise (v2.7.0):** estados legados em que `current.status`
+era só uma cópia do baseline (sem `last_evaluation`, sem evidência/observação/eficácia/prazo e com histórico
+contendo apenas eventos `baseline`) passam a `Pendente`, têm os campos atuais limpos, recebem um evento de
+histórico `reanalise` ("Reanálise 30/12/2026: situação atual não comprovada pelos registros do SGQ; resultado
+de out/2023 mantido apenas como baseline histórico") e têm removidos os planos `rdc_actions` com
+`source: 'seed'` e `opened_by_name: 'Sistema'`. A marca `meta.rdc665.reanalysis_version` garante idempotência
+(segunda execução não duplica histórico nem recria planos) e itens com edição real, avaliação, evidência,
+observação ou histórico não-baseline **nunca** são tocados. Nada do baseline é apagado quando o status atual
+muda — o detalhe do item mostra sempre o baseline (como histórico) e a *timeline* append-only registra cada
+alteração com autor, data, de → para e observação. As coleções (`rdc_requirements`, `rdc_actions`,
+`rdc_evaluations`) entram no `DB.empty()`, no backup JSON, no IndexedDB offline e no `app_state` da nuvem
+(merge/Realtime por `id`/`updated_at`).
 
-**Dashboard e filtros.** Cards clicáveis: % de conformidade atual (e do baseline), conformes, não
-conformes, observações, não aplicáveis, pendentes/em análise, planos em aberto e avaliações internas.
-**% de conformidade = C / (C + NC + OBS)** — NA não entra no denominador (baseline: 126/134 =
-**94,0%**). Há barras por capítulo (clique filtra) e filtros combináveis por capítulo, seção, status,
+**Dashboard e filtros (situação atual x baseline histórico).** Cards clicáveis: **% Conformidade atual**
+(mostra **"Não avaliada"** quando `evaluated = 0`, com subtítulo "0 de 146 reavaliados · baseline out/2023
+(histórico): 94,0% — não é conformidade atual"), conformes, não conformes, observações, não aplicáveis,
+pendentes/em análise, planos em aberto e avaliações internas. **% de conformidade atual = C / (C + NC + OBS)
+entre os itens já avaliados na situação atual** (NA não entra; `pct = null` sem itens avaliados). O baseline
+de outubro/2023 (**94,0%**) aparece sempre rotulado como **histórico**, nunca como conformidade atual. Há
+barras por capítulo (clique filtra; `—` quando o capítulo não tem itens avaliados; subtítulo traz C/NC/OBS/NA,
+pendentes e o % do baseline histórico) e filtros combináveis por capítulo, seção, status,
 responsável, texto livre (nº, artigo, requisito, NC, evidência, documento, sinônimos como "NCs
 abertas") e atalhos *Somente NCs*, *Somente OBS*, *Somente N/A*, *Somente NCs/OBS/Pendentes/Em
-análise*, *Somente NC/OBS/Pendente (com plano)*, *Somente Pendentes/Em análise*; a tabela é paginada
+análise*, *Somente NC/OBS atuais (com plano)*, *Somente Pendentes/Em análise*; a tabela é paginada
 (25/50/100/todos) com destaque visual por status e contador "N de 146 requisitos · filtro: …".
 
 **Detalhe/edição do item.** Modal com requisito, artigo, capítulo/seção, baseline oficial (status,
@@ -317,18 +332,24 @@ documento ativo nem formulário, explica que é *registro esperado (pendente)*, 
 Agenda que o geram e indica onde tratar), campos da situação atual (status, responsável com
 sugestões, prazo, status do tratamento, evidência atual, observação, plano de ação, evidência de
 eficácia), histórico e botão *Atividade / Comentários / Anexos* (trilha ALCOA+). Adicionar/remover
-vínculo grava histórico (`vinculo`) e auditoria. Validações: **NC/OBS/Pendente exigem responsável e
-plano de ação**; `Concluída`/`Validada` exigem **evidência de eficácia**; `Validada` exige perfil com
-permissão **A**. Toda gravação é transacional (`DB.tx`) e auditada (`rdc_requirements`).
+vínculo grava histórico (`vinculo`) e auditoria. Validações: **NC/OBS exigem responsável e
+plano de ação** (Pendente e Em análise **não exigem** plano); `Concluída`/`Validada` exigem **evidência de
+eficácia**; `Validada` exige perfil com permissão **A**. Toda gravação é transacional (`DB.tx`) e auditada
+(`rdc_requirements`). Os rótulos dos campos dizem "obrigatório para NC / OBS"; o badge do topo diferencia
+"situação atual diferente do baseline" de "situação atual igual ao baseline histórico" e, quando for o caso,
+"não reavaliado na situação atual".
 
-**Planos de ação (NCs e OBS).** As 7 NCs e a 1 OBS do baseline já nascem como planos rastreáveis
-`PA-665-nnn` (`rdc_actions`), com responsável e plano sugeridos no seed e situação `Aberta`; qualquer
-item que passe a NC/OBS/Pendente ganha plano automaticamente ao ser salvo/avaliado. A aba *Planos de
-ação* mostra cards com origem (NC/OBS/ocorrência), plano, responsável, prazo (alerta de vencido),
-situação do requisito vs. baseline, evidência de eficácia, vínculos e o select de tratamento
-**Aberta → Em andamento → Concluída → Validada** (concluir/validar sem eficácia é recusado; validar
-exige **A**; perfil só com **A**, como a Diretoria, apenas valida planos `Concluída`). Planos de itens
-do baseline continuam visíveis mesmo que o status atual fique conforme.
+**Planos de ação (somente NC/OBS atuais).** O baseline de out/2023 (7 NCs + 1 OBS) é **histórico e não gera
+planos**. Um plano rastreável `PA-665-nnn` (`rdc_actions`, `source: 'requisito'`, `origin` = status atual,
+`occurrence` vazia, aberto pelo ator real) é criado somente quando um item tem status **atual** `NC` ou `OBS`
+(ao salvar ou aplicar uma avaliação), com responsável e plano de ação informados na situação atual — sem
+fallback automático para as sugestões do seed. A aba *Planos de ação* mostra estado vazio honesto quando não
+há planos atuais ("As 7 NCs e a 1 OBS do baseline de outubro/2023 são histórico e não foram transformadas
+automaticamente em planos atuais"); com planos, mostra cards com origem (NC/OBS atual), plano, responsável,
+prazo (alerta de vencido), situação do requisito vs. baseline histórico, evidência de eficácia, vínculos e o
+select de tratamento **Aberta → Em andamento → Concluída → Validada** (concluir/validar sem eficácia é
+recusado; validar exige **A**; perfil só com **A**, como a Diretoria, apenas valida planos `Concluída`).
+Um plano já aberto para um item continua no histórico mesmo que o status atual volte a conforme.
 
 **Avaliações internas (histórico de ciclos).** *Nova avaliação interna* registra data, tipo
 (Auditoria interna / Reavaliação / Verificação de eficácia), título, auditor, notas e o resultado
@@ -337,35 +358,57 @@ somente alterados"). O ciclo nasce `Registrada` (código `AV-RDC-AAAA-NNN`) e po
 na criação ou depois (botão *Aplicar ao status atual*, com confirmação): o status atual e a última
 avaliação de cada item são atualizados, o histórico recebe um evento `avaliacao`, o ciclo vira
 `Aplicada` e o baseline de out/2023 **nunca** é alterado; ciclos anteriores ficam preservados.
-Pré-validação atômica: se algum resultado NC/OBS/Pendente não tiver responsável/plano (nem sugestão
-do seed), nada é aplicado e a mensagem indica os itens; reaplicar o mesmo ciclo é bloqueado (409).
+Pré-validação atômica: se algum resultado **NC/OBS** não tiver responsável/plano informados na situação atual
+(não usa sugestões do seed), nada é aplicado e a mensagem indica os itens; resultado `Pendente` **não exige**
+plano; reaplicar o mesmo ciclo é bloqueado (409). O modal *Nova avaliação* já vem com o status atual
+(`Pendente` até reavaliar) e explica que só NC/OBS exigem responsável e plano.
 
-**Cobertura por documento.** No detalhe de cada POP/MAN (Documentos e Lista Mestra) aparecem o
-indicador **"RDC 665: N req. · % / NC / OBS"** e o botão **✅ Ver requisitos RDC relacionados (N)**,
-que abre o checklist filtrado por aquele documento. A aba *Cobertura por documento* lista os POP/MAN
+**Cobertura por documento (vínculo documental ≠ conformidade).** No detalhe de cada POP/MAN (Documentos e
+Lista Mestra) aparece o indicador de cobertura documental **"RDC 665: N requisito(s) vinculado(s)"** e o
+estado de avaliação separado (**"RDC 665: pendente de reavaliação"** enquanto não houve reavaliação; depois,
+"RDC 665 avaliação atual: C · NC · OBS" dos itens vinculados já avaliados na situação atual), além do botão
+**✅ Ver requisitos RDC relacionados (N)**, que abre o checklist filtrado por aquele documento. O badge nunca
+usa verde nem percentual de conformidade. A aba *Cobertura por documento* lista os POP/MAN
 ativos e eventuais códigos citados sem documento ativo, com nº de requisitos vinculados, C/NC/OBS/NA/
-pendentes, % de conformidade entre os vinculados e alerta para documentos ativos ainda sem vínculo
+pendentes **atuais**, coluna "Avaliação atual" (barra só quando há itens avaliados; senão
+"pendente de reavaliação") e alerta para documentos ativos ainda sem vínculo
 (no estado real de 30/12/2026: 22 documentos ativos, 21 com vínculo; POP-021 sem vínculo). O grafo de
 referências (docs/RQs citados nos POPs) é usado para pré-preencher os chips; vínculos atuais podem
 ser adicionados/removidos no item.
 
+**Diagnóstico de registros do SGQ (aba Checklist).** Painel recolhível no topo do checklist com as contagens
+reais do estado: `form_submissions` preenchidas, POP/MAN ativos, avaliações internas (`rdc_evaluations`),
+auditorias, treinamentos (e ciências assinadas), NCs e CAPAs válidas (não anuladas) vs. anuladas,
+fornecedores/avaliações, riscos, revisões gerenciais, lotes de produção, inspeções de recebimento, rotinas
+concluídas e **rotinas concluídas sem formulário/evidência** (`status: 'done'` sem `form_submission_id` e sem
+`evidence_attachment_id`). Fecha com o aviso fixo: **"Nenhum item foi declarado conforme automaticamente; a
+avaliação é do RT/auditor."** O painel não declara conformidade — apenas mostra o que existe de fato para
+sustentar uma futura reavaliação.
+
 **Assistente IA.** O contexto compacto ganhou as seções `rdc665_actions`, `rdc665_requirements` e
 `rdc665_doc_coverage` (condicionadas a `can('conformidade_rdc','V')`) e o resumo `totals.rdc665`
-(totais, baseline, % por capítulo, NCs/OBS abertas, pendências e cobertura por documento com os itens
-de cada um). Com perguntas focadas em RDC/pendências/capítulos as seções RDC recebem mais espaço no
-orçamento de 18.000 caracteres e os itens NC/OBS/abertos sobem no ranking; buscas como "POP-004 RDC
-665", "NC RDC 665" e "item 22" devolvem links diretos (`#/conformidade-rdc?item=22`,
-`?tab=planos`, `?tab=checklist&doc=POP-004`). Sugestões novas na barra do Assistente: *"Quais NCs da
+(totais da situação atual, baseline histórico, `baseline_historical: true`, `reanalysis_version`,
+`percent_rule`, % por capítulo, NCs/OBS abertas na situação atual, pendências e cobertura documental
+por documento com os itens de cada um). Com perguntas focadas em RDC/pendências/capítulos as seções
+RDC recebem mais espaço no orçamento de 18.000 caracteres e os itens NC/OBS/abertos sobem no ranking;
+buscas como "POP-004 RDC 665", "NC RDC 665" e "item 22" devolvem links diretos
+(`#/conformidade-rdc?item=22`, `?tab=planos`, `?tab=checklist&doc=POP-004`); a linha de busca da RDC
+mostra a situação atual (ex.: "não avaliada (baseline histórico: 94,0%)"), sem apresentar o baseline
+como conformidade atual. Sugestões na barra do Assistente: *"Quais NCs da
 RDC 665 estão abertas?"*, *"O que o POP-004 cobre da RDC 665?"* e *"Como está a conformidade por
-capítulo?"*. O prompt de sistema orienta o uso das seções, da regra de % e dos links; não há novas
-ações de escrita da IA para o checklist (edição é na tela).
+capítulo?"*. O prompt de sistema orienta o uso das seções, a regra de % atual (`pct = null` sem itens
+avaliados), que `rdc665_actions` só tem planos de NC/OBS atuais, que cobertura documental não é
+conformidade, que `Pendente` não exige plano e que o baseline de out/2023 é histórico e nunca deve ser
+apresentado como conformidade atual; não há ações de escrita da IA para o checklist (edição é na tela).
 
 **Dossiê e exportações.** *KPIs e Revisão Gerencial › Dossiê* ganhou a parte **Conformidade RDC
 665/2022** (`07_Conformidade_RDC_665/Checklist_RDC665_2022.pdf` e `checklist_rdc665_2022.csv`). Na
 tela do checklist, **⬇ Exportar CSV** (UTF-8 com BOM, separador `;`, 146 linhas + cabeçalho: status
-atual e baseline, evidências, responsável, prazo, plano, tratamento, eficácia, vínculos, última
-avaliação) e **⬇ Exportar PDF** (resumo, capítulos, tabela e planos) exportam o filtro atual quando
-há um; use **Imprimir** do navegador (Ctrl+P) para impressão limpa.
+atual e **baseline histórico** — colunas "Status baseline (histórico)", "Ocorrência/NC baseline (histórico)",
+"Evidência 2023 (baseline)" —, evidências, responsável, prazo, plano, tratamento, eficácia, vínculos,
+última avaliação) e **⬇ Exportar PDF** (resumo com aviso de situação atual não avaliada e baseline apenas
+histórico, capítulos, tabela, planos atuais e legenda) exportam o filtro atual quando há um; use
+**Imprimir** do navegador (Ctrl+P) para impressão limpa.
 
 **Permissões (matriz `conformidade_rdc` em `src/core.js`):**
 
@@ -383,12 +426,12 @@ checagem de auditor temporário era inalcançável (`Auth.current()` é nulo nes
 temporário não conseguia nem visualizar módulos; agora `can()` devolve `V`/`R` conforme a matriz
 `AUDITOR` de cada módulo.
 
-**Testes:** `node scripts/test_rdc665.mjs` — **17/17** (detalhes em `tests/plano-testes.md`).
-Além dele, toda a suíte Node foi reexecutada sem regressão (`test_assistant` 20/20, `test_cloud`
-10/10, `test_cloud_conflict` 13/13, `test_doc_code` OK, `test_ingest_cancel` 14/14, `test_local` OK,
-`test_realtime` 14/14) e a tela foi exercitada com jsdom sobre o `index.html` gerado e o snapshot
-real da nuvem (render das 4 abas, filtros, modal/gravação, vínculo, avaliação aplicada, cobertura no
-detalhe do POP-004, rota `#/conformidade-rdc`, deep links e auditor temporário).
+**Testes:** `node scripts/test_rdc665.mjs` — **20/20** (detalhes em `tests/plano-testes.md`), incluindo
+seed/`Pendente`, migração legada idempotente, planos só para NC/OBS atuais, validações, filtros, vínculos,
+cobertura documental, permissões, avaliações internas, UI honesta sem DOM (dashboard "Não avaliada", badge do
+documento, painel de diagnóstico, aba Planos vazia), CSV/PDF e Assistente IA. Além dele, toda a suíte Node
+(20 arquivos) foi reexecutada sem regressão na v2.7.0 e o estado real `moderat` foi migrado com backup prévio,
+PATCH otimista e conferência pela API administrativa (ver 3.26).
 
 **Limitações conhecidas:** os RQs sem documento ativo/formulário publicado no estado atual (0
 `form_templates`) aparecem como *registro esperado (pendente)* — não são criados automaticamente; o
@@ -735,6 +778,91 @@ e as rotinas concluídas ficam em `routine_executions`. O mesmo problema afetava
   registradas, RQ-022/021/025/033/038/042/012/005/026/045/auditorias/FMEA/POP-008, NCs/CAPAs baixadas como histórico, PDF e UI/build/docs.
 - **Versão:** `src/ui.js`/`src/app.js` passam a **v2.6.9**; `index.html` e `SGQ-Moderat.html` idênticos.
 
+## 3.26) ✅ Conformidade RDC 665 honesta: baseline de out/2023 é histórico, situação atual nasce Pendente e só vale o que foi reavaliado com evidência (v2.7.0)
+
+Correção do problema: a tela de **Conformidade RDC 665** apresentava o checklist de auditoria de **outubro/2023**
+como se fosse a situação atual — todo item nascia com o status do baseline (126 C · 7 NC · 1 OBS · 12 NA),
+o card "% Conformidade atual" mostrava **94,0%** e as 7 NCs + 1 OBS do baseline viravam 8 planos de ação
+automáticos (`source: 'seed'`, abertos por "Sistema"). Isso sugeria conformidade comprovada sem nenhuma
+evidência registrada no SGQ.
+
+- **Domínio (`src/rdc665.js`):**
+  - `initialCurrent()` nasce `status: 'Pendente'`, com responsável, plano, tratamento, evidência de eficácia,
+    evidência e observação vazios, `due_date: null` e `last_evaluation: null`; o seed/backfill nunca copia o
+    status do baseline para a situação atual.
+  - `RDC_DEMAND_STATUSES = ['NC', 'OBS']`: só NC/OBS atuais exigem responsável e plano de ação (em
+    `saveRequirement`, `_applyEvaluation` e `createEvaluation`, **sem fallback** para sugestões do seed);
+    `Pendente` e `Em análise` não exigem plano e não geram plano. O help de `Pendente` e as mensagens de erro
+    citam apenas NC/OBS.
+  - Planos atuais (`rdc_actions`) só existem para itens com status **atual** NC/OBS (`ensureActionFor` /
+    `makeAction`: `source: 'requisito'`, `origin` = status atual, `occurrence` vazia, ator e data reais); o
+    baseline não cria planos. `actionRows` não cai mais na ocorrência/origem do baseline.
+  - **Migração idempotente da reanálise** em `ensure()`: itens legados cuja situação atual era só uma cópia
+    do baseline (`current.status === baseline.status`, sem `last_evaluation`, sem evidência/observação/
+    eficácia/prazo, histórico só com `type: 'baseline'`) passam a `Pendente` com campos atuais limpos,
+    recebem histórico `type: 'reanalise'` com a nota *"Reanálise 30/12/2026: situação atual não comprovada
+    pelos registros do SGQ; resultado de out/2023 mantido apenas como baseline histórico"* e têm removidos os
+    planos `source: 'seed'` / `opened_by_name: 'Sistema'`. A marca `meta.rdc665.reanalysis_version`
+    (`2026-12-30.1`), `reanalysis_at` e `reanalysis_items` tornam a migração idempotente; itens com edição
+    real, avaliação, evidência, observação ou histórico não-baseline nunca são tocados, e um item NC/OBS
+    atual remanescente ganha plano `source: 'requisito'` com o ator real.
+  - `stats()` mantém `pct = null` com `evaluated = 0`; `pending` = Pendente + Em análise; o baseline continua
+    intacto (126 C · 7 NC · 1 OBS · 12 NA · 94,0%).
+  - CSV/PDF: colunas e textos deixam explícito o baseline **histórico** vs. a situação atual; o PDF avisa
+    "Situação atual ainda NÃO AVALIADA" quando for o caso, lista "Planos de ação atuais — NC / OBS" (ou diz
+    que não há) e a legenda explica que o baseline não representa a situação atual.
+- **UI (`src/page_conformidade_rdc.js`, `src/style.css`):**
+  - Card **"% Conformidade atual"** mostra **"Não avaliada"** quando `evaluated = 0`, com subtítulo
+    *"0 de 146 reavaliados · baseline out/2023 (histórico): 94,0% — não é conformidade atual"*; com itens
+    avaliados, mostra o % apenas dos avaliados (C/(C+NC+OBS)) e o baseline ao lado como histórico. Alerta
+    "Situação atual ainda não avaliada" com os 146 itens Pendentes. Capítulos mostram `—` sem itens
+    avaliados, C/NC/OBS/NA atuais, pendentes e o % do baseline histórico no subtítulo. Cabeçalho e subtítulo
+    da página: *"Situação atual considera somente itens avaliados com evidência; o baseline de out/2023 é
+    histórico."*
+  - Cards de Conformes/Não conformes/Observações/Não aplicáveis mudam de tom apenas com a situação atual
+    (0 C não fica verde); filtros, rótulos e modal *Nova avaliação* dizem "obrigatório para NC / OBS" e
+    "Somente NC / OBS atuais (com plano)"; filtro `demand` usa só NC/OBS. `rdcDetailHtml` mostra o badge
+    "situação atual diferente do baseline" (ou "igual ao baseline histórico") e "não reavaliado na situação
+    atual"; a linha do item Pendente mostra "somente baseline 2023".
+  - **Cobertura por documento ≠ conformidade:** `rdcDocCoverageBadge` (usado em Documentos e Lista Mestra)
+    mostra "RDC 665: N requisito(s) vinculado(s)" + estado de avaliação separado ("pendente de
+    reavaliação" sem itens avaliados; "RDC 665 avaliação atual: C · NC · OBS" depois), sem badge verde nem
+    percentual. A aba *Cobertura por documento* troca a coluna "% Conformidade" por "Avaliação atual"
+    (barra só com itens avaliados) e explica que vínculo documental não é conformidade.
+  - **Painel "Diagnóstico de registros do SGQ"** no topo da aba Checklist: `rdcDiagnostics`/`rdcDiagHtml`
+    contam `form_submissions` preenchidas, POP/MAN ativos, avaliações internas, auditorias, treinamentos
+    (+ ciências assinadas), NCs/CAPAs válidas (não anuladas) vs. anuladas, fornecedores/avaliações, riscos,
+    revisões gerenciais, lotes de produção, inspeções de recebimento, rotinas concluídas e **rotinas
+    concluídas sem formulário/evidência** (`done` sem `form_submission_id` e sem `evidence_attachment_id`),
+    com o aviso fixo **"Nenhum item foi declarado conforme automaticamente; a avaliação é do RT/auditor."**
+  - Aba *Planos de ação*: estado vazio honesto (as 7 NCs + 1 OBS do baseline são histórico e não foram
+    transformadas automaticamente em planos); removida a frase antiga.
+- **Assistente IA (`src/assistant_context.js`, `src/assistant_ai.js`):** `totals.rdc665` expõe a situação
+  atual (C=0, NC=0, OBS=0, NA=0, Pendente=146, `pct: null`, `evaluated: 0`, `pending_items`), o baseline
+  histórico intacto com `baseline_historical: true` e `reanalysis_version`, `actions_total: 0`,
+  `evaluations: 0`, `percent_rule` atualizada e cobertura documental com `pct: null`; `rdc665_actions` fica
+  vazio sem NC/OBS atuais; o highlight de pendências e a busca local mostram "situação atual não avaliada /
+  pendente de reavaliação (baseline histórico: 94,0%)" em vez de 94,0% como conformidade; o prompt de
+  sistema proíbe apresentar o baseline como conformidade atual.
+- **Estado real `moderat` (30/12/2026 20:03 UTC):** backup prévio em temp
+  (`prod_before_rdc_reanalysis_1_*.json`), simulação (dry-run) validada e PATCH otimista por `updated_at`
+  (`2026-12-30T19:57:23.296+00:00` → `2026-12-30T20:03:12.119+00:00`), com 1 log append-only em
+  `audit_logs` (`rdc665-reanalise-2026-12-30-audit`, seq 1081). Conferência pela API: **146 itens
+  Pendentes**, `rdc_actions: 0`, `rdc_evaluations: 0`, baseline **126 C / 7 NC / 1 OBS / 12 NA (94,0%)**
+  inalterado, `current.evidence` vazio nos 146, histórico de cada item = `baseline` + `reanalise`,
+  `meta.rdc665.reanalysis_version = 2026-12-30.1` / `reanalysis_items = 146`; nenhuma outra coleção foi
+  alterada (68 documentos, 1 `form_submissions`, 37 rotinas, 859 execuções, 35 NCs e 35 CAPAs, 28
+  equipamentos, 53 assinaturas eletrônicas). Diagnóstico real: 22 POP/MAN ativos, 0 auditorias, 0
+  treinamentos (7 ciências, 1 assinada), 0 NCs/CAPAs válidas (35+35 anuladas), 0 fornecedores/riscos/
+  revisões/lotes/inspeções, 27 rotinas concluídas — todas as 27 sem formulário/evidência.
+- **Testes:** `scripts/test_rdc665.mjs` reescrito (20 blocos: seed/`Pendente`, migração legada idempotente e
+  proteção de itens editados, validações só NC/OBS, planos atuais, tratamento/efetividade, filtros,
+  vínculos, cobertura, `rqTarget`, permissões, avaliações internas, UI honesta, diagnóstico, CSV/PDF,
+  Assistente IA, não regressão); `scripts/test_rq_catalog.mjs` ajustado (situação atual Pendente + baseline
+  histórico intacto); suíte Node inteira (20 arquivos) verde.
+- **Versão:** `src/ui.js`/`src/app.js` passam a **v2.7.0** (`v2.7.0 · ALCOA+` / `v2.7.0 · ambiente`);
+  `index.html` e `SGQ-Moderat.html` idênticos.
+
 ## 3.12) ☁ Nuvem (Supabase) — sincronização em tempo real multi-dispositivo
 O workspace completo (estado JSON do aplicativo de arquivo único) pode ser salvo no **projeto
 Supabase da empresa** (tabela `app_state`, RLS): os mesmos dados passam a existir em todos os
@@ -867,6 +995,7 @@ A **regra de prazo Notivisa fica sem número** até a empresa configurar (`NOTIV
   página pública do QR, formulário e salvamento). O estado real da nuvem foi inspecionado por API administrativa
   (sem expor segredos), com backup antes do reparo dos três planos do `MAQ3P4` e da atualização da função SQL
   pública; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente.
+- Na rodada v2.7.0 (Conformidade RDC 665 honesta — baseline histórico, situação atual Pendente, reanálise idempotente e painel de diagnóstico) a suíte Node inteira foi executada (20 arquivos, 248 blocos, todos verdes, incluindo `test_rdc665.mjs` reescrito com 20 blocos e `test_rq_catalog.mjs` ajustado). O estado real `moderat` foi migrado por script com backup prévio em temp, dry-run, PATCH otimista por `updated_at` e conferência pela API administrativa; os testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente e a tela do checklist não foi aberta em navegador nesta rodada (verificação por helpers de HTML sem DOM + suíte estática).
 - Na rodada v2.6.9 (registros vinculados nas RQs/documentos — aba “Registros”, contadores e PDF) a suíte Node inteira foi
   executada (20 arquivos, todos verdes, incluindo o novo `scripts/test_rq_records.mjs` com 10 blocos). O agregador foi
   conferido contra o snapshot real da nuvem e a tela/PDF em Chrome real headless; os testes Python/Playwright/PostgreSQL

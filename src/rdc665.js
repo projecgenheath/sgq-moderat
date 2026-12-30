@@ -1,12 +1,19 @@
 /* ============================================================
    CONFORMIDADE RDC 665/2022 — DOMÍNIO
    - Baseline oficial de outubro/2023 (146 itens) preservado em
-     rdc_requirements[id].baseline (nunca sobrescrito).
+     rdc_requirements[id].baseline (nunca sobrescrito) e tratado
+     como HISTÓRICO — não representa a situação atual.
    - Situação atual editável (status, responsável, prazo, evidência,
      observação, plano de ação, tratamento e evidência de eficácia).
-   - Planos de ação rastreáveis (7 NCs + 1 OBS do baseline) em rdc_actions.
+     Todo item nasce "Pendente" até ser reavaliado com evidência
+     pelo RT/auditor; "Pendente" não exige plano de ação.
+   - Planos de ação atuais (rdc_actions) somente para itens com status
+     atual NC ou OBS (nunca gerados automaticamente para o baseline).
    - Avaliações internas / reavaliações em rdc_evaluations, com resultados
      por item; ao aplicar, atualizam o status atual e registram histórico.
+   - Migração idempotente (meta.rdc665.reanalysis_version) converte estados
+     legados em que a situação atual só copiava o baseline para "Pendente",
+     registra o evento de reanálise e remove os planos seed do baseline.
    - Vínculos atuais (POP/MAN e RQ) editáveis em doc_codes / rq_codes;
      os vínculos originais ficam em baseline.doc_codes / baseline.rq_codes.
    ============================================================ */
@@ -15,6 +22,9 @@ const RDC665_META = {
   source: 'Checklist oficial de auditoria — outubro/2023',
   baseline_date: '2023-10-25',
   seed_version: '2023-10-25.1',
+  reanalysis_version: '2026-12-30.1',
+  reanalysis_date: '2026-12-30',
+  reanalysis_note: 'Reanálise 30/12/2026: situação atual não comprovada pelos registros do SGQ; resultado de out/2023 mantido apenas como baseline histórico',
   module: 'conformidade_rdc'
 };
 const RDC_STATUS = {
@@ -22,7 +32,7 @@ const RDC_STATUS = {
   NC: { label: 'Não conforme', short: 'NC', color: 'red', help: 'Requisito não atendido — exige plano de ação e responsável.' },
   OBS: { label: 'Observação', short: 'OBS', color: 'amber', help: 'Oportunidade de melhoria / observação — exige plano de ação e responsável.' },
   NA: { label: 'Não aplicável', short: 'NA', color: 'gray', help: 'Requisito não aplicável ao escopo da empresa.' },
-  Pendente: { label: 'Pendente', short: 'PEND', color: 'blue', help: 'Ainda não avaliado / aguardando evidência — exige plano de ação e responsável.' },
+  Pendente: { label: 'Pendente', short: 'PEND', color: 'blue', help: 'Ainda não avaliado / aguardando evidência — não exige plano de ação; a avaliação é do RT/auditor.' },
   'Em análise': { label: 'Em análise', short: 'ANÁLISE', color: 'purple', help: 'Evidência em análise pela Qualidade.' }
 };
 const RDC_STATUS_ORDER = ['C', 'NC', 'OBS', 'NA', 'Pendente', 'Em análise'];
@@ -31,7 +41,7 @@ const RDC_ACTION_COLOR = { 'Aberta': 'red', 'Em andamento': 'amber', 'Concluída
 const RDC_EVAL_TYPES = ['Auditoria interna', 'Reavaliação', 'Verificação de eficácia'];
 const RDC_REQ_PREFIX = 'rdc665-req-';
 const RDC_ACT_PREFIX = 'rdc665-act-';
-const RDC_DEMAND_STATUSES = ['NC', 'OBS', 'Pendente'];
+const RDC_DEMAND_STATUSES = ['NC', 'OBS'];
 
 const rdcClip = (v, n = 160) => { const s = String(v ?? ''); return s.length > n ? s.slice(0, Math.max(0, n - 1)) + '…' : s; };
 const rdcTitleCase = (s) => String(s || '').split(/\s+/).map((w) => (/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}$/.test(w) ? w.charAt(0) + w.slice(1).toLowerCase() : w)).join(' ');
@@ -69,12 +79,12 @@ const RDC665 = {
   actionCode(number) { return 'PA-665-' + String(number).padStart(3, '0'); },
 
   /* ---------- seed idempotente ---------- */
-  initialCurrent(it) {
-    const demand = ['NC', 'OBS'].includes(it.baseline_status);
+  initialCurrent() {
+    /* situação atual nasce Pendente: o resultado de out/2023 é apenas baseline histórico */
     return {
-      status: it.baseline_status, responsible: demand ? (it.suggested_responsible || '') : '', due_date: null,
-      evidence: '', observation: '', action_plan: demand ? (it.suggested_action || '') : '',
-      action_status: demand ? 'Aberta' : '', efficacy_evidence: '', last_evaluation: null
+      status: 'Pendente', responsible: '', due_date: null,
+      evidence: '', observation: '', action_plan: '',
+      action_status: '', efficacy_evidence: '', last_evaluation: null
     };
   },
   fromSeed(it, now) {
@@ -94,10 +104,10 @@ const RDC665 = {
     const now = opts.at || nowUTC();
     return {
       id: this.actId(r.number), requirement_id: r.id, requirement_number: r.number,
-      origin: opts.origin || r.baseline.status || r.current.status, occurrence: opts.occurrence != null ? opts.occurrence : (r.baseline.occurrence || ''),
+      origin: opts.origin || r.current.status, occurrence: opts.occurrence != null ? opts.occurrence : '',
       title: rdcClip(r.current.action_plan || r.suggested_action || r.requirement, 180),
       opened_at: now, opened_by: u ? u.id : null, opened_by_name: u ? u.full_name : 'Sistema',
-      source: opts.source || 'seed', origin_cycle_id: opts.cycle_id || null
+      source: opts.source || 'requisito', origin_cycle_id: opts.cycle_id || null
     };
   },
   ensureActionFor(r, st) {
@@ -105,9 +115,9 @@ const RDC665 = {
     if (!r || !r.current) return null;
     let act = s.rdc_actions.find((a) => a.requirement_id === r.id);
     if (act) return act;
-    if (!RDC_DEMAND_STATUSES.includes(r.current.status) && !['NC', 'OBS'].includes(r.baseline.status)) return null;
-    const seeded = ['NC', 'OBS'].includes(r.baseline.status) && !r.current.last_evaluation;
-    act = this.makeAction(r, seeded ? { origin: r.baseline.status, occurrence: r.baseline.occurrence || '', source: 'seed' } : { origin: r.current.status, occurrence: '', source: 'requisito' });
+    /* planos atuais existem somente para demandas atuais (NC/OBS); baseline é histórico */
+    if (!RDC_DEMAND_STATUSES.includes(r.current.status)) return null;
+    act = this.makeAction(r, { origin: r.current.status, occurrence: '', source: 'requisito' });
     s.rdc_actions.push(act); return act;
   },
   ensure(st) {
@@ -115,6 +125,7 @@ const RDC665 = {
     if (!Array.isArray(s.rdc_requirements)) s.rdc_requirements = [];
     if (!Array.isArray(s.rdc_actions)) s.rdc_actions = [];
     if (!Array.isArray(s.rdc_evaluations)) s.rdc_evaluations = [];
+    s.meta = s.meta || {};
     const now = nowUTC(); const byId = new Map();
     s.rdc_requirements.forEach((r) => { if (r && r.id && !byId.has(r.id)) byId.set(r.id, r); });
     const seededNumbers = new Set();
@@ -133,10 +144,10 @@ const RDC665 = {
       if (!Array.isArray(r.rq_codes)) r.rq_codes = r.baseline.rq_codes.slice();
       if (!r.current || typeof r.current !== 'object') r.current = this.initialCurrent(it);
       else {
-        fill(r.current, 'status', r.baseline.status || it.baseline_status);
+        fill(r.current, 'status', 'Pendente');
         fill(r.current, 'responsible', ''); fill(r.current, 'due_date', null); fill(r.current, 'evidence', ''); fill(r.current, 'observation', '');
         fill(r.current, 'action_plan', ''); fill(r.current, 'action_status', ''); fill(r.current, 'efficacy_evidence', ''); fill(r.current, 'last_evaluation', null);
-        if (!RDC_STATUS[r.current.status]) r.current.status = r.baseline.status || it.baseline_status;
+        if (!RDC_STATUS[r.current.status]) r.current.status = 'Pendente';
       }
       if (!Array.isArray(r.history)) r.history = [];
       if (!r.history.length) r.history.push(Object.assign({}, fresh.history[0], { id: 'rdc665-hist-seed-' + String(it.number).padStart(3, '0') }));
@@ -148,18 +159,48 @@ const RDC665 = {
       s.rdc_requirements.forEach((r, i) => { if (!r || !r.id) return; const cur = keep.get(r.id); if (!cur || String(r.updated_at || '').localeCompare(String(cur.r.updated_at || '')) >= 0) keep.set(r.id, { r, i }); });
       s.rdc_requirements = s.rdc_requirements.filter((r, i) => r && r.id && keep.get(r.id).i === i);
     }
-    // planos de ação: um por requisito de demanda (7 NCs + 1 OBS do baseline entram na carga inicial)
+    /* Migração idempotente do estado legado: itens cuja "situação atual" apenas copiava o baseline
+       (sem avaliação, evidência, edição real ou histórico não-baseline) passam a Pendente, e os planos
+       seed do baseline (source='seed' / aberto por 'Sistema') são removidos. Nunca toca itens editados. */
+    const prev = s.meta.rdc665 || {};
+    const meta = Object.assign({}, prev, { seed_version: RDC665_META.seed_version, baseline_date: RDC665_META.baseline_date, baseline_items: RDC665_SEED.length, initialized_at: prev.initialized_at || now, updated_at: now });
+    if (prev.reanalysis_version !== RDC665_META.reanalysis_version) {
+      const isLegacySeed = (r) => {
+        if (!r || !r.current || !r.baseline) return false;
+        const c = r.current; const h = Array.isArray(r.history) ? r.history : [];
+        if (c.status !== r.baseline.status) return false;
+        if (c.last_evaluation) return false;
+        if (String(c.evidence || '').trim() || String(c.observation || '').trim() || String(c.efficacy_evidence || '').trim()) return false;
+        if (c.due_date) return false;
+        if (!h.length || !h.every((x) => x && x.type === 'baseline')) return false;
+        if (h.some((x) => x.type === 'reanalise')) return false;
+        return true;
+      };
+      let reanalyzed = 0;
+      s.rdc_requirements.forEach((r) => {
+        if (!isLegacySeed(r)) return;
+        const from = r.baseline.status;
+        r.current.status = 'Pendente'; r.current.responsible = ''; r.current.due_date = null;
+        r.current.action_plan = ''; r.current.action_status = ''; r.current.efficacy_evidence = '';
+        r.current.evidence = ''; r.current.last_evaluation = null;
+        r.history.push({ id: uid(), at: now, by: null, by_name: 'Sistema', type: 'reanalise', from, to: 'Pendente', note: RDC665_META.reanalysis_note });
+        r.updated_at = now; r.updated_by = 'Sistema';
+        reanalyzed++;
+      });
+      s.rdc_actions = (s.rdc_actions || []).filter((a) => !(a && a.source === 'seed' && a.opened_by_name === 'Sistema'));
+      meta.reanalysis_version = RDC665_META.reanalysis_version;
+      meta.reanalysis_at = prev.reanalysis_at || now;
+      meta.reanalysis_items = (prev.reanalysis_items || 0) + reanalyzed;
+    }
+    // planos de ação atuais: somente para itens com status atual NC ou OBS (baseline é histórico e não gera planos)
     const actByReq = new Map(); (s.rdc_actions || []).forEach((a) => { if (a && a.requirement_id && !actByReq.has(a.requirement_id)) actByReq.set(a.requirement_id, a); });
     s.rdc_requirements.forEach((r) => {
-      const seededDemand = ['NC', 'OBS'].includes(r.baseline && r.baseline.status);
-      if (!seededDemand && !RDC_DEMAND_STATUSES.includes(r.current.status)) return;
+      if (!r || !r.current || !RDC_DEMAND_STATUSES.includes(r.current.status)) return;
       if (actByReq.has(r.id)) return;
-      // itens NC/OBS do baseline mantêm o plano histórico como registro, mesmo que hoje estejam conformes
-      const act = seededDemand ? this.makeAction(r, { origin: r.baseline.status, occurrence: r.baseline.occurrence || '', source: 'seed' }) : this.makeAction(r, { origin: r.current.status, occurrence: '', source: 'requisito' });
+      const act = this.makeAction(r, { origin: r.current.status, occurrence: '', source: 'requisito' });
       s.rdc_actions.push(act); actByReq.set(r.id, act);
     });
-    s.meta = s.meta || {}; const prev = s.meta.rdc665 || {};
-    s.meta.rdc665 = { seed_version: RDC665_META.seed_version, baseline_date: RDC665_META.baseline_date, baseline_items: RDC665_SEED.length, initialized_at: prev.initialized_at || now, updated_at: now };
+    s.meta.rdc665 = meta;
     return s;
   },
   ensureDb() { const s = DB.state; this.ensure(s); return s; },
@@ -174,7 +215,7 @@ const RDC665 = {
     return (s.rdc_actions || []).map((a) => {
       const r = this.reqById(a.requirement_id, s); if (!r) return null;
       const c = r.current; const overdue = !!(c.due_date && c.due_date < todayISO() && !['Concluída', 'Validada'].includes(c.action_status));
-      return { action: a, req: r, id: a.id, requirement_id: r.id, number: r.number, code: this.actionCode(r.number), origin: a.origin || r.baseline.status, occurrence: a.occurrence || r.baseline.occurrence || '', title: a.title || c.action_plan || r.requirement, requirement: r.requirement, article: r.article, plan: c.action_plan || '', responsible: c.responsible || '', due_date: c.due_date || null, action_status: c.action_status || 'Aberta', efficacy_evidence: c.efficacy_evidence || '', status: c.status, overdue, doc_codes: r.doc_codes || [], rq_codes: r.rq_codes || [] };
+      return { action: a, req: r, id: a.id, requirement_id: r.id, number: r.number, code: this.actionCode(r.number), origin: a.origin || r.current.status, occurrence: a.occurrence || '', title: a.title || c.action_plan || r.requirement, requirement: r.requirement, article: r.article, plan: c.action_plan || '', responsible: c.responsible || '', due_date: c.due_date || null, action_status: c.action_status || 'Aberta', efficacy_evidence: c.efficacy_evidence || '', status: c.status, overdue, doc_codes: r.doc_codes || [], rq_codes: r.rq_codes || [] };
     }).filter(Boolean).sort((a, b) => a.number - b.number);
   },
   stats(list) {
@@ -339,18 +380,19 @@ const RDC665 = {
   },
   _applyEvaluation(ev, opts = {}) {
     const s = DB.state; this.ensure(s); const act = this._actor(); const now = nowUTC(); const changes = [];
-    /* Pré-validação (antes de qualquer mutação): resultado NC/OBS/Pendente exige responsável e plano de ação
-       (aceita o responsável/plano sugeridos no seed quando o item ainda não os tem). */
+    /* Pré-validação (antes de qualquer mutação): resultado NC/OBS exige responsável e plano de ação
+       informados na situação atual (Pendente/Em análise não exigem; sugestões do seed não são promovidas
+       automaticamente a plano atual). */
     const missing = [];
     (ev.results || []).forEach((res) => {
       if (!RDC_DEMAND_STATUSES.includes(res.result)) return; const r = this.req(res.number, s); if (!r) return; const c = r.current;
-      const hasResp = !!(String(c.responsible || '').trim() || String(r.suggested_responsible || '').trim());
-      const hasPlan = !!(String(c.action_plan || '').trim() || String(r.suggested_action || '').trim());
+      const hasResp = !!String(c.responsible || '').trim();
+      const hasPlan = !!String(c.action_plan || '').trim();
       if (!hasResp || !hasPlan) missing.push({ number: r.number, resp: !hasResp, plan: !hasPlan });
     });
     if (missing.length) {
       const detail = missing.slice(0, 8).map((x) => '#' + x.number + ' (' + [x.resp ? 'responsável' : '', x.plan ? 'plano de ação' : ''].filter(Boolean).join(' e ') + ')').join(', ') + (missing.length > 8 ? '…' : '');
-      throw new AppError(`Não é possível aplicar a avaliação: ${missing.length} item(ns) com resultado NC/OBS/Pendente estão sem responsável e/ou plano de ação — ${detail}. Abra esses itens no checklist, informe responsável e plano de ação e aplique novamente. Nada foi alterado.`, 400);
+      throw new AppError(`Não é possível aplicar a avaliação: ${missing.length} item(ns) com resultado NC/OBS estão sem responsável e/ou plano de ação — ${detail}. Abra esses itens no checklist, informe responsável e plano de ação e aplique novamente. Nada foi alterado.`, 400);
     }
     (ev.results || []).forEach((res) => {
       const r = this.req(res.number, s); if (!r) return; const prev = r.current.status;
@@ -361,8 +403,6 @@ const RDC665 = {
         r.updated_at = now; r.updated_by = act.name;
       }
       if (RDC_DEMAND_STATUSES.includes(r.current.status)) {
-        if (!r.current.responsible && r.suggested_responsible) r.current.responsible = r.suggested_responsible;
-        if (!r.current.action_plan && r.suggested_action) r.current.action_plan = r.suggested_action;
         if (!r.current.action_status) r.current.action_status = 'Aberta';
         this.ensureActionFor(r, s);
       }
@@ -382,7 +422,7 @@ const RDC665 = {
   csv(rows) {
     const list = Array.isArray(rows) ? rows : this.requirements();
     const clean = (v) => String(v ?? '').replace(/[\r\n;]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const head = ['Nº', 'Capítulo', 'Seção', 'Artigo', 'Requisito', 'Status atual', 'Status baseline', 'Ocorrência/NC baseline', 'Evidência 2023', 'Responsável atual', 'Prazo', 'Evidência atual', 'Observação', 'Plano de ação', 'Status do tratamento', 'Evidência de eficácia', 'Documentos vinculados', 'RQs vinculados', 'Última avaliação', 'Atualizado em', 'Atualizado por'];
+    const head = ['Nº', 'Capítulo', 'Seção', 'Artigo', 'Requisito', 'Status atual', 'Status baseline (histórico)', 'Ocorrência/NC baseline (histórico)', 'Evidência 2023 (baseline)', 'Responsável atual', 'Prazo', 'Evidência atual', 'Observação', 'Plano de ação', 'Status do tratamento', 'Evidência de eficácia', 'Documentos vinculados', 'RQs vinculados', 'Última avaliação', 'Atualizado em', 'Atualizado por'];
     const lines = list.map((r) => { const c = r.current || {}; const b = r.baseline || {}; const le = c.last_evaluation ? `${c.last_evaluation.code} (${fmtDate(c.last_evaluation.date)}): ${c.last_evaluation.result}` : ''; return [r.number, rdcChapterShort(r.chapter), rdcSectionShort(r.section), r.article, r.requirement, rdcStatusLabel(c.status) + ' (' + c.status + ')', rdcStatusLabel(b.status) + ' (' + b.status + ')', b.occurrence || '', b.evidence || '', c.responsible || '', c.due_date || '', c.evidence || '', c.observation || '', c.action_plan || '', c.action_status || '', c.efficacy_evidence || '', (r.doc_codes || []).join(', '), (r.rq_codes || []).join(', '), le, r.updated_at ? spDateTime(r.updated_at) : '', r.updated_by || ''].map(clean).join(';'); });
     return [head.join(';')].concat(lines).join('\r\n');
   },
@@ -391,23 +431,25 @@ const RDC665 = {
     const d = new PDFDoc({ orientation: 'landscape', title: 'Conformidade RDC 665/2022 — Checklist de Auditoria', footerLeft: 'Moderat Confecções Ltda. · AFE ' + COMPANY.afe + ' · RDC 665/2022', header: pdfHeader('Conformidade RDC 665/2022 — Checklist de Auditoria', `Emissão ${spDateTime(nowUTC())} · ${COMPANY.name} · AFE ${COMPANY.afe}`, null) });
     d.heading('Resumo executivo');
     d.table([{ label: 'Total de requisitos', w: 1 }, { label: 'Conformes', w: 1 }, { label: 'Não conformes', w: 1 }, { label: 'Observações', w: 1 }, { label: 'Não aplicáveis', w: 1 }, { label: 'Pendentes / Em análise', w: 1.1 }, { label: '% Conformidade', w: 1 }], [[String(st.total), String(st.C), String(st.NC), String(st.OBS), String(st.NA), String(st.Pendente + st['Em análise']), st.pct == null ? '—' : fmtPct(st.pct)]], { size: 8 });
-    d.text(`Critério: % Conformidade = Conformes / (Conformes + Não conformes + Observações). Baseline oficial de outubro/2023 (${fmtDate(RDC665_META.baseline_date)}): ${st.baseline.C} C · ${st.baseline.NC} NC · ${st.baseline.OBS} OBS · ${st.baseline.NA} NA — ${st.baseline.pct == null ? '—' : fmtPct(st.baseline.pct)}. Situação atual: ${st.C} C · ${st.NC} NC · ${st.OBS} OBS · ${st.NA} NA · ${st.Pendente} Pendente(s) · ${st['Em análise']} em análise.`, { size: 8 });
+    d.text(`Critério: % Conformidade atual = Conformes / (Conformes + Não conformes + Observações) entre os itens já avaliados na situação atual (C/NC/OBS). ${st.evaluated ? '' : 'Situação atual ainda NÃO AVALIADA: nenhum item foi reavaliado com evidência; todos permanecem Pendentes. '}Baseline histórico da auditoria de outubro/2023 (${fmtDate(RDC665_META.baseline_date)}), preservado apenas como referência — NÃO representa conformidade atual: ${st.baseline.C} C · ${st.baseline.NC} NC · ${st.baseline.OBS} OBS · ${st.baseline.NA} NA — ${st.baseline.pct == null ? '—' : fmtPct(st.baseline.pct)}. Situação atual: ${st.C} C · ${st.NC} NC · ${st.OBS} OBS · ${st.NA} NA · ${st.Pendente} Pendente(s) · ${st['Em análise']} em análise.`, { size: 8 });
     if (opts.filterNote) d.text('Filtro aplicado nesta exportação: ' + opts.filterNote + ' — ' + list.length + ' de ' + all.length + ' itens.', { size: 8, bold: true });
     d.heading('Conformidade por capítulo');
     d.table([{ label: 'Capítulo', w: 3 }, { label: 'Itens', w: 0.7, align: 'center' }, { label: 'C', w: 0.6, align: 'center' }, { label: 'NC', w: 0.6, align: 'center' }, { label: 'OBS', w: 0.6, align: 'center' }, { label: 'NA', w: 0.6, align: 'center' }, { label: 'Pend./Análise', w: 0.9, align: 'center' }, { label: '% Conformidade', w: 1, align: 'center' }], this.chapterStats(all).map((c) => [c.short, String(c.total), String(c.C), String(c.NC), String(c.OBS), String(c.NA), String(c.Pendente + c['Em análise']), c.pct == null ? '—' : fmtPct(c.pct)]), { size: 7.5, zebra: true });
     d.heading(`Requisitos RDC 665/2022 (${list.length} itens)`);
     d.table([{ label: 'Nº', w: 0.45, align: 'center' }, { label: 'Artigo', w: 0.75 }, { label: 'Capítulo / Seção', w: 1.6 }, { label: 'Requisito', w: 3.7 }, { label: 'Status atual', w: 1.05 }, { label: 'Baseline', w: 0.9 }, { label: 'Responsável / prazo', w: 1.35 }, { label: 'Evidências atuais', w: 1.7 }, { label: 'Vínculos', w: 1.05 }], list.map((r) => { const c = r.current || {}; const b = r.baseline || {}; return [String(r.number), r.article, rdcChapterShort(r.chapter) + '\n' + rdcSectionShort(r.section), r.requirement, rdcStatusLabel(c.status), (b.status || '') + (b.occurrence ? ' · ' + b.occurrence : ''), (c.responsible || '—') + (c.due_date ? '\nPrazo: ' + fmtDate(c.due_date) : ''), c.evidence || (b.evidence ? 'Evidência 2023 (baseline): ' + rdcClip(b.evidence, 220) : '—'), [(r.doc_codes || []).join(', '), (r.rq_codes || []).join(', ')].filter(Boolean).join('\n') || '—']; }), { size: 6.6, zebra: true });
-    const demand = list.filter((r) => r.current && (RDC_DEMAND_STATUSES.includes(r.current.status) || ['NC', 'OBS'].includes((r.baseline || {}).status)));
+    const demand = list.filter((r) => r.current && RDC_DEMAND_STATUSES.includes(r.current.status));
     if (demand.length) {
-      d.heading(`Planos de ação — NC / OBS / Pendências (${demand.length} itens)`);
-      d.table([{ label: 'Plano', w: 0.9 }, { label: 'Nº', w: 0.4, align: 'center' }, { label: 'Origem / ocorrência', w: 1 }, { label: 'Status atual', w: 0.8 }, { label: 'Plano de ação', w: 3.2 }, { label: 'Responsável / prazo', w: 1.2 }, { label: 'Tratamento', w: 0.85 }, { label: 'Evidência de eficácia', w: 2.1 }], demand.map((r) => { const c = r.current || {}; const b = r.baseline || {}; return [this.actionCode(r.number), String(r.number), `${b.status || ''}${b.occurrence ? ' · ' + b.occurrence : ''}`, rdcStatusLabel(c.status), c.action_plan || r.suggested_action || '—', (c.responsible || '—') + (c.due_date ? '\nPrazo: ' + fmtDate(c.due_date) : ''), c.action_status || 'Aberta', c.efficacy_evidence || '—']; }), { size: 6.8, zebra: true });
+      d.heading(`Planos de ação atuais — NC / OBS (${demand.length} itens)`);
+      d.table([{ label: 'Plano', w: 0.9 }, { label: 'Nº', w: 0.4, align: 'center' }, { label: 'Status atual', w: 0.8 }, { label: 'Plano de ação', w: 3.4 }, { label: 'Responsável / prazo', w: 1.2 }, { label: 'Tratamento', w: 0.85 }, { label: 'Evidência de eficácia', w: 2.1 }], demand.map((r) => { const c = r.current || {}; return [this.actionCode(r.number), String(r.number), rdcStatusLabel(c.status), c.action_plan || '—', (c.responsible || '—') + (c.due_date ? '\nPrazo: ' + fmtDate(c.due_date) : ''), c.action_status || 'Aberta', c.efficacy_evidence || '—']; }), { size: 6.8, zebra: true });
+    } else {
+      d.text('Planos de ação atuais: nenhum item com status atual NC ou OBS. O baseline de outubro/2023 é histórico e não gera planos de ação atuais.', { size: 8 });
     }
     const evs = (s.rdc_evaluations || []).slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
     if (evs.length) {
       d.heading('Avaliações internas / reavaliações registradas');
       d.table([{ label: 'Código', w: 1 }, { label: 'Data', w: 0.8, align: 'center' }, { label: 'Título / tipo', w: 2.8 }, { label: 'Auditor', w: 1.4 }, { label: 'C', w: 0.45, align: 'center' }, { label: 'NC', w: 0.45, align: 'center' }, { label: 'OBS', w: 0.5, align: 'center' }, { label: 'NA', w: 0.45, align: 'center' }, { label: 'Situação', w: 1.2 }], evs.map((e) => { const c = this.evalCounts(e); return [e.code, fmtDate(e.date), e.title + ' · ' + e.type, e.auditor || '—', String(c.C), String(c.NC), String(c.OBS), String(c.NA), e.status === 'Aplicada' ? 'Aplicada em ' + (e.applied_at ? fmtDate(e.applied_at) : '') : 'Registrada (não aplicada)']; }), { size: 7, zebra: true });
     }
-    d.text('Legenda de status: C = Conforme · NC = Não conforme · OBS = Observação · NA = Não aplicável · Pendente · Em análise. Baseline = resultado da auditoria de outubro/2023, preservado sem alterações; a coluna "Status atual" reflete as atualizações e avaliações internas registradas no SGQ.', { size: 7, color: [0.35, 0.35, 0.4] });
+    d.text('Legenda de status: C = Conforme · NC = Não conforme · OBS = Observação · NA = Não aplicável · Pendente = ainda não reavaliado na situação atual (não exige plano de ação) · Em análise. Baseline = resultado HISTÓRICO da auditoria de outubro/2023, preservado sem alterações e que NÃO representa a situação atual; a coluna "Status atual" reflete somente avaliações/evidências registradas no SGQ (itens nascem Pendentes; a avaliação é do RT/auditor).', { size: 7, color: [0.35, 0.35, 0.4] });
     d.signatures([{ name: COMPANY.rt.name, role: 'Responsável Técnico', registry: COMPANY.rt.registry, when: 'Emitido em ' + spDateTime(nowUTC()) }]);
     return d.build();
   },

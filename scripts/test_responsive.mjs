@@ -146,8 +146,8 @@ test('UI: tabelas .tbl fora de .tbl-wrap são envolvidas automaticamente (Mutati
   has(ui, 'class="card tight dt-colmenu"');
 });
 test('UI/App: versão vigente (v2.6.8) no rodapé da sidebar e na barra de ambiente', () => {
-  has(ui, 'v2.6.9 · ALCOA+');
-  has(app, 'v2.6.9 · ambiente');
+  has(ui, 'v2.7.0 · ALCOA+');
+  has(app, 'v2.7.0 · ambiente');
 });
 test('Agenda: calendário mensal dentro de .cal-wrap (rolagem horizontal em 360 px)', () => {
   has(agenda, 'class="cal-wrap"');
@@ -216,7 +216,7 @@ test('Build: index.html e SGQ-Moderat.html idênticos, >1 MB e com tokens v2.6.0
   const idx = read('index.html'); const main = read('SGQ-Moderat.html');
   if (idx !== main) throw new Error('index.html e SGQ-Moderat.html divergem — rode scripts/build.mjs e scripts/build.mjs index.html');
   if (idx.length < 1000000) throw new Error('bundle pequeno demais: ' + idx.length);
-  for (const k of ['v2.6.9 · ALCOA+', 'v2.6.9 · ambiente', 'sgq-public-root', 'enterPublicQRMode', 'exitPublicQRMode', 'AGENDA_SITUATIONS', 'Abertas (pendentes e atrasadas)', 'sidebar-backdrop', '@media (max-width:1240px), (max-device-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine', 'SGQViewport', 'sgq-device-mobile']) has(idx, k, 'token ausente no bundle');
+  for (const k of ['v2.7.0 · ALCOA+', 'v2.7.0 · ambiente', 'sgq-public-root', 'enterPublicQRMode', 'exitPublicQRMode', 'AGENDA_SITUATIONS', 'Abertas (pendentes e atrasadas)', 'sidebar-backdrop', '@media (max-width:1240px), (max-device-width:1240px)', 'minmax(120px,170px)', '.icon-btn{width:44px;height:44px;min-width:44px}', 'tbl matrix sticky-first', 'wrapBareTables', 'material_volumes', 'material_volume_events', 'mf-stats', 'mf-check-list', 'const ensureCapa', 'MODERAT-SGQ|MP|', 'exec-result-card', 'res-opt', 'ROUTINE_RESULT', 'skipExecution', 'sign_routine', 'SGQViewport', 'sgq-device-mobile']) has(idx, k, 'token ausente no bundle');
   if (statSync(join(root, 'index.html')).size !== statSync(join(root, 'SGQ-Moderat.html')).size) throw new Error('tamanhos diferentes');
 });
 test('Documentação: README, ASSUMPTIONS e plano de testes registram v2.6.0, volumes/QR e responsividade', () => {

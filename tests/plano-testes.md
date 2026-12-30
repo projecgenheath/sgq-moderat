@@ -722,6 +722,34 @@ O agregador foi conferido contra o snapshot real (`form_submissions: []`): RQ-02
 RQ-021 = 16, RQ-025 = 4, RQ-038 = 72, RQ-042 = 36, RQ-012 = 2, RQ-033 = 0, RQ-005 = 0; POP-008 = 19 execuções de rotina;
 MAN-001 = 1 ciência assinada + 1 rotina. Nenhuma alteração de dados foi necessária no servidor (o agregador apenas lê o estado existente).
 
+## Conformidade RDC 665 honesta: baseline histórico, situação atual Pendente e reanálise (v2.7.0) — 30/12/2026
+
+| Caso | Verificação | Resultado |
+|------|-------------|-----------|
+| Seed e baseline | 146 itens únicos; baseline histórico 126 C / 7 NC (22, 24, 25, 26, 39, 76, 86) / 1 OBS (14) / 12 NA (35, 55, 57, 75, 80, 82, 137–142); 94,0% (126/134); situação atual toda `Pendente`, campos atuais vazios, `rdc_actions` 0, `rdc_evaluations` 0; `ensure` repetido idempotente. | PASS |
+| Migração legada idempotente | Estado no formato antigo (current = baseline + 8 planos seed) → 146 `Pendente`, histórico `baseline` + `reanalise` (nota "Reanálise 30/12/2026… baseline histórico"), 0 planos seed, baseline inalterado, `reanalysis_items` 146; 2ª execução não duplica histórico nem recria planos; itens com responsável/plano real, evidência, `last_evaluation`, histórico `vinculo` ou observação **não** são migrados; item NC atual remanescente ganha plano `source: 'requisito'` com ator real. | PASS |
+| Validações e planos atuais | NC/OBS exigem responsável e plano (mensagem cita só NC/OBS; sem fallback do seed); `Pendente` e `Em análise` não exigem plano nem geram plano; NC/OBS atuais geram PA-665 com `source: 'requisito'`, `origin` = status atual, `occurrence` vazia, ator/data reais; 7 NCs + 1 OBS do baseline não viram planos. | PASS |
+| Tratamento e permissões | `Em andamento` livre; `Concluída`/`Validada` exigem evidência de eficácia; `Validada` exige `A` (RT/Diretoria); matriz `conformidade_rdc` e auditor temporário sem regressão. | PASS |
+| Filtros e vínculos | Filtros refletem a situação atual (Pendente por padrão; NC/OBS/NA só após avaliação; `demand` = NC/OBS atuais); vínculos POP/MAN/RQ editáveis com histórico/auditoria; cobertura por documento é vínculo documental e fica `pct: null`/pendente sem itens avaliados. | PASS |
+| Avaliações internas | Ciclo `AV-RDC-AAAA-NNN` registra os 146 itens; aplicar sem responsável/plano em NC/OBS é bloqueado e nada muda; `Pendente` não exige plano; aplicar atualiza status/histórico e nunca altera o baseline; reaplicar bloqueado (409). | PASS |
+| UI honesta (sem DOM) | Card "% Conformidade atual" = "Não avaliada" com "0 de 146 reavaliados · baseline out/2023 (histórico): 94,0% — não é conformidade atual"; alerta de situação não avaliada; capítulos `—` sem avaliados; badge do documento "RDC 665: N requisito(s) vinculado(s)" + "pendente de reavaliação" (sem verde/%); aba Cobertura com "Avaliação atual"; detalhe com "situação atual diferente do baseline", "não reavaliado na situação atual" e rótulos "obrigatório para NC / OBS"; ausência das frases antigas que equiparavam baseline a situação atual/planos. | PASS |
+| Diagnóstico e aba Planos | `rdcDiagnostics`/`rdcDiagHtml` contam formulários, POP/MAN ativos, avaliações, auditorias, treinamentos, NCs/CAPAs válidas × anuladas, fornecedores/avaliações, riscos, revisões gerenciais, lotes, inspeções de recebimento, rotinas concluídas e rotinas concluídas sem formulário/evidência; aviso "Nenhum item foi declarado conforme automaticamente; a avaliação é do RT/auditor."; aba Planos vazia explica que 7 NCs + 1 OBS do baseline são histórico e não viraram planos. | PASS |
+| CSV / PDF / Dossiê | CSV com BOM, `;`, 147 linhas, colunas de baseline rotuladas como histórico, 146 `Pendente (Pendente)` e 7 `Não conforme (NC)` só na coluna baseline; exportação filtrada por NC atual; PDF `%PDF-`/`%%EOF` com avisos de situação não avaliada e baseline histórico; pacote do Dossiê (PDF + CSV) íntegro. | PASS |
+| Assistente IA | `totals.rdc665`: total 146, C/NC/OBS/NA 0, Pendente 146, `pct: null`, `evaluated: 0`, baseline histórico 126/7/1/12 (94,0%) com `baseline_historical: true`, `actions_total: 0`, `evaluations: 0`, `percent_rule` atualizada; `rdc665_actions` vazio; `rdc665_doc_coverage` com `pct: null`; highlight e busca mostram "situação atual não avaliada/pendente (baseline histórico: 94,0%)"; cenário com NC/OBS atuais + avaliação aplicada (C=1, NC=1, OBS=1, Pendente=143, 33,3%); prompt proíbe apresentar o baseline como conformidade atual; auditor temporário recebe as seções (V) e read_only. | PASS |
+| Não regressão | `DB.empty` mantém todas as chaves + coleções novas vazias; `migrateSettings` cria baseline Pendente e 0 planos; `RDC_STATUS`, `RDC_ACTION_STATUS`, `RDC665.DEMAND_STATUSES = ['NC','OBS']`, help de Pendente e rota inalterados. | PASS |
+| `test_rq_catalog` | Baseline histórico intacto (126/7/1/12, 94,0%) e situação atual Pendente/0 planos após `RQCatalog.ensure`; 28 RQs do checklist abrem registro. | PASS |
+| Dados reais `moderat` | Backup em temp, dry-run validado, PATCH otimista (`updated_at` 19:57:23.296Z → 20:03:12.119Z) e conferência pela API: 146 `Pendente`, `evidence` vazio nos 146, `last_evaluation` nulo, histórico 2 eventos/item (`baseline` + `reanalise`), `rdc_actions: 0`, `rdc_evaluations: 0`, baseline 126/7/1/12 (94,0%) inalterado, `meta.rdc665.reanalysis_version: 2026-12-30.1`/`reanalysis_items: 146`, 1 log append-only (`rdc665-reanalise-2026-12-30-audit`, seq 1081); nenhuma outra coleção alterada (68 documentos, 1 `form_submissions`, 37 rotinas, 859 execuções, 35 NCs, 35 CAPAs, 28 equipamentos, 53 assinaturas). | PASS |
+
+### 2) Suíte Node completa na rodada v2.7.0 (30/12/2026)
+`test_agenda_filtros` 13/13 · `test_assistant` 20/20 · `test_cloud` 10/10 · `test_cloud_conflict` 13/13 ·
+`test_doc_code` OK · `test_equipment_intervals` 10/10 · `test_ingest_cancel` 14/14 · `test_local` OK ·
+`test_material_flow` 16/16 · `test_meudia_consistencia` 9/9 · `test_pdf_layout` 8/8 · `test_pop_reader` 10/10 ·
+`test_public_qr_scroll` 10/10 · `test_rdc665` 20/20 · `test_realtime` 14/14 · `test_responsive` 24/24 ·
+`test_rotinas` 17/17 · `test_rq_catalog` 9/9 · `test_rq_records` 10/10 · `test_theme` 21/21.
+**20 arquivos, todos verdes.** Build regenerado (`SGQ-Moderat.html` e `index.html` idênticos, v2.7.0).
+Testes Python/Playwright/PostgreSQL seguem sem execução neste ambiente (sem Python); a UI foi verificada
+pelos helpers de HTML sem DOM e pela suíte estática do bundle.
+
 ## Limitações dos testes (honestidade)
 - **Rodada v2.6.9 (30/12/2026):** a suíte Node inteira passou (20 arquivos, incluindo o novo `test_rq_records.mjs` com 10 blocos).
   A aba “Registros” e o PDF da RQ-022 foram verificados em Chrome real headless sobre o estado real; testes

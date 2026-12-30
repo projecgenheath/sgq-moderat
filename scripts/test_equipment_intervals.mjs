@@ -159,7 +159,7 @@ await test('Migração é chamada no boot/carga e no SQL público há fallback d
 await test('Build: index.html e SGQ-Moderat.html idênticos, com as funções e versão v2.6.8', () => {
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   if (idx !== bundle) throw new Error('index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['MAINT_DEFAULT_INTERVAL', 'defaultIntervalForMaintenance', 'normalizeEquipmentPlans', 'v2.6.9 · ALCOA+', 'v2.6.9 · ambiente']) has(bundle, k, 'token ausente no bundle');
+  for (const k of ['MAINT_DEFAULT_INTERVAL', 'defaultIntervalForMaintenance', 'normalizeEquipmentPlans', 'v2.7.0 · ALCOA+', 'v2.7.0 · ambiente']) has(bundle, k, 'token ausente no bundle');
   has(read('SGQ-Moderat.html'), 'data-prev=', 'bundle sem o binding do formulário');
 });
 

@@ -361,18 +361,20 @@ await check('RQ-038: ensure corrige o typo conhecido apenas com match exato do r
 });
 
 /* ---------- 7. baseline RDC 665 e chips/registros ---------- */
-await check('Baseline RDC 665 intacto (146 itens; 126 C / 7 NC / 1 OBS / 12 NA; 94,0%) e todas as RQs do checklist/ catálogo abrem registro', async () => {
+await check('Baseline histórico RDC 665 intacto (146 itens; 126 C / 7 NC / 1 OBS / 12 NA; 94,0%), situação atual toda Pendente (não avaliada) e todas as RQs do checklist/catálogo abrem registro', async () => {
   const st = baseState();
   const before = RDC665.stats(st.rdc_requirements);
   assert.equal(before.total, 146);
   assert.equal(before.baseline.C, 126); assert.equal(before.baseline.NC, 7); assert.equal(before.baseline.OBS, 1); assert.equal(before.baseline.NA, 12);
   assert.equal(before.baseline.pct.toFixed(1), '94.0');
+  // o baseline é histórico: a situação atual nasce Pendente e não cria planos
+  assert.equal(before.C, 0); assert.equal(before.NC, 0); assert.equal(before.OBS, 0); assert.equal(before.NA, 0); assert.equal(before.Pendente, 146); assert.equal(before.pct, null);
+  assert.equal(st.rdc_actions.length, 0);
   const reqSnap = JSON.stringify(st.rdc_requirements); const actSnap = JSON.stringify(st.rdc_actions);
   RQCatalog.ensure(st, { actor: ACTOR });
   const after = RDC665.stats(st.rdc_requirements);
   assert.deepEqual(after.baseline, before.baseline);
-  assert.equal(after.total, 146); assert.equal(after.C, 126); assert.equal(after.NC, 7); assert.equal(after.OBS, 1); assert.equal(after.NA, 12);
-  assert.equal(after.pct.toFixed(1), '94.0');
+  assert.equal(after.total, 146); assert.equal(after.C, 0); assert.equal(after.NC, 0); assert.equal(after.OBS, 0); assert.equal(after.NA, 0); assert.equal(after.Pendente, 146); assert.equal(after.pct, null);
   assert.equal(JSON.stringify(st.rdc_requirements), reqSnap, 'rdc_requirements foi alterado pelo ensure');
   assert.equal(JSON.stringify(st.rdc_actions), actSnap, 'rdc_actions foi alterado pelo ensure');
   // 28 RQs do checklist oficial
@@ -418,7 +420,7 @@ await check('Integração: boot e loadDemo chamam RQCatalog.ensure; build inclui
   assert.ok(/const tpls = s\.form_templates\.filter\(\(t\) => t\.is_active\)\.sort\(/.test(form), 'Registros (RQs) deve ordenar por código do documento');
   const idx = read('index.html'), bundle = read('SGQ-Moderat.html');
   assert.equal(idx, bundle, 'index.html e SGQ-Moderat.html divergem — rode o build');
-  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.6.9 · ALCOA+', 'v2.6.9 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
+  for (const k of ['const RQCatalog', 'RQCatalog.ensure', 'RQ-001', 'RQ-022', 'RQ-033', 'RQ-045', '"grid_category":"Máquina de Costura"', 'linked_equipment_ids', 'v2.7.0 · ALCOA+', 'v2.7.0 · ambiente']) assert.ok(bundle.includes(k), 'token ausente no bundle: ' + k);
   const readme = read('README.md'), assump = read('ASSUMPTIONS.md'), plano = read('tests/plano-testes.md');
   for (const [n, txt] of [['README.md', readme], ['ASSUMPTIONS.md', assump], ['tests/plano-testes.md', plano]]) {
     assert.ok(txt.includes('2.6.8'), n + ': versão 2.6.8 ausente');
